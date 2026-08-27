@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "src/components/shell/AppShell.tsx": {
-    "mtime": 1787820214.0371864,
-    "seen": 1787820271.128339,
-    "ast_hash": "d98246eee798264bea9bd25128a9f312",
+    "mtime": 1787820380.6580095,
+    "seen": 1787820395.8171592,
+    "ast_hash": "3ff3da7e161375ccebccbfafacbf75c1",
     "semantic_hash": ""
   },
   "src/components/shell/ResearchBackdrop.tsx": {
@@ -66,9 +66,9 @@
     "semantic_hash": "34eab7d85aea90222e6736da962fae3c"
   },
   "src/components/shell/Sidebar.tsx": {
-    "mtime": 1787820218.3128972,
-    "seen": 1787820271.1283412,
-    "ast_hash": "8eec8311714cde910c70404deca2c348",
+    "mtime": 1787820350.317385,
+    "seen": 1787820395.8171628,
+    "ast_hash": "1f72e3e76a334bd2a5c247d116a0f276",
     "semantic_hash": ""
   },
   "src/components/ui/Badge.tsx": {
@@ -486,9 +486,9 @@
     "semantic_hash": ""
   },
   "src/components/ui/CommandPalette.tsx": {
-    "mtime": 1787820256.5063097,
-    "seen": 1787820271.1283455,
-    "ast_hash": "676eabc2539bfae3e504cff4e9c98cf6",
+    "mtime": 1787820363.4469845,
+    "seen": 1787820395.817167,
+    "ast_hash": "a956789397a4408668147f5922c21a7c",
     "semantic_hash": ""
   },
   "src/components/ui/Toast.tsx": {

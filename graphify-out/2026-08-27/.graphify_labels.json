@@ -1,6 +1,6 @@
 {
   "0": "compilerOptions",
-  "1": "Badge.tsx",
+  "1": "analysis.ts",
   "2": "package.json",
   "3": "App.tsx",
   "4": "What You Must Do When Invoked",
@@ -39,6 +39,8 @@
   "37": "workflows/graphify.md",
   "38": ".clinerules/graphify.md",
   "39": ".codex/skills/graphify/references/extraction-spec.md",
+  "40": "WorkshopModal.tsx",
   "41": "Analysis",
-  "42": "analysis.ts"
+  "42": "AnalysisComposer.tsx",
+  "43": "ExportModal"
 }

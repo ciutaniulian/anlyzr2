@@ -1,0 +1,25 @@
+import type { BusinessProject, DecisionState, ProjectStage } from "../../domain/project";
+import type { SubscriptionTier } from "../../domain/subscription";
+
+export function decisionLabel(decision: DecisionState) {
+  return decision.replaceAll("_", " ").toUpperCase();
+}
+
+export function stageLabel(stage: ProjectStage) {
+  return stage.replaceAll("_", " ");
+}
+
+export function nextAction(project: BusinessProject) {
+  if (project.decision === "build") return "Build a narrow version backed by the strongest evidence.";
+  if (project.decision === "pivot") return "Compare branches and test a sharper positioning before building more.";
+  if (project.decision === "test_demand") return "Run the recommended validation test and inspect replies as evidence.";
+  if (project.evidence.length === 0) return "Collect direct customer evidence before trusting the idea.";
+  return "Resolve the biggest remaining unknown.";
+}
+
+export function tierCopy(tier: SubscriptionTier) {
+  if (tier === "free") return "Basic research and limited synthetic scenarios.";
+  if (tier === "builder") return "Landing pages, experiments, exports, and deeper research.";
+  if (tier === "pro") return "Demand validation, prospects, outreach, and reply analysis.";
+  return "Shared workspaces, collaboration, and client workflows.";
+}

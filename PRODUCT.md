@@ -1,62 +1,37 @@
-# Product
+# Analyzr Product Definition
 
-<!-- impeccable:product-schema 1 -->
+Analyzr is a business validation and iteration operating system. It helps builders turn uncertain business ideas into explicit hypotheses, gather evidence, run validation experiments, interpret results, and decide whether to build, test more, pivot, pause, or stop.
 
-## Platform
+The product is not a chatbot, CRM, generic dashboard, business-plan generator, or backend integration layer. Its durable loop is:
 
-web
-
-## Stack
-
-delegated: React, TypeScript, and Vite for a frontend-first implementation with typed mock services. Backend, authentication, search, AI, and persistence integrations are intentionally deferred.
+```text
+Hypothesis -> Evidence -> Experiment -> Result -> Decision
+```
 
 ## Users
 
-Primary users are founders, operators, venture builders, and product teams evaluating early business ideas. They arrive with an incomplete idea and a target market, then need a research-grade workspace that helps them assess viability, risks, competitors, and evidence without feeling like a chat transcript.
+Analyzr supports developers, students, freelancers, solo founders, small-business owners, operators, agencies, startup teams, and product builders who need to avoid spending weeks building an idea before testing whether it deserves to exist.
 
-## Product Purpose
+## Product Hierarchy
 
-Analyzr is an AI-powered business idea validation workspace. Users enter a rough business idea and target market, then receive structured validation output: SWOT analysis, real-looking competitor profiles with websites and summaries, citations or sources where available, and a persisted history of prior analyses.
+- Workspace: one user-owned workspace with projects, settings, subscription, shared evidence, activity, and command/search.
+- Business Project: one business idea across its lifecycle, including original idea, target customer, hypothesis, stage, research, evidence, experiments, branches, marketing iterations, diagnosis, decisions, and history.
+- Branch: a changed hypothesis or positioning path that preserves its parent, changed assumptions, evidence, experiments, and verdict.
 
-## Positioning
+## Lifecycle
 
-Analyzr turns messy idea input into a professional validation report workspace. The product should feel like a premium research instrument: structured, evidence-aware, revisit-able, and decision-oriented rather than conversational or generic-dashboard driven.
+Projects move through Idea, Research, Validation, Demand Testing, Building, Launch, Growth/Learning, Repositioning, and Archived. Stage transitions are visible but not gamified.
 
-## Operating Context
+## Frontend Scope
 
-Users work in focused research sessions where they compare strategic signals, open competitors, inspect cited sources, and return to previous analyses. The interface must support compact scanning, credible mock data, reopened history, loading and error states, and responsive layouts that remain useful on laptop, tablet, and mobile widths.
+This repository currently implements the frontend foundation only. It includes typed domain contracts, route-backed navigation, realistic mock services, mock state transitions, and synthetic scenarios for product flow testing.
 
-## Capabilities and Constraints
+No Spring Boot, authentication, database, Tavily, OpenAI, Stripe, email sending, prospect search, landing-page hosting, queues, or external analytics are implemented.
 
-- Build frontend-first only in this phase.
-- Do not integrate Spring Boot, JWT, Tavily, OpenAI, or a database yet.
-- Use realistic typed mock data and mock services so important interactions can be exercised in-browser.
-- Initial implementation target is one polished main analysis workspace screen.
-- Required surfaces represented in the mock experience: app shell/sidebar, new-analysis entry, loading/progress or completed report, SWOT, competitors, sources, history/reopen, empty/loading/error states, and responsive behavior.
+## Mock Truth
 
-## Brand Commitments
+All seeded projects, evidence, prospects, replies, source excerpts, billing states, and analytics are synthetic unless explicitly marked otherwise. The UI must never present mock content as verified research.
 
-Preserve the Analyzr name and product identity as a serious AI business validation workspace. Visual execution should be calm, premium, technical, precise, medium-high density, and neutral-first with restrained accent usage.
+## Readiness Bar
 
-## Evidence on Hand
-
-- Primary requested reference path `D:/claim-flow-analyzer` was unavailable in this environment.
-- Nearest local reference inspected: `D:/claim-flow-opus`.
-- Screenshot references found and inspected:
-  - `C:/Users/ciuta/Pictures/Screenshots/Screenshot 2026-08-26 173420.png`
-  - `C:/Users/ciuta/Pictures/Screenshots/Screenshot 2026-08-26 173437.png`
-  - `C:/Users/ciuta/Pictures/Screenshots/Screenshot 2026-08-26 183656.png`
-- Screenshot reference `/mnt/data/image.png` was not found after searching common workspace, screenshot, download, temp, and Codex locations.
-- No real customer claims, benchmarks, testimonials, or production data are available; mock data must remain clearly synthetic in code and documentation.
-
-## Product Principles
-
-- Research workspace over chatbot: structure the output into durable analysis surfaces, not a message feed.
-- Evidence is part of the interface: competitors, sources, and confidence cues must be inspectable.
-- Premium means restraint: dense, aligned, quiet, and precise beats decorative.
-- Mock now, integrate later: preserve frontend architecture boundaries so real services can replace mock services cleanly.
-- History matters: prior analyses should feel like saved research assets, not transient prompts.
-
-## Accessibility & Inclusion
-
-The web interface should preserve keyboard access, visible focus, readable contrast, responsive text, and clear states for loading, empty, disabled, and error conditions.
+The frontend is intended to be stable enough for backend implementation to begin against its contracts, while still expecting further feature-depth work before production launch.

@@ -1,57 +1,26 @@
-# Anlyzr2 Design System
+# Design System
 
-## Design Thesis
-
-Analyzr should feel like a premium business research workspace: quiet, precise, evidence-aware, and built for repeated use. The interface uses density and alignment as its luxury signal rather than spectacle.
-
-## Visual Language
-
-- Neutral-first surfaces with a warm white page and charcoal text.
-- Restrained blue accent for primary action, focus, and selected state.
-- Muted amber and green only for semantic SWOT and confidence signals.
-- Thin borders define structure; shadows are soft and rare.
-- Compact controls and panels use 8px to 12px radii.
-- Avoid nested cards. Use panels for major zones and rows/lists inside them.
-- Reference-inspired workspace rhythm: fixed pale sidebar, compact utility buttons, centered task statement, command-style composer, and small operational status modules.
+Analyzr uses a calm research-desk visual system: pale fixed navigation, bright blue primary action, warm white surfaces, thin borders, and a soft blue/pink/green atmospheric workspace background. The colors and background intentionally preserve the previous prototype direction.
 
 ## Tokens
 
-```css
---bg: #f7f7f4;
---surface: #ffffff;
---surface-subtle: #f0f1ee;
---ink: #151719;
---muted: #697078;
---faint: #9aa1a8;
---line: #dedfda;
---line-strong: #c8cac4;
---accent: #1f5eff;
---accent-ink: #ffffff;
---accent-soft: #e8efff;
---good: #16805a;
---risk: #b45309;
---bad: #b42318;
---radius-sm: 8px;
---radius-md: 10px;
---radius-lg: 12px;
---shadow-soft: 0 18px 45px rgba(20, 24, 30, 0.08);
-```
+- Background: `#f7f7f4` with blue, pink, and green radial fields.
+- Surface: white and warm off-white panels.
+- Ink: `#151719`.
+- Muted text: `#697078`.
+- Primary accent: `#1f5eff`.
+- Semantic green, amber, and red are reserved for evidence, health, risk, and decision states.
+- Radius: 8px for controls, 10px for product panels.
+- Shadow: rare, soft, and offset.
 
-## Typography
+## Principles
 
-- Font: Aptos / Segoe UI Variable / system sans stack.
-- Base body: 14px to 15px, 1.45 line-height.
-- Workspace labels: 11px to 12px, medium weight, uppercase only when useful for compact metadata.
-- Panel headings: 14px to 18px, semibold.
-- Main title: 28px to 36px desktop, 22px to 26px mobile.
-- Use tabular numerals for counts, confidence, and source years.
+- Dense but readable: rows and panels are built for repeated work.
+- Evidence-aware: provenance labels appear near claims, sources, prospects, replies, and metrics.
+- No fake authority: mock values use synthetic or unverified language.
+- No nested card stacks: panels contain rows, tables, ledgers, and compact cards only when the item needs framing.
+- Mobile keeps workflows available through a drawer and horizontal project tabs.
 
-## Interaction
+## Motion
 
-- Buttons are compact, with visible focus rings.
-- Hover states should change background or border subtly.
-- Loading states should show staged progress, not vague spinners.
-- Error states should name recovery and preserve user input.
-- History items should be reopenable and visibly selected.
-- Composer controls should feel like a research command surface, not a chat box.
-- Motion is background-first and restrained: the research field breathes slowly, the dotted signal map drifts behind content, and the composer edge scans quietly. Reduced-motion users get the static composition.
+Motion is restrained and atmospheric. The background field breathes slowly, and the dotted signal map drifts. Reduced-motion users receive effectively static UI.

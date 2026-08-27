@@ -1,0 +1,52 @@
+export type ExperimentType =
+  | "interview"
+  | "outreach"
+  | "landing_page"
+  | "waitlist"
+  | "pricing"
+  | "ad"
+  | "content"
+  | "survey"
+  | "pilot"
+  | "preorder"
+  | "community_post";
+
+export type ExperimentStatus = "draft" | "recommended" | "running" | "needs_review" | "complete" | "paused";
+
+export interface ExperimentMetric {
+  label: string;
+  target: string;
+  current: string;
+  state: "unknown" | "behind" | "on_track" | "met" | "missed";
+}
+
+export interface Experiment {
+  id: string;
+  projectId: string;
+  type: ExperimentType;
+  status: ExperimentStatus;
+  hypothesis: string;
+  method: string;
+  audience: string;
+  expectedOutcome: string;
+  actualOutcome?: string;
+  startDate?: string;
+  metrics: ExperimentMetric[];
+  evidenceGenerated: string[];
+  interpretation?: string;
+  decision?: "research_more" | "test_demand" | "build" | "pivot" | "pause" | "stop";
+}
+
+export interface ValidationLandingPage {
+  id: string;
+  projectId: string;
+  hypothesis: string;
+  audience: string;
+  headline: string;
+  subheadline: string;
+  valueProposition: string;
+  cta: "Join waitlist" | "Request pilot" | "Book discovery call" | "Get early access" | "Reserve spot" | "Notify me";
+  trustElements: string[];
+  pricingSignal: string;
+  state: "draft" | "preview" | "published_mock" | "complete";
+}
