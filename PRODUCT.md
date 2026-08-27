@@ -1,37 +1,49 @@
-# Analyzr Product Definition
+# Product
 
-Analyzr is a business validation and iteration operating system. It helps builders turn uncertain business ideas into explicit hypotheses, gather evidence, run validation experiments, interpret results, and decide whether to build, test more, pivot, pause, or stop.
+<!-- impeccable:product-schema 1 -->
 
-The product is not a chatbot, CRM, generic dashboard, business-plan generator, or backend integration layer. Its durable loop is:
+## Platform
 
-```text
-Hypothesis -> Evidence -> Experiment -> Result -> Decision
-```
+web
 
 ## Users
 
-Analyzr supports developers, students, freelancers, solo founders, small-business owners, operators, agencies, startup teams, and product builders who need to avoid spending weeks building an idea before testing whether it deserves to exist.
+Developers, students, freelancers, solo founders, small-business owners, operators, agencies, startup teams, and product builders who need to validate business ideas before investing development time.
 
-## Product Hierarchy
+## Product Purpose
 
-- Workspace: one user-owned workspace with projects, settings, subscription, shared evidence, activity, and command/search.
-- Business Project: one business idea across its lifecycle, including original idea, target customer, hypothesis, stage, research, evidence, experiments, branches, marketing iterations, diagnosis, decisions, and history.
-- Branch: a changed hypothesis or positioning path that preserves its parent, changed assumptions, evidence, experiments, and verdict.
+Analyzr is a business validation and iteration operating system. It helps builders turn uncertain business ideas into explicit hypotheses, gather evidence, run validation experiments, interpret results, and make structured decisions (build, test more, pivot, pause, or stop).
 
-## Lifecycle
+## Positioning
 
-Projects move through Idea, Research, Validation, Demand Testing, Building, Launch, Growth/Learning, Repositioning, and Archived. Stage transitions are visible but not gamified.
+Structured, hypothesis-driven validation OS powered by a strict loop: `Hypothesis -> Evidence -> Experiment -> Result -> Decision`. Unlike generic dashboards, chatbots, or business-plan generators, Analyzr tracks lifecycle stage, decision provenance, and branch hypotheses to eliminate blind building.
 
-## Frontend Scope
+## Operating Context
 
-This repository currently implements the frontend foundation only. It includes typed domain contracts, route-backed navigation, realistic mock services, mock state transitions, and synthetic scenarios for product flow testing.
+Web application for managing business projects across their lifecycle (Idea, Research, Validation, Demand Testing, Building, Launch, Growth/Learning, Repositioning, Archived). Involves project hierarchies (Workspace -> Business Project -> Branch) with evidence logs, experiment tracking, SWOT analysis, and decision recording.
 
-No Spring Boot, authentication, database, Tavily, OpenAI, Stripe, email sending, prospect search, landing-page hosting, queues, or external analytics are implemented.
+## Capabilities and Constraints
 
-## Mock Truth
+- **Frontend Scope**: Pure React 19 + Vite TypeScript implementation with typed domain contracts, route-backed navigation, and realistic mock state/services.
+- **Backend Absence**: No active Spring Boot backend, DB, external APIs (OpenAI, Tavily, Stripe), or email services are currently connected.
+- **Mock Truth**: All seeded research, prospects, and evidence are synthetic; UI clearly demarcates synthetic data from verified external research.
 
-All seeded projects, evidence, prospects, replies, source excerpts, billing states, and analytics are synthetic unless explicitly marked otherwise. The UI must never present mock content as verified research.
+## Brand Commitments
 
-## Readiness Bar
+- Name: Analyzr
+- Tone: Professional, structured, evidence-oriented, clean, and empowering.
 
-The frontend is intended to be stable enough for backend implementation to begin against its contracts, while still expecting further feature-depth work before production launch.
+## Evidence on Hand
+
+- Synthetically generated domain fixtures, mock projects, research evidence, and branch iterations in `src/domain` and `src/services`.
+
+## Product Principles
+
+1. **Evidence Over Instinct**: Every major business pivot or decision must be grounded in logged evidence and experiment results.
+2. **Decisive Loops**: Guide the user toward explicit verdicts (build, test more, pivot, pause, stop) rather than open-ended analysis paralysis.
+3. **Transparent Provenance**: Always distinguish synthetic/mock data from verified real-world findings.
+4. **Scannability & Speed**: Provide immediate clarity on project stage, branch differences, and hypothesis status.
+
+## Accessibility & Inclusion
+
+- Accessible contrast ratios, full keyboard navigation, ARIA landmarks, and clean semantics compliant with modern Web Content Accessibility Guidelines.

@@ -30,6 +30,7 @@ export type EvidenceDimension =
 
 export interface Source {
   id: string;
+  projectId: string;
   title: string;
   type: SourceType;
   publisher: string;
@@ -41,6 +42,7 @@ export interface Source {
 
 export interface Evidence {
   id: string;
+  projectId: string;
   claimId: string;
   summary: string;
   sourceId: string;

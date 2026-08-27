@@ -1,26 +1,51 @@
 import { expect, test } from "@playwright/test";
 
-test("first-use journey, project navigation, validation, and command palette", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Find the assumptions/i })).toBeVisible();
+test("complete MVP flow: idea creation -> research -> evidence -> validation -> decision", async ({ page }) => {
+  // 1. Create Idea
+  await page.goto("/projects");
+  await expect(page.getByRole("heading", { name: /Start analyzing an idea/i })).toBeVisible();
+  
+  await page.getByLabel(/What is your business idea\?/i).fill("AI invoice reconciliation software for construction sub-contractors");
+  await page.getByLabel(/Target customer/i).fill("Commercial construction controllers");
+  await page.getByRole("button", { name: /Analyze this idea/i }).click();
 
-  await page.goto("/projects/proj-b2b");
-  await expect(page).toHaveURL(/\/projects\/proj-b2b$/);
-  await page.getByRole("button", { name: "Validate" }).click();
+  // 2. Project Overview & Decision Center
+  await expect(page).toHaveURL(/\/projects\/proj-/);
+  await expect(page.getByText(/VERDICT:/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Current Hypothesis/i })).toBeVisible();
+
+  // 3. P0 Data Isolation check: Must not contain roommate finder risks or landing pages
+  await expect(page.getByText(/profile completion/i)).toBeHidden();
+  await expect(page.getByText(/housing portal/i)).toBeHidden();
+
+  // 4. Research
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Research" }).click();
+  await expect(page.getByRole("heading", { name: /Market Intelligence/i })).toBeVisible();
+
+  // 5. Evidence
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Evidence" }).click();
+  await expect(page.getByRole("heading", { name: /Claims & Provenance Ledger/i })).toBeVisible();
+
+  // 6. Validate
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Validate" }).click();
   await expect(page.getByRole("heading", { name: "Validation router" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Prospect validation workspace" })).toBeVisible();
-  await page.getByRole("button", { name: /Approve ready batch/i }).click();
-  await expect(page.getByText(/Mock batch approved/i)).toBeVisible();
 
+
+
+
+  // 7. Command palette
   await page.keyboard.press("Control+K");
   await expect(page.getByRole("dialog", { name: /Command palette/i })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: /Command palette/i })).toBeHidden();
 });
 
-test("responsive shell has no horizontal overflow", async ({ page }) => {
-  await page.goto("/projects/proj-weak/diagnosis");
-  await expect(page.getByRole("heading", { name: /AI meeting memory/i })).toBeVisible();
+test("responsive shell on mobile (390px) has no horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/projects/proj-b2b");
+  await expect(page.getByRole("heading", { name: /AI invoice reconciliation/i })).toBeVisible();
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
 });
+

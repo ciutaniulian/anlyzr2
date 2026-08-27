@@ -15,11 +15,30 @@ export type ProjectStage =
 
 export type DecisionState = "research_more" | "test_demand" | "build" | "pivot" | "pause" | "stop";
 
+export type HypothesisCategory = "problem" | "demand" | "willingness_to_pay" | "acquisition" | "positioning";
+export type HypothesisStatus = "untested" | "weak" | "supported" | "contradicted" | "invalidated";
+
 export interface BusinessHypothesis {
   id: string;
+  projectId: string;
+  category: HypothesisCategory;
   statement: string;
   targetCustomer: string;
+  status: HypothesisStatus;
+  confidence: number;
+  supportingEvidenceIds: string[];
+  contradictingEvidenceIds: string[];
+  relatedExperimentIds: string[];
+  unresolvedQuestion: string;
   changedFromParent?: string;
+}
+
+export interface DecisionProvenance {
+  verdictReason: string;
+  strongestSupport: string;
+  strongestContradiction: string;
+  biggestUnknown: string;
+  nextRecommendedAction: string;
 }
 
 export interface MarketAnalysis {
@@ -128,8 +147,10 @@ export interface BusinessProject {
   originalIdea: string;
   targetCustomer: string;
   currentHypothesis: BusinessHypothesis;
+  hypotheses: BusinessHypothesis[];
   stage: ProjectStage;
   decision: DecisionState;
+  decisionProvenance?: DecisionProvenance;
   confidence: number;
   evidenceStrength: EvidenceScore[];
   health: "unknown" | "weak" | "promising" | "strong";

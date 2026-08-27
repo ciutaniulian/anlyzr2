@@ -16,6 +16,7 @@ export const projectTabs: Array<{ id: ProjectTab; label: string }> = [
   { id: "history", label: "History" },
 ];
 
+
 export function parseRoute(pathname: string): Route {
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length === 0) return { name: "home" };

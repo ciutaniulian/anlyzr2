@@ -40,13 +40,18 @@ export interface Experiment {
 export interface ValidationLandingPage {
   id: string;
   projectId: string;
+  hypothesisId?: string;
   hypothesis: string;
   audience: string;
   headline: string;
   subheadline: string;
   valueProposition: string;
+  valuePropBullets?: string[];
   cta: "Join waitlist" | "Request pilot" | "Book discovery call" | "Get early access" | "Reserve spot" | "Notify me";
   trustElements: string[];
+  trustDisclaimerText?: string;
   pricingSignal: string;
+  successCriteria?: string;
   state: "draft" | "preview" | "published_mock" | "complete";
 }
+

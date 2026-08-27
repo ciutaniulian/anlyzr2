@@ -1,158 +1,98 @@
-import { useEffect, useState } from "react";
-import { Archive, ArrowRight, FileSearch, Home, Plus, Search, Settings, Moon, Sun, Laptop } from "lucide-react";
-import type { Analysis, PageView } from "../../types/analysis";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Search } from "lucide-react";
+import type { BusinessProject } from "../../domain/project";
 
 interface CommandPaletteProps {
   isOpen: boolean;
-  analyses: Analysis[];
+  projects: BusinessProject[];
   onClose: () => void;
-  onSelectAnalysis: (analysis: Analysis) => void;
-  onNavigate: (page: PageView) => void;
-  onNew: () => void;
+  onNavigate: (path: string) => void;
 }
 
-export function CommandPalette({
-  isOpen,
-  analyses,
-  onClose,
-  onSelectAnalysis,
-  onNavigate,
-  onNew,
-}: CommandPaletteProps) {
+export function CommandPalette({ isOpen, projects, onClose, onNavigate }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const actions = useMemo(
+    () =>
+      [
+        { label: "Go home", path: "/" },
+        { label: "Open projects catalog", path: "/projects" },
+        { label: "Open settings & subscription", path: "/settings" },
+        ...projects.map((project) => ({ label: `Project: ${project.name}`, path: `/projects/${project.id}` })),
+        ...projects.map((project) => ({ label: `Validate: ${project.name}`, path: `/projects/${project.id}/validate` })),
+        ...projects.map((project) => ({ label: `Evidence: ${project.name}`, path: `/projects/${project.id}/evidence` })),
+      ].filter((item) => item.label.toLowerCase().includes(query.toLowerCase())),
+    [projects, query],
+  );
 
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (!isOpen) return;
-      if (e.key === "Escape") {
+    if (!isOpen) return;
+    setQuery("");
+    setSelectedIndex(0);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setSelectedIndex((index) => Math.min(actions.length - 1, index + 1));
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setSelectedIndex((index) => Math.max(0, index - 1));
+      }
+      if (event.key === "Enter" && actions[selectedIndex]) {
+        onNavigate(actions[selectedIndex].path);
         onClose();
       }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [actions, isOpen, onClose, onNavigate, selectedIndex]);
 
   if (!isOpen) return null;
 
-  const filteredAnalyses = analyses.filter(
-    (a) =>
-      a.title.toLowerCase().includes(query.toLowerCase()) ||
-      a.market.toLowerCase().includes(query.toLowerCase())
-  );
-
   return (
     <div
-      className="cmd-palette-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Command Palette"
+      aria-label="Command palette"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div className="cmd-palette-card">
-        <div className="cmd-palette-input-wrap">
+      <div className="command-card">
+        <div className="command-input">
           <Search size={18} />
           <input
-            autoFocus
-            placeholder="Type a command or search reports..."
+            ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search projects, routes, and validation steps..."
           />
-          <kbd>ESC to close</kbd>
+          <kbd>Esc</kbd>
         </div>
-
-        <div className="cmd-palette-results">
-          {/* NAVIGATION SECTION */}
-          <div className="cmd-group-label">Quick Actions & Navigation</div>
-          <button
-            type="button"
-            className="cmd-item"
-            onClick={() => {
-              onNew();
-              onClose();
-            }}
-          >
-            <div className="cmd-item-left">
-              <Plus size={15} />
-              <span>Create New Analysis Brief</span>
-            </div>
-            <span className="cmd-item-meta">Action</span>
-          </button>
-          <button
-            type="button"
-            className="cmd-item"
-            onClick={() => {
-              onNavigate("workspace");
-              onClose();
-            }}
-          >
-            <div className="cmd-item-left">
-              <Home size={15} />
-              <span>Go to Workspace</span>
-            </div>
-            <span className="cmd-item-meta">View</span>
-          </button>
-          <button
-            type="button"
-            className="cmd-item"
-            onClick={() => {
-              onNavigate("reports");
-              onClose();
-            }}
-          >
-            <div className="cmd-item-left">
-              <FileSearch size={15} />
-              <span>Browse Reports Library</span>
-            </div>
-            <span className="cmd-item-meta">View</span>
-          </button>
-          <button
-            type="button"
-            className="cmd-item"
-            onClick={() => {
-              onNavigate("sources");
-              onClose();
-            }}
-          >
-            <div className="cmd-item-left">
-              <Archive size={15} />
-              <span>View Citation Ledger</span>
-            </div>
-            <span className="cmd-item-meta">View</span>
-          </button>
-
-
-
-          {/* REPORTS SECTION */}
-          {filteredAnalyses.length > 0 && (
-            <>
-              <div className="cmd-group-label">Recent Reports ({filteredAnalyses.length})</div>
-              {filteredAnalyses.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="cmd-item"
-                  onClick={() => {
-                    onSelectAnalysis(item);
-                    onClose();
-                  }}
-                >
-                  <div className="cmd-item-left">
-                    <ArrowRight size={14} />
-                    <span>{item.title}</span>
-                  </div>
-                  <span className="cmd-item-meta">{item.confidence}% confidence</span>
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-
-        <div className="cmd-palette-footer">
-          <span>Use <strong>↑</strong> <strong>↓</strong> to navigate</span>
-          <span>Press <strong>⌘K</strong> anywhere to toggle command menu</span>
+        <div className="command-results">
+          {actions.length === 0 && <p className="empty-inline" style={{ padding: "16px" }}>No matching routes or projects found.</p>}
+          {actions.map((action, index) => (
+            <button
+              key={action.path}
+              type="button"
+              className={index === selectedIndex ? "is-selected" : ""}
+              onMouseEnter={() => setSelectedIndex(index)}
+              onClick={() => {
+                onNavigate(action.path);
+                onClose();
+              }}
+            >
+              <span>{action.label}</span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
         </div>
       </div>
     </div>

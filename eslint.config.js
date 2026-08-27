@@ -9,7 +9,9 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "node_modules/**",
+      ".agents/**",
       "graphify-out/**",
+      "scratch/**",
       "output/**",
       ".playwright-cli/**",
       "src/components/**",
