@@ -1,0 +1,266 @@
+- generic [ref=f1e3]:
+  - complementary [ref=f1e4]:
+    - generic [ref=f1e5]:
+      - generic [ref=f1e6]: A
+      - strong [ref=f1e7]: Analyzr
+    - button "Validation Desk" [ref=f1e8] [cursor=pointer]
+    - button "New analysis" [ref=f1e12] [cursor=pointer]
+    - navigation "Workspace" [ref=f1e15]:
+      - link "Workspace" [ref=f1e16] [cursor=pointer]:
+        - /url: "#workspace"
+      - link "Reports" [ref=f1e20] [cursor=pointer]:
+        - /url: "#report"
+      - link "Sources" [ref=f1e26] [cursor=pointer]:
+        - /url: "#sources"
+      - link "Settings" [ref=f1e30] [cursor=pointer]:
+        - /url: "#settings"
+    - region "Analysis history" [ref=f1e34]:
+      - generic [ref=f1e35]:
+        - generic [ref=f1e36]: History
+        - generic [ref=f1e41]: "3"
+      - generic [ref=f1e42]:
+        - button "AI compliance copilot for small clinics 78% confidence" [ref=f1e43] [cursor=pointer]:
+          - generic [ref=f1e44]: AI compliance copilot for small clinics
+          - generic [ref=f1e45]: 78% confidence
+        - button "Revenue desk for boutique fitness studios 64% confidence" [ref=f1e46] [cursor=pointer]:
+          - generic [ref=f1e47]: Revenue desk for boutique fitness studios
+          - generic [ref=f1e48]: 64% confidence
+        - button "Procurement monitor for indie restaurants 71% confidence" [ref=f1e49] [cursor=pointer]:
+          - generic [ref=f1e50]: Procurement monitor for indie restaurants
+          - generic [ref=f1e51]: 71% confidence
+    - region "Research setup" [ref=f1e52]:
+      - generic [ref=f1e53]:
+        - strong [ref=f1e54]: Research setup
+        - generic [ref=f1e55]: 3 of 5
+      - paragraph [ref=f1e58]: Define idea
+      - paragraph [ref=f1e62]: Select market
+      - paragraph [ref=f1e66]: Map competitors
+      - paragraph [ref=f1e70]: Add citations
+      - paragraph [ref=f1e73]: Export brief
+    - generic [ref=f1e79]:
+      - strong [ref=f1e80]: Frontend preview
+      - text: Mock services active
+  - main [ref=f1e81]:
+    - generic:
+      - generic:
+        - strong: "78"
+        - emphasis: Market
+      - generic:
+        - strong: "42"
+        - emphasis: Moat
+      - generic:
+        - strong: "61"
+        - emphasis: Risk
+      - generic:
+        - strong: "3"
+        - emphasis: Sources
+    - generic [ref=f1e82]:
+      - generic [ref=f1e83]:
+        - generic [ref=f1e84]: All validations
+        - strong [ref=f1e85]: Last 30 days
+      - generic "Workspace utilities" [ref=f1e86]:
+        - textbox "Search reports, competitors, sources" [ref=f1e91]
+        - button "What's new" [ref=f1e92] [cursor=pointer]
+        - button "Import" [ref=f1e97] [cursor=pointer]
+        - button "Support" [ref=f1e102] [cursor=pointer]
+    - region [ref=f1e107]:
+      - button "Connect market sources" [ref=f1e108] [cursor=pointer]
+      - paragraph [ref=f1e113]: Good afternoon.
+      - heading "Validate the idea before you build." [level=1] [ref=f1e114]
+      - generic [ref=f1e115]:
+        - generic [ref=f1e116]: Market pressure
+        - generic [ref=f1e117]: Competitor density
+        - generic [ref=f1e118]: Source confidence
+    - region "Workspace metrics" [ref=f1e119]:
+      - generic [ref=f1e120]:
+        - text: Analyses
+        - strong [ref=f1e121]: "3"
+      - generic [ref=f1e122]:
+        - text: Sources
+        - strong [ref=f1e123]: "3"
+      - generic [ref=f1e124]:
+        - text: Competitors
+        - strong [ref=f1e125]: "3"
+      - generic [ref=f1e126]:
+        - text: Mode
+        - strong [ref=f1e127]: Mock
+    - generic [ref=f1e128]:
+      - generic [ref=f1e129]:
+        - generic [ref=f1e130]:
+          - generic "Analysis scope" [ref=f1e131]:
+            - generic [ref=f1e132]: Market scan
+            - generic [ref=f1e138]: Competitor corpus
+            - button "Add source" [ref=f1e143] [cursor=pointer]
+          - generic [ref=f1e146]:
+            - generic [ref=f1e147]:
+              - generic [ref=f1e148]: Business idea
+              - textbox "Business idea" [ref=f1e149]: AI compliance copilot for independent healthcare clinics
+            - generic [ref=f1e150]:
+              - generic [ref=f1e151]: Target market
+              - textbox "Target market" [ref=f1e152]: Independent US clinics with 5-40 employees
+          - button "Run analysis" [ref=f1e154] [cursor=pointer]
+        - generic [ref=f1e158]:
+          - generic [ref=f1e159]:
+            - generic [ref=f1e160]:
+              - generic [ref=f1e161]: Synthetic preview
+              - heading "AI compliance copilot for small clinics" [level=1] [ref=f1e162]
+              - paragraph [ref=f1e163]: Promising wedge if the product stays narrowly focused on documentation readiness and avoids becoming a generic healthcare chatbot. Buyers feel compliance pressure, but trust, integrations, and liability boundaries will decide adoption.
+              - generic [ref=f1e164]:
+                - strong [ref=f1e165]: Verdict
+                - generic [ref=f1e166]: Promising wedge if trust, liability boundaries, and channel strategy are solved first.
+            - generic [ref=f1e167]:
+              - generic "Confidence 78%" [ref=f1e168]:
+                - text: Confidence
+                - strong [ref=f1e169]: 78%
+              - button "New" [ref=f1e172] [cursor=pointer]
+              - button "Export" [ref=f1e177] [cursor=pointer]
+              - button "Share" [ref=f1e182] [cursor=pointer]
+            - generic [ref=f1e188]:
+              - generic [ref=f1e189]:
+                - term [ref=f1e190]: Market
+                - definition [ref=f1e191]: Independent US clinics with 5-40 employees
+              - generic [ref=f1e192]:
+                - term [ref=f1e193]: Sources
+                - definition [ref=f1e194]: 3 reviewed
+              - generic [ref=f1e195]:
+                - term [ref=f1e196]: Competitors
+                - definition [ref=f1e197]: 3 mapped
+              - generic [ref=f1e198]:
+                - term [ref=f1e199]: Updated
+                - definition [ref=f1e203]: Aug 26, 2:42 PM
+          - generic [ref=f1e204]:
+            - generic [ref=f1e205]:
+              - heading "SWOT analysis" [level=2] [ref=f1e206]
+              - generic [ref=f1e207]: 8 signals
+            - generic [ref=f1e208]:
+              - generic [ref=f1e209]:
+                - generic [ref=f1e210]: Strengths
+                - article [ref=f1e212]:
+                  - generic [ref=f1e213]:
+                    - heading "Pain is recurring and audit-driven" [level=3] [ref=f1e214]
+                    - generic [ref=f1e215]: high evidence
+                  - paragraph [ref=f1e216]: Clinic operators face repeated documentation tasks with clear deadlines and penalties.
+                - article [ref=f1e217]:
+                  - generic [ref=f1e218]:
+                    - heading "Narrow workflow can be productized" [level=3] [ref=f1e219]
+                    - generic [ref=f1e220]: medium evidence
+                  - paragraph [ref=f1e221]: Policy review, staff attestation, and packet assembly can be turned into checklists and evidence trails.
+              - generic [ref=f1e222]:
+                - generic [ref=f1e223]: Weaknesses
+                - article [ref=f1e225]:
+                  - generic [ref=f1e226]:
+                    - heading "Trust barrier is unusually high" [level=3] [ref=f1e227]
+                    - generic [ref=f1e228]: high evidence
+                  - paragraph [ref=f1e229]: A healthcare compliance product must prove boundaries, auditability, and data handling before pilots.
+                - article [ref=f1e230]:
+                  - generic [ref=f1e231]:
+                    - heading "Workflow varies by specialty" [level=3] [ref=f1e232]
+                    - generic [ref=f1e233]: medium evidence
+                  - paragraph [ref=f1e234]: A single clinic template may break down across dental, behavioral health, primary care, and urgent care.
+              - generic [ref=f1e235]:
+                - generic [ref=f1e236]: Opportunities
+                - article [ref=f1e238]:
+                  - generic [ref=f1e239]:
+                    - heading "Start with readiness packets" [level=3] [ref=f1e240]
+                    - generic [ref=f1e241]: high evidence
+                  - paragraph [ref=f1e242]: A fixed audit packet output creates a concrete product moment and a clear value metric.
+                - article [ref=f1e243]:
+                  - generic [ref=f1e244]:
+                    - heading "Partner with practice consultants" [level=3] [ref=f1e245]
+                    - generic [ref=f1e246]: medium evidence
+                  - paragraph [ref=f1e247]: Consultants already manage policy updates and can become channel partners rather than competitors.
+              - generic [ref=f1e248]:
+                - generic [ref=f1e249]: Threats
+                - article [ref=f1e251]:
+                  - generic [ref=f1e252]:
+                    - heading "Incumbents can bundle compliance" [level=3] [ref=f1e253]
+                    - generic [ref=f1e254]: medium evidence
+                  - paragraph [ref=f1e255]: Practice-management vendors can add lightweight AI features inside existing workflows.
+                - article [ref=f1e256]:
+                  - generic [ref=f1e257]:
+                    - heading "Regulatory claim risk" [level=3] [ref=f1e258]
+                    - generic [ref=f1e259]: high evidence
+                  - paragraph [ref=f1e260]: Overpromising legal or HIPAA compliance outcomes could create sales and liability exposure.
+          - generic [ref=f1e261]:
+            - generic [ref=f1e262]:
+              - heading "Competitor map" [level=2] [ref=f1e263]
+              - generic [ref=f1e264]: 3 profiles
+            - generic [ref=f1e265]:
+              - article [ref=f1e266]:
+                - generic [ref=f1e267]:
+                  - generic [ref=f1e268]:
+                    - heading "Compliancy Group" [level=3] [ref=f1e269]
+                    - link "Website" [ref=f1e270] [cursor=pointer]:
+                      - /url: https://compliancy-group.com
+                  - paragraph [ref=f1e275]: HIPAA compliance platform and advisory workflow for healthcare organizations.
+                  - generic [ref=f1e276]:
+                    - generic [ref=f1e277]: Recognized HIPAA positioning
+                    - generic [ref=f1e278]: Guided compliance programs
+                    - generic [ref=f1e279]: Broader than small-clinic packet workflow
+                - generic [ref=f1e280]:
+                  - generic [ref=f1e281]: Relevance
+                  - strong [ref=f1e282]: "92"
+              - article [ref=f1e283]:
+                - generic [ref=f1e284]:
+                  - generic [ref=f1e285]:
+                    - heading "MedTrainer" [level=3] [ref=f1e286]
+                    - link "Website" [ref=f1e287] [cursor=pointer]:
+                      - /url: https://medtrainer.com
+                  - paragraph [ref=f1e292]: Healthcare compliance, credentialing, and learning management platform.
+                  - generic [ref=f1e293]:
+                    - generic [ref=f1e294]: Deep compliance feature set
+                    - generic [ref=f1e295]: Training workflow
+                    - generic [ref=f1e296]: Enterprise breadth can overwhelm small clinics
+                - generic [ref=f1e297]:
+                  - generic [ref=f1e298]: Relevance
+                  - strong [ref=f1e299]: "86"
+              - article [ref=f1e300]:
+                - generic [ref=f1e301]:
+                  - generic [ref=f1e302]:
+                    - heading "PowerDMS" [level=3] [ref=f1e303]
+                    - link "Website" [ref=f1e304] [cursor=pointer]:
+                      - /url: https://www.powerdms.com
+                  - paragraph [ref=f1e309]: Policy, training, and accreditation management software for regulated teams.
+                  - generic [ref=f1e310]:
+                    - generic [ref=f1e311]: Strong document control
+                    - generic [ref=f1e312]: Audit trails
+                    - generic [ref=f1e313]: Not clinic-specific by default
+                - generic [ref=f1e314]:
+                  - generic [ref=f1e315]: Relevance
+                  - strong [ref=f1e316]: "73"
+      - complementary [ref=f1e317]:
+        - generic [ref=f1e318]:
+          - heading "Evidence ledger" [level=2] [ref=f1e320]
+          - generic [ref=f1e323]:
+            - link "HIPAA for Professionals U.S. Department of Health & Human Services · 2026 high" [ref=f1e324] [cursor=pointer]:
+              - /url: https://www.hhs.gov/hipaa/for-professionals/index.html
+              - generic [ref=f1e325]:
+                - strong [ref=f1e326]: HIPAA for Professionals
+                - generic [ref=f1e327]: U.S. Department of Health & Human Services · 2026
+              - generic [ref=f1e328]: high
+            - link "Medical Group Management Association practice operations resources MGMA · 2026 medium" [ref=f1e334] [cursor=pointer]:
+              - /url: https://www.mgma.com
+              - generic [ref=f1e335]:
+                - strong [ref=f1e336]: Medical Group Management Association practice operations resources
+                - generic [ref=f1e337]: MGMA · 2026
+              - generic [ref=f1e338]: medium
+            - link "Compliancy Group product positioning Compliancy Group · 2026 medium" [ref=f1e344] [cursor=pointer]:
+              - /url: https://compliancy-group.com
+              - generic [ref=f1e345]:
+                - strong [ref=f1e346]: Compliancy Group product positioning
+                - generic [ref=f1e347]: Compliancy Group · 2026
+              - generic [ref=f1e348]: medium
+        - generic [ref=f1e354]:
+          - generic [ref=f1e355]:
+            - heading "Research posture" [level=2] [ref=f1e356]
+            - generic [ref=f1e357]: Preview
+          - generic [ref=f1e358]:
+            - paragraph [ref=f1e359]:
+              - strong [ref=f1e360]: Best next question
+              - generic [ref=f1e361]: Can clinic consultants become acquisition partners?
+            - paragraph [ref=f1e362]:
+              - strong [ref=f1e363]: Validation risk
+              - generic [ref=f1e364]: Claims must stop short of legal compliance guarantees.
+            - paragraph [ref=f1e365]:
+              - strong [ref=f1e366]: Mock boundary
+              - generic [ref=f1e367]: Competitors and sources are typed fixtures until integrations are added.
