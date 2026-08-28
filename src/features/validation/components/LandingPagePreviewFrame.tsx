@@ -32,10 +32,10 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
       >
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span className="chip" style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-            Mock Frame Preview
+            Mock preview
           </span>
           <span style={{ fontSize: "12px", color: "var(--muted)", fontStyle: "italic" }}>
-            [ Frontend Preview Mode — Hosting Out of Scope ]
+            Preview only
           </span>
         </div>
 
@@ -102,7 +102,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
                   gap: "4px",
                 }}
               >
-                <Sparkles size={12} /> Concept Validation Test
+                <Sparkles size={12} /> Concept test
               </span>
               {page.pricingSignal && (
                 <span
@@ -233,16 +233,16 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
               width: "100%",
             }}
           >
-            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 8px 0" }}>CTA Interactive Preview</h3>
+            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 8px 0" }}>CTA preview</h3>
             <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0" }}>
-              In live validation, clicking <strong>"{page.cta}"</strong> collects the visitor's response and records a conversion signal.
+              Clicking <strong>"{page.cta}"</strong> records a conversion signal.
             </p>
-            <div style={{ background: "var(--background)", padding: "12px", borderRadius: "6px", fontSize: "12px", margin: "0 0 16px 0" }}>
-              <strong>Pricing Anchor Shown:</strong> {page.pricingSignal || "N/A"}<br />
-              <strong>CTA Action:</strong> {page.cta}
+            <div style={{ background: "var(--surface-subtle)", padding: "12px", borderRadius: "6px", fontSize: "12px", margin: "0 0 16px 0" }}>
+              <strong>Pricing:</strong> {page.pricingSignal || "N/A"}<br />
+              <strong>CTA:</strong> {page.cta}
             </div>
             <button type="button" className="primary-action" style={{ width: "100%" }} onClick={() => setShowCtaModal(false)}>
-              Close Preview Modal
+              Close
             </button>
           </div>
         </div>

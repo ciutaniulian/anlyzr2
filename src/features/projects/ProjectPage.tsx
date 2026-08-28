@@ -30,6 +30,7 @@ interface ProjectPageProps {
   onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
   onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onAddEvidence?: (projectId: string, payload: AddEvidencePayload) => Promise<BusinessProject>;
+  onAttachEvidenceToHypothesis?: (projectId: string, hypothesisId: string, evidenceId: string, relationship: "supports" | "contradicts") => Promise<BusinessProject>;
   onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;
   onUpdateLandingPage?: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) => Promise<BusinessProject>;
   onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
@@ -50,6 +51,7 @@ export function ProjectPage({
   onCreateExperiment,
   onUpdateIcp,
   onAddEvidence,
+  onAttachEvidenceToHypothesis,
   onRecordCampaignReplies,
   onUpdateLandingPage,
   onRecordLandingPageMetrics,
@@ -103,7 +105,7 @@ export function ProjectPage({
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "6px" }}>
-            <h1 style={{ fontSize: "20px", fontWeight: 800, margin: 0, letterSpacing: "-0.02em" }}>{project.name}</h1>
+            <h1 style={{ fontSize: "20px", fontWeight: 800, margin: 0, letterSpacing: 0 }}>{project.name}</h1>
             <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "3px 10px", borderRadius: "12px" }}>
               {stageLabel(project.stage)}
             </span>
@@ -116,7 +118,7 @@ export function ProjectPage({
         {/* Verdict Badge & Confidence Score Bar */}
         <div style={{ display: "flex", alignItems: "center", gap: "16px", background: "var(--surface-subtle)", padding: "10px 16px", borderRadius: "12px", border: "1px solid var(--line)" }}>
           <div>
-            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Confidence Score</span>
+            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Confidence</span>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
               <strong style={{ fontSize: "16px", fontWeight: 800, color: "var(--accent)" }}>{project.confidence}%</strong>
               <div style={{ width: "60px", height: "6px", background: "var(--line)", borderRadius: "999px", overflow: "hidden" }}>
@@ -126,7 +128,7 @@ export function ProjectPage({
           </div>
           <div style={{ width: "1px", height: "30px", background: "var(--line)" }} />
           <div>
-            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Automated Verdict</span>
+            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Verdict</span>
             <strong style={{ fontSize: "14px", fontWeight: 800, display: "block", marginTop: "2px" }}>
               {decisionLabel(project.decision)}
             </strong>
@@ -156,6 +158,7 @@ export function ProjectPage({
         <ProjectOverviewView
           project={project}
           isWorking={isWorking}
+          onNavigate={onNavigate}
           onRunResearch={onRunResearch}
           onNotice={onNotice}
         />
@@ -166,6 +169,7 @@ export function ProjectPage({
           project={project}
           isWorking={isWorking}
           onAddEvidence={onAddEvidence}
+          onAttachEvidenceToHypothesis={onAttachEvidenceToHypothesis}
           onNotice={onNotice}
         />
       )}
@@ -178,6 +182,8 @@ export function ProjectPage({
           onUpdateLandingPage={onUpdateLandingPage}
           onRecordLandingPageMetrics={onRecordLandingPageMetrics}
           onRecordExperimentResult={onRecordExperimentResult}
+          onCreateExperiment={onCreateExperiment}
+          onUpdateIcp={onUpdateIcp}
           onUpdateValidationCategory={onUpdateValidationCategory}
           onNotice={onNotice}
         />

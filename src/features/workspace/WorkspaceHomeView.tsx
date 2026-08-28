@@ -1,6 +1,7 @@
-import { ArrowRight, ChevronRight, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronRight, Lightbulb, Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
+import { Tooltip } from "../../components/ui/Tooltip";
 
 interface WorkspaceHomeViewProps {
   projects: BusinessProject[];
@@ -22,10 +23,10 @@ export function WorkspaceHomeView({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const suggestions = [
-    { label: "AI invoice reconciliation for construction contractors", target: "Construction sub-contractors" },
-    { label: "AI campus roommate finder for university students", target: "University students" },
-    { label: "Local handyman marketplace for suburban homeowners", target: "Suburban homeowners" },
-    { label: "Home strength fitness program for busy parents", target: "Parents with young children" },
+    { label: "AI invoice reconciliation", target: "Construction sub-contractors" },
+    { label: "Campus roommate finder", target: "University students" },
+    { label: "Local handyman marketplace", target: "Suburban homeowners" },
+    { label: "Home fitness for busy parents", target: "Parents with young children" },
   ];
 
   const filteredProjects = projects.filter((p) => {
@@ -38,22 +39,30 @@ export function WorkspaceHomeView({
     const ideaToSubmit = (customIdea || promptText).trim();
     if (!ideaToSubmit || isSubmitting) return;
 
+    let targetProjectId = "";
+
     const ideaLower = ideaToSubmit.toLowerCase();
     if (ideaLower.includes("invoice reconciliation")) {
       const b2b = projects.find((p) => p.id === "proj-b2b");
       if (b2b) {
-        onNavigate(`/projects/${b2b.id}`);
-        return;
+        targetProjectId = b2b.id;
       }
     }
 
-    const existingMatch = projects.find(
-      (p) =>
-        p.name.toLowerCase().includes(ideaLower) ||
-        ideaLower.includes(p.name.toLowerCase())
-    );
-    if (existingMatch) {
-      onNavigate(`/projects/${existingMatch.id}`);
+    if (!targetProjectId) {
+      const existingMatch = projects.find(
+        (p) =>
+          p.name.toLowerCase().includes(ideaLower) ||
+          ideaLower.includes(p.name.toLowerCase())
+      );
+      if (existingMatch) {
+        targetProjectId = existingMatch.id;
+      }
+    }
+
+    if (targetProjectId) {
+      const tabPath = selectedAction === "validate" ? "/validate" : selectedAction === "research" ? "/research" : "/branches";
+      onNavigate(`/projects/${targetProjectId}${tabPath}`);
       return;
     }
 
@@ -74,7 +83,7 @@ export function WorkspaceHomeView({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100%", margin: "-18px -20px -20px -20px" }}>
+    <div style={{ display: "flex", flexDirection: "column", minHeight: "100%", margin: "-18px 0 -20px 0" }}>
       {/* Hero Section with Vibrant Gradient & Central Context Window */}
       <section
         style={{
@@ -108,7 +117,7 @@ export function WorkspaceHomeView({
           onClick={() => onNavigate("/settings")}
         >
           <Sparkles size={14} style={{ color: "var(--accent)" }} />
-          <span>Connect all your validation tools</span>
+          <span>Demo integrations</span>
           <ArrowRight size={12} style={{ opacity: 0.6 }} />
         </button>
 
@@ -117,13 +126,13 @@ export function WorkspaceHomeView({
           style={{
             fontSize: "36px",
             fontWeight: 800,
-            letterSpacing: "-0.03em",
+            letterSpacing: 0,
             margin: "0 0 28px 0",
             color: "var(--ink)",
             lineHeight: 1.2,
           }}
         >
-          What's the vision, Ciutan?
+          What idea should we test?
         </h1>
 
         {/* Central Context Window / Input Box */}
@@ -154,7 +163,7 @@ export function WorkspaceHomeView({
                 void handleAnalyzePrompt();
               }
             }}
-            placeholder="Ask Analyzr to validate an idea, test positioning, or analyze customer evidence..."
+            placeholder="Describe an idea, audience, or signal to test..."
             style={{
               width: "100%",
               background: "transparent",
@@ -182,7 +191,7 @@ export function WorkspaceHomeView({
                 color: "var(--muted)",
                 cursor: "pointer",
               }}
-              title="Attach evidence or market context"
+              title="Select project scenario to attach evidence"
               onClick={() => onNavigate("/projects")}
             >
               <Plus size={18} />
@@ -204,9 +213,9 @@ export function WorkspaceHomeView({
                   cursor: "pointer",
                 }}
               >
-                <option value="validate">Validate Idea</option>
-                <option value="research">Deep Research</option>
-                <option value="pivot">Branch Pivot</option>
+                <option value="validate">Validate</option>
+                <option value="research">Research</option>
+                <option value="pivot">Pivot</option>
               </select>
 
               <button
@@ -244,7 +253,7 @@ export function WorkspaceHomeView({
                 void handleAnalyzePrompt(item.label, item.target);
               }}
             >
-              💡 {item.label}
+              <Lightbulb size={13} /> {item.label}
             </button>
           ))}
         </div>
@@ -280,7 +289,7 @@ export function WorkspaceHomeView({
               }}
               onClick={() => setActiveTab("all")}
             >
-              All Scenarios
+              All
             </button>
             <button
               type="button"
@@ -297,7 +306,7 @@ export function WorkspaceHomeView({
               }}
               onClick={() => setActiveTab("my")}
             >
-              My Projects
+              Active
             </button>
             <button
               type="button"
@@ -314,7 +323,7 @@ export function WorkspaceHomeView({
               }}
               onClick={() => setActiveTab("recent")}
             >
-              Recently Viewed
+              Recent
             </button>
           </div>
 
@@ -333,7 +342,7 @@ export function WorkspaceHomeView({
             }}
             onClick={() => onNavigate("/projects")}
           >
-            Browse all scenarios <ChevronRight size={14} />
+            Browse all <ChevronRight size={14} />
           </button>
         </div>
 
@@ -365,7 +374,9 @@ export function WorkspaceHomeView({
                   <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
                     {stageLabel(project.stage)}
                   </span>
-                  <strong style={{ fontSize: "12px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+                  <Tooltip content="Confidence score (0-100%) represents validated evidence strength against customer & market risk.">
+                    <strong style={{ fontSize: "12px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+                  </Tooltip>
                 </div>
                 <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {project.name}
@@ -376,7 +387,9 @@ export function WorkspaceHomeView({
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--surface-subtle)" }}>
-                <span style={{ fontSize: "12px", color: "var(--muted)" }}>Verdict: <strong>{project.decision.replaceAll("_", " ").toUpperCase()}</strong></span>
+                <Tooltip content="Structured decision verdict: Build (proceed), Test More (collect data), Pivot (change hypothesis), or Stop.">
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}><strong>{project.decision.replaceAll("_", " ").toUpperCase()}</strong></span>
+                </Tooltip>
                 <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
                   Inspect <ChevronRight size={12} />
                 </span>

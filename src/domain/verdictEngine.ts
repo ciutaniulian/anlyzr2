@@ -21,6 +21,9 @@ export function evaluateProjectVerdict(project: BusinessProject): DecisionEvalua
 
   // Calculate Base Confidence
   let baseConfidence = 20; // default starting confidence for raw idea
+  if (supportedHypotheses.length > 0) {
+    baseConfidence += supportedHypotheses.length * 5;
+  }
   if (totalEvidence > 0) {
     baseConfidence += verifiedEvidence.length * 15;
     baseConfidence += (totalEvidence - verifiedEvidence.length - contradictoryEvidence.length) * 10;

@@ -22,10 +22,10 @@ export function SettingsView({ tier, onSetTier, onReset }: SettingsViewProps) {
   }, [showConfirmModal]);
 
   function tierCopy(t: SubscriptionTier) {
-    if (t === "free") return "Basic research and limited synthetic scenarios.";
-    if (t === "builder") return "Landing pages, experiments, and deeper research.";
-    if (t === "pro") return "Demand validation, prospects, outreach, and reply analysis.";
-    return "Shared team workspaces and advanced workflows.";
+    if (t === "free") return "Basic research and demo scenarios.";
+    if (t === "builder") return "Pages, experiments, and deeper research.";
+    if (t === "pro") return "Prospects, outreach, and replies.";
+    return "Shared workspaces and advanced workflows.";
   }
 
   async function handleConfirmReset() {
@@ -42,8 +42,8 @@ export function SettingsView({ tier, onSetTier, onReset }: SettingsViewProps) {
     <div className="workspace-stack">
       <section className="panel">
         <header className="panel-header">
-          <h2>Plan &amp; Subscription</h2>
-          <span>Frontend tier entitlement preview</span>
+          <h2>Plan</h2>
+          <span>Demo entitlements</span>
         </header>
         <div className="tier-grid" style={{ padding: "16px 20px" }}>
           {(["free", "builder", "pro", "team"] as SubscriptionTier[]).map((item) => (
@@ -62,22 +62,22 @@ export function SettingsView({ tier, onSetTier, onReset }: SettingsViewProps) {
 
       <section className="panel" style={{ padding: "20px" }}>
         <header className="panel-header" style={{ padding: 0, border: "none", marginBottom: "12px" }}>
-          <h2>Workspace &amp; Data</h2>
-          <span>Manage mock state</span>
+          <h2>Workspace data</h2>
+          <span>Demo state</span>
         </header>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
-            <strong style={{ fontSize: "14px" }}>Reset Demo Workspace State</strong>
+            <strong style={{ fontSize: "14px" }}>Reset demo workspace</strong>
             <p style={{ fontSize: "13px", color: "var(--muted)", margin: "4px 0 0 0" }}>
-              Restore original seeded scenarios and clear created projects.
+              Restore seeded scenarios and clear created projects.
             </p>
           </div>
           <button
             type="button"
             style={{
-              background: "var(--accent-red-bg, rgba(239, 68, 68, 0.1))",
-              color: "var(--accent-red, #ef4444)",
-              border: "1px solid var(--accent-red-border, rgba(239, 68, 68, 0.3))",
+              background: "var(--bad-soft)",
+              color: "var(--bad)",
+              border: "1px solid rgba(255, 59, 48, 0.3)",
               padding: "8px 16px",
               borderRadius: "6px",
               fontWeight: 600,
@@ -85,95 +85,56 @@ export function SettingsView({ tier, onSetTier, onReset }: SettingsViewProps) {
             }}
             onClick={() => setShowConfirmModal(true)}
           >
-            Reset Demo Data
+            Reset demo
           </button>
         </div>
       </section>
 
       {showConfirmModal && (
         <div
+          className="modal-overlay"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.6)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "20px",
-          }}
         >
           <button
             type="button"
+            className="nav-scrim"
             aria-label="Close modal backdrop"
-            style={{
-              position: "fixed",
-              inset: 0,
-              background: "transparent",
-              border: "none",
-              cursor: "default",
-            }}
             onClick={() => setShowConfirmModal(false)}
           />
-          <div
-            style={{
-              position: "relative",
-              background: "var(--bg, #111827)",
-              border: "1px solid var(--border, #374151)",
-              borderRadius: "12px",
-              padding: "24px",
-              maxWidth: "440px",
-              width: "100%",
-              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.3)",
-              zIndex: 1001,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div
-                  style={{
-                    background: "rgba(239, 68, 68, 0.15)",
-                    color: "#ef4444",
-                    padding: "8px",
-                    borderRadius: "8px",
-                    display: "flex",
-                  }}
-                >
-                  <AlertTriangle size={20} />
-                </div>
-                <h3 id="modal-title" style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>
-                  Reset Demo Workspace?
-                </h3>
+          <div className="modal-dialog">
+            <div className="modal-dialog-header">
+              <div
+                style={{
+                  background: "var(--bad-soft)",
+                  color: "var(--bad)",
+                  padding: "8px",
+                  borderRadius: "10px",
+                  display: "flex",
+                }}
+              >
+                <AlertTriangle size={20} />
               </div>
+              <h3 id="modal-title">Reset demo workspace?</h3>
               <button
                 type="button"
-                style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", padding: "4px" }}
+                style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", marginLeft: "auto" }}
                 onClick={() => setShowConfirmModal(false)}
+                aria-label="Close"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <p style={{ fontSize: "14px", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 20px 0" }}>
-              This action will clear all user-created projects, custom evidence, and branch hypotheses, resetting the workspace back to original seeded scenario defaults.
-            </p>
+            <div className="modal-dialog-body">
+              This action will restore all seeded scenarios and wipe your custom projects, evidence logs, and branch hypotheses. This action cannot be undone.
+            </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px" }}>
+            <div className="modal-dialog-actions">
               <button
                 type="button"
-                style={{
-                  background: "var(--surface, #1f2937)",
-                  color: "var(--fg, #f3f4f6)",
-                  border: "1px solid var(--border, #374151)",
-                  padding: "8px 16px",
-                  borderRadius: "6px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
+                className="btn-secondary"
                 onClick={() => setShowConfirmModal(false)}
                 disabled={isResetting}
               >
@@ -181,20 +142,11 @@ export function SettingsView({ tier, onSetTier, onReset }: SettingsViewProps) {
               </button>
               <button
                 type="button"
-                style={{
-                  background: "#ef4444",
-                  color: "#ffffff",
-                  border: "none",
-                  padding: "8px 16px",
-                  borderRadius: "6px",
-                  fontWeight: 600,
-                  cursor: isResetting ? "not-allowed" : "pointer",
-                  opacity: isResetting ? 0.7 : 1,
-                }}
+                className="btn-danger"
                 onClick={() => void handleConfirmReset()}
                 disabled={isResetting}
               >
-                {isResetting ? "Resetting..." : "Confirm Reset"}
+                {isResetting ? "Resetting..." : "Reset Workspace"}
               </button>
             </div>
           </div>

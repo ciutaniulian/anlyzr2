@@ -59,6 +59,7 @@ export function AppShell({
           project={activeProject}
           onCommand={onCommandOpen}
           onCreate={onNewProject}
+          onNavigate={onNavigate}
         />
 
 

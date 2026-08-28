@@ -33,8 +33,8 @@ export function InfoTooltip({ content, title, size = 14 }: InfoTooltipProps) {
             marginBottom: "6px",
             padding: "8px 12px",
             background: "var(--bg-elevated, #1f2937)",
-            color: "var(--fg, #f3f4f6)",
-            border: "1px solid var(--border, #374151)",
+            color: "var(--ink)",
+            border: "1px solid var(--line)",
             borderRadius: "6px",
             fontSize: "12px",
             fontWeight: 400,
@@ -47,7 +47,7 @@ export function InfoTooltip({ content, title, size = 14 }: InfoTooltipProps) {
             pointerEvents: "none",
           }}
         >
-          {title && <strong style={{ display: "block", marginBottom: "2px", color: "var(--fg)" }}>{title}</strong>}
+          {title && <strong style={{ display: "block", marginBottom: "2px", color: "var(--ink)" }}>{title}</strong>}
           {content}
         </span>
       )}

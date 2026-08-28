@@ -26,8 +26,8 @@ export function EditIcpModal({
   return (
     <Modal
       isOpen={isOpen}
-      title="Edit Target Customer Profile (ICP)"
-      subtitle="Refine targeting criteria and pain points for validation"
+      title="Edit ICP"
+      subtitle="Refine target and pain."
       onClose={onClose}
     >
       <form
@@ -45,7 +45,7 @@ export function EditIcpModal({
       >
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Target Company Size / Demographics</span>
+            <span>Company size</span>
             <input
               required
               value={companySize}
@@ -54,7 +54,7 @@ export function EditIcpModal({
           </label>
 
           <label>
-            <span>Geography / Region</span>
+            <span>Region</span>
             <input
               required
               value={geography}
@@ -65,7 +65,7 @@ export function EditIcpModal({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Buyer / Decision Maker Role</span>
+            <span>Buyer role</span>
             <input
               required
               value={buyerRole}
@@ -74,7 +74,7 @@ export function EditIcpModal({
           </label>
 
           <label>
-            <span>Target Revenue Range</span>
+            <span>Revenue</span>
             <input
               required
               value={revenueRange}
@@ -84,7 +84,7 @@ export function EditIcpModal({
         </div>
 
         <label>
-          <span>Core Pain Point / Validation Trigger</span>
+          <span>Core pain</span>
           <textarea
             rows={3}
             required
@@ -98,7 +98,7 @@ export function EditIcpModal({
             Cancel
           </button>
           <button type="submit" className="primary-action" disabled={isWorking}>
-            Save Profile Changes
+            Save ICP
           </button>
         </div>
       </form>

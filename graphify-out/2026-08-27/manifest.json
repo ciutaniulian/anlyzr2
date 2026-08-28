@@ -540,9 +540,9 @@
     "semantic_hash": ""
   },
   "src/app/layout/Sidebar.tsx": {
-    "mtime": 1787843633.758375,
-    "seen": 1787843660.452665,
-    "ast_hash": "697a696b6b2f61b7ce67ef166da670dd",
+    "mtime": 1787851998.8628082,
+    "seen": 1787852022.4177523,
+    "ast_hash": "cd0afe2c227caf78903b8955ad816ed3",
     "semantic_hash": ""
   },
   "src/app/layout/TopStrip.tsx": {
@@ -1647,6 +1647,12 @@
     "mtime": 1787843552.7782478,
     "seen": 1787843660.4528227,
     "ast_hash": "47ca5e69b2eb962eae887a40d6f80b58",
+    "semantic_hash": ""
+  },
+  ".impeccable/critique/2026-08-27T15-15-33Z__src-app-layout-sidebar-tsx.md": {
+    "mtime": 1787843733.2916503,
+    "seen": 1787843754.2264078,
+    "ast_hash": "07b9d13424df58d33d7d2f7e664a07e8",
     "semantic_hash": ""
   }
 }

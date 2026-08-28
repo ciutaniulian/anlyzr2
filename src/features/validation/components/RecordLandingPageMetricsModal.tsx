@@ -54,8 +54,8 @@ export function RecordLandingPageMetricsModal({
   return (
     <Modal
       isOpen={isOpen}
-      title="Record Validation Page Results"
-      subtitle={`Tied to hypothesis: "${hypothesisStatement}"`}
+      title="Record page results"
+      subtitle={`Hypothesis: "${hypothesisStatement}"`}
       onClose={onClose}
     >
       <form
@@ -74,7 +74,7 @@ export function RecordLandingPageMetricsModal({
       >
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Total Unique Visitors</span>
+            <span>Visitors</span>
             <input
               type="number"
               min="0"
@@ -85,7 +85,7 @@ export function RecordLandingPageMetricsModal({
           </label>
 
           <label>
-            <span>CTA Signups / Requests</span>
+            <span>Signups</span>
             <input
               type="number"
               min="0"
@@ -96,17 +96,17 @@ export function RecordLandingPageMetricsModal({
           </label>
         </div>
 
-        <div style={{ background: "var(--surface-muted, rgba(255,255,255,0.03))", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-          <div style={{ fontSize: "13px", color: "var(--foreground)", fontWeight: 600 }}>
-            Calculated Conversion Rate: <span style={{ color: "var(--accent, #3b82f6)" }}>{rate}%</span>
+        <div style={{ background: "var(--surface-subtle)", padding: "12px 16px", borderRadius: "8px", border: "1px solid var(--line)" }}>
+          <div style={{ fontSize: "13px", color: "var(--ink)", fontWeight: 600 }}>
+            Conversion: <span style={{ color: "var(--accent)" }}>{rate}%</span>
           </div>
           <p style={{ fontSize: "12px", color: "var(--muted)", margin: "4px 0 0 0" }}>
-            Note: You manually confirm whether this result supports or refutes your target hypothesis.
+            Choose whether this supports the hypothesis.
           </p>
         </div>
 
         <label>
-          <span>Claim Statement (Logged to Evidence Ledger)</span>
+          <span>Evidence claim</span>
           <textarea
             rows={2}
             required
@@ -117,33 +117,33 @@ export function RecordLandingPageMetricsModal({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Evidence Status (Hypothesis Impact)</span>
+            <span>Status</span>
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value as EvidenceStatus)}
             >
-              <option value="verified">Verified (Supports Hypothesis)</option>
-              <option value="contradictory">Contradictory (Refutes Hypothesis)</option>
-              <option value="unverified">Unverified / Inconclusive Signal</option>
+              <option value="verified">Verified</option>
+              <option value="contradictory">Contradictory</option>
+              <option value="unverified">Unverified</option>
             </select>
           </label>
 
           <label>
-            <span>Evidence Dimension</span>
+            <span>Dimension</span>
             <select
               value={dimension}
               onChange={(e) => setDimension(e.target.value as EvidenceDimension)}
             >
-              <option value="demand">Demand (Market Interest)</option>
-              <option value="willingness_to_pay">Willingness to Pay (Pricing Anchor)</option>
+              <option value="demand">Demand</option>
+              <option value="willingness_to_pay">Willingness to pay</option>
               <option value="customer_problem">Customer Problem Urgency</option>
-              <option value="positioning">Positioning / Messaging</option>
+              <option value="positioning">Positioning</option>
             </select>
           </label>
         </div>
 
         <label>
-          <span>Qualitative Feedback / Visitor Notes (Optional)</span>
+          <span>Notes</span>
           <textarea
             rows={2}
             value={notes}
@@ -157,7 +157,7 @@ export function RecordLandingPageMetricsModal({
             Cancel
           </button>
           <button type="submit" className="primary-action" disabled={isWorking}>
-            Create Evidence & Recalculate Verdict
+            Save evidence
           </button>
         </div>
       </form>

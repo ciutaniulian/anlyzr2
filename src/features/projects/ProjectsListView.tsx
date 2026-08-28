@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRight, Boxes, CheckCircle2, Filter, Loader2, Plus, Search, Sparkles, TrendingUp } from "lucide-react";
+import { AlertCircle, ArrowRight, Boxes, Lightbulb, Loader2, Plus, Search } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
 
@@ -9,7 +9,7 @@ interface ProjectsListViewProps {
   error: string | null;
 }
 
-type VerdictFilter = "all" | "build" | "test_demand" | "pivot" | "research_more" | "stop";
+type VerdictFilter = "all" | "build" | "test_demand" | "pivot" | "research_more" | "pause" | "stop";
 
 export function ProjectsListView({ projects, onCreate, onOpen, error }: ProjectsListViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -20,7 +20,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
   const totalScenarios = projects.length;
   const inValidationCount = projects.filter((p) => p.stage === "validation" || p.stage === "demand_testing").length;
   const buildVerdictCount = projects.filter((p) => p.decision === "build").length;
-  const avgConfidence = totalScenarios > 0 ? Math.round(projects.reduce((acc, p) => acc + p.confidence, 0) / totalScenarios) : 0;
+  const avgConfidence = projects.length > 0 ? Math.round(projects.reduce((acc, p) => acc + p.confidence, 0) / projects.length) : 0;
 
   // Filter projects
   const filteredProjects = projects.filter((project) => {
@@ -34,21 +34,21 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
   });
 
   return (
-    <div className="workspace-stack" style={{ gap: "24px" }}>
-      {/* Top Header & Metrics Summary Bar */}
-      <section className="panel" style={{ padding: "24px", background: "var(--surface)", borderRadius: "16px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px", marginBottom: "20px" }}>
+    <div className="project-stack" style={{ gap: "20px" }}>
+      {/* Top Header & Overview Cards */}
+      <section className="project-list-header" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
               <span className="chip" style={{ background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 700 }}>
-                <Boxes size={13} /> SCENARIO MANAGEMENT
+                <Boxes size={13} /> SCENARIOS
               </span>
             </div>
-            <h1 style={{ fontSize: "24px", fontWeight: 800, margin: 0, letterSpacing: "-0.02em" }}>
-              Business Scenarios &amp; Validation Engine
+            <h1 style={{ fontSize: "24px", fontWeight: 800, margin: 0, letterSpacing: 0 }}>
+              Business scenarios
             </h1>
             <p style={{ fontSize: "14px", color: "var(--muted)", margin: "4px 0 0 0" }}>
-              Track active hypothesis validation loops, evidence strength, and automated decision verdicts.
+              Scan status, confidence, and the next decision.
             </p>
           </div>
           <button
@@ -57,45 +57,45 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
             onClick={() => setIsFormOpen((prev) => !prev)}
             style={{ padding: "10px 18px", fontSize: "13px", gap: "6px" }}
           >
-            {isFormOpen ? "Close Form" : <><Plus size={16} /> Analyze New Idea</>}
+            {isFormOpen ? "Close" : <><Plus size={16} /> New idea</>}
           </button>
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="summary-grid compact" style={{ gap: "12px" }}>
-          <div className="metric">
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total Scenarios</span>
-            <strong style={{ fontSize: "20px", fontWeight: 800 }}>{totalScenarios}</strong>
+        <div className="summary-grid compact" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
+          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total</span>
+            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{totalScenarios}</strong>
           </div>
-          <div className="metric">
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>In Active Validation</span>
-            <strong style={{ fontSize: "20px", fontWeight: 800, color: "var(--accent)" }}>{inValidationCount}</strong>
+          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Validating</span>
+            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--accent)" }}>{inValidationCount}</strong>
           </div>
-          <div className="metric">
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Build Verdicts</span>
-            <strong style={{ fontSize: "20px", fontWeight: 800, color: "var(--good, #10b981)" }}>{buildVerdictCount}</strong>
+          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Build</span>
+            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--good, #10b981)" }}>{buildVerdictCount}</strong>
           </div>
-          <div className="metric">
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Avg Confidence Score</span>
-            <strong style={{ fontSize: "20px", fontWeight: 800 }}>{avgConfidence}%</strong>
+          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
+            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Avg. confidence</span>
+            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{avgConfidence}%</strong>
           </div>
         </div>
       </section>
 
       {/* New Project Form */}
-      <NewProjectForm onCreate={onCreate} error={error} />
+      {isFormOpen && <NewProjectForm onCreate={onCreate} error={error} />}
 
       {/* Main Scenarios List Panel */}
       <section className="panel" style={{ borderRadius: "16px" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
           <div>
-            <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Tracked Business Scenarios</h2>
+            <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Tracked scenarios</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Showing {filteredProjects.length} of {projects.length} scenarios
+              {filteredProjects.length} of {projects.length}
             </span>
           </div>
 
-          {/* Filter Bar Controls */}
+          {/* Search & Verdict Filters */}
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <div style={{ position: "relative", minWidth: "220px" }}>
               <Search size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
@@ -103,7 +103,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search scenarios or target..."
+                placeholder="Search name, target, or hypothesis..."
                 style={{
                   padding: "6px 12px 6px 30px",
                   fontSize: "12px",
@@ -116,7 +116,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
             </div>
 
             <div style={{ display: "flex", gap: "4px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px" }}>
-              {(["all", "build", "test_demand", "pivot", "stop"] as const).map((v) => (
+              {(["all", "build", "test_demand", "pivot", "research_more", "pause", "stop"] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -145,7 +145,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
         <div className="project-table" style={{ padding: "0 12px 12px 12px" }}>
           {filteredProjects.length === 0 && (
             <p className="empty-inline" style={{ padding: "32px 20px", textAlign: "center" }}>
-              No business scenarios match your search or filter options.
+              No scenarios match this view.
             </p>
           )}
           {filteredProjects.map((project) => (
@@ -174,12 +174,12 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                   {project.name}
                 </strong>
                 <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "2px" }}>
-                  Hypothesis: &ldquo;{project.currentHypothesis.statement}&rdquo;
+                  {project.currentHypothesis.statement}
                 </span>
               </div>
 
               <div style={{ minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--fg)" }}>
+                <span style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--ink)" }}>
                   {project.targetCustomer}
                 </span>
                 <small style={{ fontSize: "11px", color: "var(--muted)" }}>
@@ -204,7 +204,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 <strong style={{ fontSize: "14px", color: "var(--accent)" }}>
                   {project.confidence}%
                 </strong>
-                <span style={{ fontSize: "10px", color: "var(--muted)", display: "block" }}>confidence</span>
+                <span style={{ fontSize: "10px", color: "var(--muted)", display: "block" }}>conf.</span>
               </div>
             </button>
           ))}
@@ -250,8 +250,8 @@ function NewProjectForm({
     <section className="panel create-panel" style={{ borderRadius: "16px", padding: "20px 24px", border: "1px solid var(--accent-soft)" }}>
       <header className="panel-header" style={{ marginBottom: "16px" }}>
         <div>
-          <h2 style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>Start analyzing an idea</h2>
-          <span style={{ fontSize: "13px", color: "var(--muted)" }}>Should you spend the next 1–2 months building this?</span>
+          <h2 style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>Analyze an idea</h2>
+          <span style={{ fontSize: "13px", color: "var(--muted)" }}>Decide what to test next.</span>
         </div>
       </header>
       <form
@@ -261,18 +261,18 @@ function NewProjectForm({
           void submit();
         }}
       >
-        <label>
-          <span style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>What is your business idea?</span>
-            <small style={{ color: idea.length >= 260 ? "var(--bad, #ef4444)" : "var(--muted)", fontWeight: 500 }}>
-              {idea.length}/280
-            </small>
-          </span>
-          <textarea
+        <label htmlFor="business-idea-input" style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
+          <span>Business idea</span>
+          <small style={{ color: idea.length >= 260 ? "var(--bad, #ef4444)" : "var(--muted)", fontWeight: 500 }}>
+            {idea.length}/280
+          </small>
+        </label>
+        <textarea
+          id="business-idea-input"
             rows={3}
             maxLength={280}
             disabled={isSubmitting}
-            placeholder="e.g. AI invoice reconciliation software for construction sub-contractors..."
+            placeholder="e.g. AI invoice reconciliation for contractors"
             value={idea}
             onChange={(event) => setIdea(event.target.value)}
             onKeyDown={(event) => {
@@ -282,11 +282,10 @@ function NewProjectForm({
               }
             }}
           />
-        </label>
 
         {/* Preset Idea Pills */}
         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "11px", color: "var(--muted)", alignSelf: "center", marginRight: "4px" }}>Quick Start:</span>
+          <span style={{ fontSize: "11px", color: "var(--muted)", alignSelf: "center", marginRight: "4px" }}>Try:</span>
           {ideaTemplates.map((tmpl) => (
             <button
               key={tmpl.label}
@@ -305,18 +304,18 @@ function NewProjectForm({
                 setGeographyContext(tmpl.geo);
               }}
             >
-              💡 {tmpl.label}
+              <Lightbulb size={12} /> {tmpl.label}
             </button>
           ))}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
           <label>
-            <span>Target customer (optional)</span>
+            <span>Target customer</span>
             <input
               maxLength={100}
               disabled={isSubmitting}
-              placeholder="e.g. Construction controllers, University students..."
+              placeholder="e.g. Construction controllers"
               value={targetCustomer}
               onChange={(event) => setTargetCustomer(event.target.value)}
               onKeyDown={(event) => {
@@ -329,11 +328,11 @@ function NewProjectForm({
           </label>
 
           <label>
-            <span>Geography or market context (optional)</span>
+            <span>Market context</span>
             <input
               maxLength={100}
               disabled={isSubmitting}
-              placeholder="e.g. US regional firms, North America campuses..."
+              placeholder="e.g. US regional firms"
               value={geographyContext}
               onChange={(event) => setGeographyContext(event.target.value)}
               onKeyDown={(event) => {

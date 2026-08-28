@@ -68,7 +68,7 @@ describe("Frontend Domain Learning Loop Integration", () => {
     });
 
     expect(updated.landingPages[0].state).toBe("complete");
-    expect(updated.evidence.some((e) => e.summary.includes("8.0% CTA conversion rate"))).toBe(true);
+    expect(updated.evidence.some((e) => e.summary.includes("8.0% conversion rate"))).toBe(true);
     expect(updated.confidence).toBeGreaterThan(22);
   });
 

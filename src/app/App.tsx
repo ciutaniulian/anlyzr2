@@ -27,14 +27,40 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setIsCommandOpen((open) => !open);
+        return;
+      }
+
+      if (route.name === "project" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const keyNum = parseInt(event.key, 10);
+        if (keyNum >= 1 && keyNum <= 7) {
+          const tabs: Array<{ id: string }> = [
+            { id: "overview" },
+            { id: "research" },
+            { id: "evidence" },
+            { id: "validate" },
+            { id: "branches" },
+            { id: "diagnosis" },
+            { id: "history" },
+          ];
+          const targetTab = tabs[keyNum - 1];
+          if (targetTab) {
+            event.preventDefault();
+            navigate(`/projects/${route.projectId}/${targetTab.id}`);
+          }
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [route]);
 
   const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
   const strongestProject = [...projectsApi.projects].sort((a, b) => b.confidence - a.confidence)[0];
@@ -107,6 +133,7 @@ export function App() {
               onCreateExperiment={projectsApi.createExperiment}
               onUpdateIcp={projectsApi.updateIcp}
               onAddEvidence={projectsApi.addEvidence}
+              onAttachEvidenceToHypothesis={projectsApi.attachEvidenceToHypothesis}
               onRecordCampaignReplies={projectsApi.recordCampaignReplies}
               onUpdateLandingPage={projectsApi.updateLandingPage}
               onRecordLandingPageMetrics={projectsApi.recordLandingPageMetrics}

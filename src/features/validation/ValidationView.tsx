@@ -1,4 +1,4 @@
-import { CheckCircle2, Copy, Edit3, Eye, FileText, Laptop, MailCheck, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
+import { CheckCircle2, Edit3, Eye, FileText, MailCheck, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import type { BusinessCategory } from "../../domain/demand";
@@ -16,7 +16,6 @@ import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
 import { RecordLandingPageMetricsModal } from "./components/RecordLandingPageMetricsModal";
 import { CreateExperimentModal } from "./components/CreateExperimentModal";
 import { EditIcpModal } from "./components/EditIcpModal";
-import type { EvidenceDimension } from "../../domain/evidence";
 import type { IcpProfile } from "../../domain/demand";
 
 interface ValidationViewProps {
@@ -94,7 +93,65 @@ export function ValidationView({
   const [editingSuccessCriteria, setEditingSuccessCriteria] = useState(
     firstPage?.successCriteria || "≥ 5.0% signup conversion rate from 100+ visitors"
   );
-  const [isEditingLandingPage, setIsEditingLandingPage] = useState(false);
+
+  // Builder Agent & Context Window Chat state
+  const [chatInput, setChatInput] = useState("");
+  const [isAgentReplying, setIsAgentReplying] = useState(false);
+  const [chatMessages, setChatMessages] = useState<Array<{ sender: "user" | "agent"; text: string }>>([
+    {
+      sender: "agent",
+      text: `Hi! I'm your Landing Page Builder Agent. I've loaded your context from hypothesis: "${project.currentHypothesis.statement}". Tell me what to build or refine!`,
+    },
+  ]);
+
+  async function handleSendChatMessage(customText?: string) {
+    const textToSend = (customText !== undefined ? customText : chatInput).trim();
+    if (!textToSend || isAgentReplying) return;
+
+    setChatMessages((prev) => [...prev, { sender: "user", text: textToSend }]);
+    setChatInput("");
+    setIsAgentReplying(true);
+
+    await new Promise((r) => setTimeout(r, 600));
+
+    const pLower = textToSend.toLowerCase();
+    const isB2B = project.validationRoute.category.startsWith("b2b");
+    let agentReply = "";
+
+    if (pLower.includes("enterprise") || pLower.includes("security") || pLower.includes("pilot")) {
+      setEditingHeadline(`Enterprise-Grade ${project.name} for ${editingAudience}`);
+      setEditingSubheadline(`SOC2 compliant, high-reliability platform for ${editingAudience}. ${project.currentHypothesis.statement}`);
+      setEditingCta("Request pilot");
+      setEditingPricingSignal("$990/mo billed annually");
+      setEditingValueProp("Guaranteed SLAs. Zero manual overhead. Dedicated onboarding & SAML SSO.");
+      agentReply = `Updated headline to Enterprise-Grade, CTA to 'Request pilot', and pricing signal to '$990/mo billed annually'. Live preview updated!`;
+    } else if (pLower.includes("developer") || pLower.includes("api") || pLower.includes("saas")) {
+      setEditingHeadline(`${project.name}: Developer-First Platform for ${editingAudience}`);
+      setEditingSubheadline(`Build, test, and validate with typed SDKs. ${project.currentHypothesis.statement}`);
+      setEditingCta("Get early access");
+      setEditingPricingSignal("Free during public beta / $29/mo after");
+      setEditingValueProp("1-line integration. Lightning fast setup. Built for modern developer stacks.");
+      agentReply = `Updated positioning to Developer-First SaaS with 1-line integration bullet points and 'Get early access' CTA.`;
+    } else if (pLower.includes("waitlist") || pLower.includes("consumer") || pLower.includes("b2c")) {
+      setEditingHeadline(`${project.name}: The Smart Way for ${editingAudience}`);
+      setEditingSubheadline(`Join early adopters transforming how ${editingAudience} work. ${project.currentHypothesis.statement}`);
+      setEditingCta("Join waitlist");
+      setEditingPricingSignal("$9.99/mo at launch");
+      setEditingValueProp("Save 5+ hours weekly. Instant access. Exclusive founder perks for waitlist members.");
+      agentReply = `Re-positioned landing page for consumer waitlist with '$9.99/mo at launch' pricing signal.`;
+    } else {
+      setEditingHeadline(`Validate ${project.name}: Painless Workflow for ${editingAudience}`);
+      setEditingSubheadline(`Designed specifically for ${editingAudience}. ${project.currentHypothesis.statement}`);
+      setEditingCta(isB2B ? "Request pilot" : "Join waitlist");
+      setEditingPricingSignal(isB2B ? "$490/mo per team" : "$9.99/mo at launch");
+      setEditingValueProp(`Refined headline & value proposition based on: "${textToSend}"`);
+      agentReply = `Applied your directive: "${textToSend}". Landing page preview updated!`;
+    }
+
+    setChatMessages((prev) => [...prev, { sender: "agent", text: agentReply }]);
+    setIsAgentReplying(false);
+    onNotice("Builder Agent updated landing page preview.");
+  }
 
 
   // Filter prospects
@@ -127,14 +184,14 @@ export function ValidationView({
           className={activeTab === "all" ? "is-active" : ""}
           onClick={() => setActiveTab("all")}
         >
-          Validation Overview
+          Overview
         </button>
         <button
           type="button"
           className={activeTab === "prospects" ? "is-active" : ""}
           onClick={() => setActiveTab("prospects")}
         >
-          ICP & Prospects ({project.prospects.length})
+          Prospects ({project.prospects.length})
         </button>
         <button
           type="button"
@@ -148,14 +205,14 @@ export function ValidationView({
           className={activeTab === "replies" ? "is-active" : ""}
           onClick={() => setActiveTab("replies")}
         >
-          Reply Insights ({project.replyInsights.length})
+          Replies ({project.replyInsights.length})
         </button>
         <button
           type="button"
           className={activeTab === "landing_pages" ? "is-active" : ""}
           onClick={() => setActiveTab("landing_pages")}
         >
-          Landing Pages ({project.landingPages.length})
+          Pages ({project.landingPages.length})
         </button>
         <button
           type="button"
@@ -171,7 +228,7 @@ export function ValidationView({
         <section className="split-band">
           <div>
             <h2 style={{ display: "inline-flex", alignItems: "center" }}>
-              Validation Strategy
+              Strategy
               <InfoTooltip title="Validation Strategy" content="Recommended validation strategy derived from business category, risk factors, and target audience fit." />
             </h2>
             <p>{project.validationRoute.strategy}</p>
@@ -190,7 +247,7 @@ export function ValidationView({
         <section className="panel">
           <header className="panel-header">
             <h2>Business Category</h2>
-            <span>Validation strategy adjusts dynamically</span>
+          <span>Based on category</span>
           </header>
           <div style={{ padding: "16px 20px" }}>
             <div className="chip-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
@@ -213,7 +270,7 @@ export function ValidationView({
                     fontSize: "13px",
                     border: "1px solid var(--line)",
                     background: selectedCategory === cat.id ? "var(--accent, #3b82f6)" : "transparent",
-                    color: selectedCategory === cat.id ? "#fff" : "var(--foreground)",
+                    color: selectedCategory === cat.id ? "#fff" : "var(--ink)",
                     cursor: "pointer",
                   }}
                 >
@@ -224,19 +281,19 @@ export function ValidationView({
 
             <div className="summary-grid compact">
               <div className="metric">
-                <span>Recommended Test</span>
+                <span>Best test</span>
                 <strong>{selectedCategory.startsWith("b2b") ? "Outreach & Interview" : "Landing Page & Waitlist"}</strong>
               </div>
               <div className="metric">
-                <span>Expected Signal Strength</span>
+                <span>Signal</span>
                 <strong>{selectedCategory.startsWith("b2b") ? "High (Direct Feedback)" : "Medium (Conversion Rate)"}</strong>
               </div>
               <div className="metric">
-                <span>Estimated Cost</span>
+                <span>Cost</span>
                 <strong>$0 (Estimated)</strong>
               </div>
               <div className="metric">
-                <span>Estimated Effort</span>
+                <span>Effort</span>
                 <strong>{selectedCategory.startsWith("b2b") ? "1-2 days" : "Half day"}</strong>
               </div>
             </div>
@@ -251,8 +308,8 @@ export function ValidationView({
             <section className="panel">
               <header className="panel-header">
                 <div>
-                  <h2>Target Customer Profile</h2>
-                  <span>Targeting criteria</span>
+                  <h2>Target customer</h2>
+                  <span>ICP criteria</span>
                 </div>
                 {onUpdateIcp && (
                   <button
@@ -260,7 +317,7 @@ export function ValidationView({
                     style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => setIsEditIcpOpen(true)}
                   >
-                    <Edit3 size={12} style={{ marginRight: "4px" }} /> Edit ICP Profile
+                    <Edit3 size={12} style={{ marginRight: "4px" }} /> Edit ICP
                   </button>
                 )}
               </header>
@@ -283,7 +340,7 @@ export function ValidationView({
                 </div>
               </div>
               <p className="panel-copy" style={{ padding: "0 20px 16px 20px" }}>
-                <strong>Likely Pain:</strong> {project.icp.likelyPain}
+                  <strong>Pain:</strong> {project.icp.likelyPain}
               </p>
             </section>
           )}
@@ -291,8 +348,8 @@ export function ValidationView({
           {project.prospects.length > 0 && (
             <section className="panel">
               <header className="panel-header">
-                <h2>Prospect Validation</h2>
-                <span>{project.prospects.length} total prospects · Validation list</span>
+                <h2>Prospects</h2>
+                <span>{project.prospects.length} total</span>
               </header>
 
 
@@ -302,13 +359,13 @@ export function ValidationView({
                   onSearchChange={setProspectSearch}
                   activeFilter={selectedProspectState}
                   filterOptions={[
-                    { id: "all", label: "All Prospects", count: project.prospects.length },
+                    { id: "all", label: "All", count: project.prospects.length },
                     { id: "needs_review", label: "Needs Review", count: project.prospects.filter((p) => p.state === "needs_review").length },
                     { id: "approved", label: "Approved", count: project.prospects.filter((p) => p.state === "approved").length },
                     { id: "rejected", label: "Rejected", count: project.prospects.filter((p) => p.state === "rejected").length },
                   ]}
                   onFilterChange={setSelectedProspectState}
-                  searchPlaceholder="Search company or fit reason..."
+                  searchPlaceholder="Search prospects..."
                 />
               </div>
 
@@ -351,7 +408,7 @@ export function ValidationView({
           {project.campaigns.map((campaign) => (
             <section className="panel" key={campaign.id}>
               <header className="panel-header">
-                <h2>Outreach batch approval</h2>
+                <h2>Outreach batch</h2>
                 <span className="status status-promising">{campaign.status}</span>
               </header>
               <div className="campaign-grid">
@@ -394,7 +451,7 @@ export function ValidationView({
                     disabled={isWorking}
                     onClick={() => setIngestReplyModal({ campaignId: campaign.id })}
                   >
-                    <MessageSquare size={16} /> Ingest Batch Replies to Evidence
+                    <MessageSquare size={16} /> Record replies
                   </button>
                 )}
               </div>
@@ -408,12 +465,12 @@ export function ValidationView({
         <div className="workspace-stack">
           <section className="panel">
             <header className="panel-header">
-              <h2>Outreach Reply Signals</h2>
-              <span>Response breakdown</span>
+              <h2>Reply signals</h2>
+              <span>Responses</span>
             </header>
             <div className="summary-grid compact" style={{ padding: "16px 20px" }}>
               {project.replyInsights.length === 0 && (
-                <p className="empty-inline">No replies received yet. Approve outreach batches or record campaign replies to build evidence.</p>
+                <p className="empty-inline">No replies yet. Approve outreach or record responses.</p>
               )}
               {project.replyInsights.map((reply) => (
                 <div key={reply.id} className="metric">
@@ -456,14 +513,14 @@ export function ValidationView({
               <header className="panel-header">
                 <div>
                   <h2 style={{ display: "inline-flex", alignItems: "center" }}>
-                    Validation Landing Page Experiment
+                    Landing page test
                     <InfoTooltip
-                      title="Landing Page Experiment"
+                      title="Landing page test"
                       content="A validation channel experiment designed to present your hypothesis, collect market signals, and feed evidence into the ledger."
                     />
                   </h2>
                   <span style={{ fontSize: "12px", color: "var(--muted)", display: "block", marginTop: "2px" }}>
-                    Tied to hypothesis: "{project.currentHypothesis.statement}"
+                    Hypothesis: "{project.currentHypothesis.statement}"
                   </span>
                 </div>
                 <span className={`status status-${page.state === "complete" ? "strong" : page.state === "published_mock" ? "promising" : "unknown"}`}>
@@ -475,101 +532,153 @@ export function ValidationView({
                 {/* Linear Flow Lifecycle Progress Indicator */}
                 <div style={{ display: "flex", gap: "8px", marginBottom: "20px", background: "var(--surface-muted, rgba(255,255,255,0.02))", padding: "10px 14px", borderRadius: "8px", border: "1px solid var(--line)" }}>
                   <span style={{ fontSize: "12px", fontWeight: page.state === "draft" ? 700 : 400, color: page.state === "draft" ? "var(--accent)" : "var(--muted)" }}>
-                    1. Hypothesize & Spec
+                    Spec
                   </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>→</span>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
                   <span style={{ fontSize: "12px", fontWeight: page.state === "preview" ? 700 : 400, color: page.state === "preview" ? "var(--accent)" : "var(--muted)" }}>
-                    2. Editable Preview
+                    Preview
                   </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>→</span>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
                   <span style={{ fontSize: "12px", fontWeight: page.state === "published_mock" ? 700 : 400, color: page.state === "published_mock" ? "var(--accent)" : "var(--muted)" }}>
-                    3. Mark Ready / Publish Mock
+                    Ready
                   </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>→</span>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
                   <span style={{ fontSize: "12px", fontWeight: page.state === "complete" ? 700 : 400, color: page.state === "complete" ? "var(--accent)" : "var(--muted)" }}>
-                    4. Record Results & Evidence
+                    Results
                   </span>
                 </div>
 
-                {/* Main Split View: Left Spec Inspector & Form, Right Preview Frame */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-                  {/* Left Column: Spec Inspector & Form Controls */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <h3 style={{ fontSize: "15px", fontWeight: 700, margin: 0 }}>Experiment Spec & Copy</h3>
-                      <button
-                        type="button"
-                        style={{ fontSize: "12px", padding: "4px 10px" }}
-                        onClick={() => {
-                          const isB2B = project.validationRoute.category.startsWith("b2b");
-                          setEditingHeadline(`Validate ${project.name}: Painless workflow for ${project.targetCustomer}`);
-                          setEditingSubheadline(`Designed specifically for ${project.targetCustomer}. ${project.currentHypothesis.statement}`);
-                          setEditingAudience(project.targetCustomer);
-                          setEditingValueProp("Eliminate manual overhead. Fast setup. Proven ROI for early adopters.");
-                          setEditingCta(isB2B ? "Request pilot" : "Join waitlist");
-                          setEditingPricingSignal(isB2B ? "$490/mo per team" : "$9.99/mo at launch");
-                          setEditingTrustText("Analyzr Concept Validation: Evaluating early market interest prior to release.");
-                          setEditingSuccessCriteria("≥ 5.0% signup conversion rate from 100+ visitors");
-                          onNotice("Generated deterministic landing page spec from current hypothesis.");
-                        }}
-                      >
-                        <RefreshCw size={12} style={{ marginRight: "4px" }} /> Deterministic Generator
-                      </button>
+                {/* Main Split View: Left Context Window + Chat, Right Live Interactive Preview */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: "20px" }}>
+                  {/* Left Column: Context Window Card & Chat Thread */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                    {/* Active Context Window Card */}
+                    <div
+                      style={{
+                        padding: "12px 16px",
+                        borderRadius: "12px",
+                        background: "var(--surface)",
+                        border: "1px solid var(--line)",
+                        fontSize: "12.5px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+                        <strong style={{ fontSize: "13px", color: "var(--ink)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <Sparkles size={14} style={{ color: "var(--accent)" }} /> Context Window
+                        </strong>
+                        <span className="chip" style={{ fontSize: "11px" }}>Active Project</span>
+                      </div>
+                      <p style={{ margin: "0 0 4px 0", color: "var(--muted)", fontStyle: "italic", fontSize: "12px" }}>
+                        "{project.currentHypothesis.statement}"
+                      </p>
+                      <div style={{ display: "flex", gap: "12px", fontSize: "11.5px", color: "var(--faint)", paddingTop: "4px" }}>
+                        <span>Target: <strong style={{ color: "var(--ink)" }}>{editingAudience}</strong></span>
+                        <span>CTA: <strong style={{ color: "var(--accent)" }}>{editingCta}</strong></span>
+                      </div>
                     </div>
 
-                    <div className="form-grid">
-                      <label>
-                        <span>Headline</span>
-                        <input value={editingHeadline} onChange={(e) => setEditingHeadline(e.target.value)} />
-                      </label>
+                    {/* Agent Chat Container */}
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        height: "360px",
+                        background: "var(--surface)",
+                        borderRadius: "14px",
+                        border: "1px solid var(--line)",
+                        overflow: "hidden",
+                        boxShadow: "0 4px 16px rgba(0,0,0,0.03)",
+                      }}
+                    >
+                      {/* Chat Messages Area */}
+                      <div style={{ flex: 1, padding: "14px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
+                        {chatMessages.map((msg, index) => (
+                          <div
+                            key={index}
+                            style={{
+                              display: "flex",
+                              justifyContent: msg.sender === "user" ? "flex-end" : "flex-start",
+                            }}
+                          >
+                            <div
+                              style={{
+                                maxWidth: "85%",
+                                padding: "8px 12px",
+                                borderRadius: "12px",
+                                fontSize: "12.5px",
+                                lineHeight: "1.45",
+                                background: msg.sender === "user" ? "#0071e3" : "var(--surface-subtle)",
+                                color: msg.sender === "user" ? "#ffffff" : "var(--ink)",
+                                border: msg.sender === "user" ? "none" : "1px solid var(--line)",
+                              }}
+                            >
+                              {msg.text}
+                            </div>
+                          </div>
+                        ))}
 
-                      <label>
-                        <span>Subheadline</span>
-                        <textarea rows={2} value={editingSubheadline} onChange={(e) => setEditingSubheadline(e.target.value)} />
-                      </label>
-
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                        <label>
-                          <span>Target Audience</span>
-                          <input value={editingAudience} onChange={(e) => setEditingAudience(e.target.value)} />
-                        </label>
-                        <label>
-                          <span>Call to Action (CTA)</span>
-                          <select value={editingCta} onChange={(e) => setEditingCta(e.target.value as ValidationLandingPage["cta"])}>
-                            <option value="Request pilot">Request pilot (B2B)</option>
-                            <option value="Book discovery call">Book discovery call (B2B)</option>
-                            <option value="Join waitlist">Join waitlist (B2C)</option>
-                            <option value="Get early access">Get early access (B2C)</option>
-                            <option value="Reserve spot">Reserve spot</option>
-                            <option value="Notify me">Notify me</option>
-                          </select>
-                        </label>
+                        {isAgentReplying && (
+                          <div style={{ display: "flex", justifyContent: "flex-start" }}>
+                            <div
+                              style={{
+                                padding: "6px 12px",
+                                borderRadius: "12px",
+                                background: "var(--surface-subtle)",
+                                fontSize: "12px",
+                                color: "var(--muted)",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <RefreshCw size={12} className="spin" /> Agent building landing page...
+                            </div>
+                          </div>
+                        )}
                       </div>
 
-                      <label>
-                        <span>Value Proposition</span>
-                        <textarea rows={2} value={editingValueProp} onChange={(e) => setEditingValueProp(e.target.value)} />
-                      </label>
-
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                        <label>
-                          <span>Pricing Signal Anchor</span>
-                          <input value={editingPricingSignal} onChange={(e) => setEditingPricingSignal(e.target.value)} />
-                        </label>
-                        <label>
-                          <span>Success Criteria</span>
-                          <input value={editingSuccessCriteria} onChange={(e) => setEditingSuccessCriteria(e.target.value)} />
-                        </label>
-                      </div>
-
-                      <label>
-                        <span>Trust / Validation Disclaimer Text</span>
-                        <input value={editingTrustText} onChange={(e) => setEditingTrustText(e.target.value)} />
-                      </label>
+                      {/* Chat Input Bar */}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSendChatMessage();
+                        }}
+                        style={{
+                          padding: "10px 12px",
+                          borderTop: "1px solid var(--line)",
+                          background: "var(--surface-solid)",
+                          display: "flex",
+                          gap: "8px",
+                        }}
+                      >
+                        <input
+                          type="text"
+                          placeholder="Chat with builder agent (e.g. 'Make it enterprise B2B', 'Focus on free tier')..."
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          disabled={isAgentReplying}
+                          style={{
+                            flex: 1,
+                            minHeight: "36px",
+                            padding: "0 12px",
+                            fontSize: "13px",
+                            borderRadius: "980px",
+                            border: "1px solid var(--line)",
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="primary-action"
+                          disabled={isAgentReplying || !chatInput.trim()}
+                          style={{ minHeight: "36px", padding: "0 14px", borderRadius: "980px" }}
+                        >
+                          <Send size={13} />
+                        </button>
+                      </form>
                     </div>
 
                     {/* Action Bar */}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "8px" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
                       <button
                         type="button"
                         onClick={async () => {
@@ -588,7 +697,7 @@ export function ValidationView({
                           onNotice("Saved landing page spec changes.");
                         }}
                       >
-                        <FileText size={14} style={{ marginRight: "4px" }} /> Save Spec
+                        <FileText size={14} style={{ marginRight: "4px" }} /> Save spec
                       </button>
 
                       <button
@@ -611,7 +720,7 @@ export function ValidationView({
                           onNotice("Marked ready! Mock campaign link copied to clipboard.");
                         }}
                       >
-                        <Send size={14} style={{ marginRight: "4px" }} /> Mark Ready / Copy Mock Link
+                        <Send size={14} style={{ marginRight: "4px" }} /> Mark ready
                       </button>
 
                       <button
@@ -619,12 +728,12 @@ export function ValidationView({
                         className="primary-action"
                         onClick={() => setRecordLpMetricsModal({ pageId: page.id })}
                       >
-                        <Sparkles size={14} style={{ marginRight: "4px" }} /> Record Results & Create Evidence
+                        <Sparkles size={14} style={{ marginRight: "4px" }} /> Record results
                       </button>
                     </div>
                   </div>
 
-                  {/* Right Column: Desktop/Mobile Interactive Frame Preview */}
+                  {/* Right Column: Interactive Live Preview Frame */}
                   <div>
                     <LandingPagePreviewFrame
                       page={{
@@ -655,7 +764,7 @@ export function ValidationView({
           <section className="panel">
             <header className="panel-header">
               <div>
-                <h2>Experiment Suite</h2>
+                <h2>Experiments</h2>
                 <span>{project.experiments.length} experiments</span>
               </div>
               {onCreateExperiment && (
@@ -665,7 +774,7 @@ export function ValidationView({
                   style={{ fontSize: "12px", padding: "6px 12px" }}
                   onClick={() => setIsCreateExpOpen(true)}
                 >
-                  <Plus size={14} style={{ marginRight: "4px" }} /> Launch Validation Experiment
+                  <Plus size={14} style={{ marginRight: "4px" }} /> New experiment
                 </button>
               )}
             </header>
@@ -689,7 +798,7 @@ export function ValidationView({
                     </div>
                   </div>
                   {exp.actualOutcome && (
-                    <p style={{ fontSize: "12px", color: "var(--fg)", margin: "8px 0 0 0" }}>
+                    <p style={{ fontSize: "12px", color: "var(--ink)", margin: "8px 0 0 0" }}>
                       <strong>Actual Result:</strong> {exp.actualOutcome}
                     </p>
                   )}
@@ -705,7 +814,7 @@ export function ValidationView({
                         })
                       }
                     >
-                      <CheckCircle2 size={14} /> Record Experiment Outcome
+                      <CheckCircle2 size={14} /> Record outcome
                     </button>
                   )}
                 </article>
@@ -719,25 +828,25 @@ export function ValidationView({
       {previewMessageModal && (
         <Modal
           isOpen={previewMessageModal.open}
-          title={`Outreach Message Preview — ${previewMessageModal.company}`}
+          title={`Message preview - ${previewMessageModal.company}`}
           onClose={() => setPreviewMessageModal(null)}
         >
           <div className="form-grid">
             <label>
-              <span>Subject Line</span>
+              <span>Subject</span>
               <input value={previewMessageModal.subject} onChange={(e) => setPreviewMessageModal({ ...previewMessageModal, subject: e.target.value })} />
             </label>
             <label>
-              <span>Message Body</span>
+              <span>Message</span>
               <textarea rows={6} value={previewMessageModal.body} onChange={(e) => setPreviewMessageModal({ ...previewMessageModal, body: e.target.value })} />
             </label>
             <p style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Note: This message explicitly states concept validation and avoids fake product availability claims.
+              States concept validation without implying product availability.
             </p>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
               <button type="button" onClick={() => setPreviewMessageModal(null)}>Close</button>
               <button type="button" className="primary-action" onClick={() => { setPreviewMessageModal(null); onNotice("Mock message saved."); }}>
-                Save Message Draft
+                Save draft
               </button>
             </div>
           </div>
@@ -747,27 +856,27 @@ export function ValidationView({
       {ingestReplyModal && (
         <Modal
           isOpen={Boolean(ingestReplyModal)}
-          title="Record Outreach Reply Signals"
-          subtitle="Convert campaign response into verified/contradictory evidence"
+          title="Record reply"
+          subtitle="Turn a response into evidence."
           onClose={() => setIngestReplyModal(null)}
         >
           <div className="form-grid">
             <label>
-              <span>Reply Classification Signal</span>
+              <span>Reply type</span>
               <select
                 value={replyLabelSelect}
                 onChange={(e) => setReplyLabelSelect(e.target.value as ReplyPayload["label"])}
               >
-                <option value="interview_accepted">Interview Accepted (Positive Signal)</option>
-                <option value="pilot_interest">Pilot Interest (Strong Signal)</option>
-                <option value="price_concern">Price Concern (Contradictory Signal)</option>
-                <option value="objection">Objection / Timing Concern</option>
-                <option value="negative">Not Interested / Rejection</option>
-                <option value="wrong_person">Wrong Person / Referral</option>
+                <option value="interview_accepted">Interview accepted</option>
+                <option value="pilot_interest">Pilot interest</option>
+                <option value="price_concern">Price concern</option>
+                <option value="objection">Objection / timing</option>
+                <option value="negative">Not interested</option>
+                <option value="wrong_person">Wrong person / referral</option>
               </select>
             </label>
             <label>
-              <span>Representative Quote / Context</span>
+              <span>Quote or context</span>
               <textarea
                 rows={3}
                 value={replyQuoteText}
@@ -792,7 +901,7 @@ export function ValidationView({
                   onNotice("Ingested outreach reply signal into evidence ledger and updated verdict.");
                 }}
               >
-                Ingest to Evidence Ledger
+                Save to evidence
               </button>
             </div>
           </div>
@@ -823,13 +932,13 @@ export function ValidationView({
       {recordExpResultModal && (
         <Modal
           isOpen={Boolean(recordExpResultModal)}
-          title="Record Experiment Outcome"
+          title="Record outcome"
           subtitle={`Hypothesis: ${recordExpResultModal.hypothesis}`}
           onClose={() => setRecordExpResultModal(null)}
         >
           <div className="form-grid">
             <label>
-              <span>Actual Measured Outcome</span>
+              <span>Measured outcome</span>
               <input
                 required
                 value={expOutcomeInput}
@@ -838,7 +947,7 @@ export function ValidationView({
               />
             </label>
             <label>
-              <span>Interpretation & Evidence Synthesis</span>
+              <span>Interpretation</span>
               <textarea
                 required
                 rows={3}
@@ -868,7 +977,7 @@ export function ValidationView({
                   onNotice("Experiment outcome recorded. Claim & evidence added to ledger.");
                 }}
               >
-                Save Outcome & Generate Evidence
+                Save outcome
               </button>
             </div>
           </div>
@@ -910,4 +1019,3 @@ export function ValidationView({
     </div>
   );
 }
-

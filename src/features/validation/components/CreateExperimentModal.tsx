@@ -1,4 +1,4 @@
-import { Beaker, Sparkles } from "lucide-react";
+import { Beaker } from "lucide-react";
 import { useState } from "react";
 import type { BusinessHypothesis } from "../../../domain/project";
 import type { ExperimentType } from "../../../domain/experiment";
@@ -101,8 +101,8 @@ export function CreateExperimentModal({
   return (
     <Modal
       isOpen={isOpen}
-      title="Launch Validation Experiment"
-      subtitle="Test a business hypothesis and collect market signals"
+      title="New experiment"
+      subtitle="Test one hypothesis."
       onClose={onClose}
     >
       <form
@@ -124,7 +124,7 @@ export function CreateExperimentModal({
         {/* Preset Selector Chips */}
         <div>
           <span style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 600, display: "block", marginBottom: "6px" }}>
-            Select Experiment Type Preset
+            Experiment type
           </span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
             {experimentTypes.map((item) => (
@@ -142,7 +142,7 @@ export function CreateExperimentModal({
         </div>
 
         <label>
-          <span>Target Business Hypothesis</span>
+          <span>Hypothesis</span>
           <select
             value={selectedHypothesisId}
             onChange={(e) => handleHypothesisSelect(e.target.value)}
@@ -156,7 +156,7 @@ export function CreateExperimentModal({
         </label>
 
         <label>
-          <span>Hypothesis Statement Being Tested</span>
+          <span>Statement</span>
           <input
             required
             value={hypothesisText}
@@ -166,7 +166,7 @@ export function CreateExperimentModal({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Target Audience</span>
+            <span>Audience</span>
             <input
               required
               value={audience}
@@ -175,7 +175,7 @@ export function CreateExperimentModal({
           </label>
 
           <label>
-            <span>Experiment Method / Channel</span>
+            <span>Method</span>
             <input
               required
               value={method}
@@ -185,7 +185,7 @@ export function CreateExperimentModal({
         </div>
 
         <label>
-          <span>Expected Validation Outcome</span>
+          <span>Expected outcome</span>
           <input
             required
             value={expectedOutcome}
@@ -195,7 +195,7 @@ export function CreateExperimentModal({
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
           <label>
-            <span>Target Metric Label</span>
+            <span>Metric</span>
             <input
               value={targetMetricLabel}
               onChange={(e) => setTargetMetricLabel(e.target.value)}
@@ -204,7 +204,7 @@ export function CreateExperimentModal({
           </label>
 
           <label>
-            <span>Target Goal Value</span>
+            <span>Goal</span>
             <input
               value={targetMetricValue}
               onChange={(e) => setTargetMetricValue(e.target.value)}
@@ -218,7 +218,7 @@ export function CreateExperimentModal({
             Cancel
           </button>
           <button type="submit" className="primary-action" disabled={isWorking}>
-            <Beaker size={14} style={{ marginRight: "4px" }} /> Launch Validation Experiment
+            <Beaker size={14} style={{ marginRight: "4px" }} /> Launch
           </button>
         </div>
       </form>

@@ -12,7 +12,7 @@ describe("App", () => {
 
   it("renders the workspace home and opens a project route", async () => {
     render(<App />);
-    expect(await screen.findByText(/What's the vision/i)).toBeInTheDocument();
+    expect(await screen.findByText(/What business idea are we validating/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getAllByText(/AI invoice reconciliation/i)[0]);
     expect(await screen.findByRole("heading", { name: /AI invoice reconciliation/i })).toBeInTheDocument();
@@ -22,6 +22,7 @@ describe("App", () => {
   it("creates a mock project from the projects page", async () => {
     render(<App />);
     await userEvent.click(await screen.findByRole("button", { name: /Business Scenarios/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /Analyze New Idea/i }));
     expect(await screen.findByRole("heading", { name: /Start analyzing an idea/i })).toBeInTheDocument();
     
     const textarea = screen.getByLabelText(/What is your business idea\?/i);
@@ -34,7 +35,7 @@ describe("App", () => {
 
   it("supports command palette keyboard navigation", async () => {
     render(<App />);
-    await screen.findByText(/What's the vision/i);
+    await screen.findByText(/What business idea are we validating/i);
 
     await userEvent.keyboard("{Control>}k{/Control}");
     expect(screen.getByRole("dialog", { name: /command palette/i })).toBeInTheDocument();

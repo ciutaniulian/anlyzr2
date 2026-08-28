@@ -1,4 +1,4 @@
-import { ShieldAlert, TrendingUp, Users, DollarSign, Building2 } from "lucide-react";
+import { Building2, DollarSign, ShieldAlert, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
 
 interface ResearchViewProps {
@@ -8,13 +8,24 @@ interface ResearchViewProps {
 export function ResearchView({ project }: ResearchViewProps) {
   return (
     <div className="research-grid">
+      {/* Synthetic Provenance Header */}
+      <section className="panel" style={{ gridColumn: "1 / -1", padding: "12px 18px", background: "var(--surface-subtle)", borderRadius: "12px", border: "1px solid var(--line)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", fontSize: "12px", color: "var(--muted)" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <Sparkles size={14} style={{ color: "var(--accent)" }} />
+            <strong>Demo research</strong> - Market and competitor claims are synthetic.
+          </span>
+          <span className="status status-unknown" style={{ fontSize: "10px" }}>DEMO DATA</span>
+        </div>
+      </section>
+
       {/* Market Intelligence */}
       <section className="panel">
         <header className="panel-header">
-          <h2><TrendingUp size={16} /> Market Intelligence</h2>
+          <h2><TrendingUp size={16} /> Market</h2>
           <span>Segment score: {project.market.segmentAttractiveness}/100</span>
         </header>
-        <div style={{ padding: "8px 0" }}>
+        <div className="panel-body">
           <p style={{ fontSize: "14px", lineHeight: 1.5, margin: "0 0 16px 0" }}>{project.market.description}</p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "16px" }}>
             <div className="metric">
@@ -22,13 +33,13 @@ export function ResearchView({ project }: ResearchViewProps) {
               <strong style={{ textTransform: "capitalize" }}>{project.market.maturity}</strong>
             </div>
             <div className="metric">
-              <span>Trend Direction</span>
+              <span>Trend</span>
               <strong style={{ textTransform: "capitalize" }}>{project.market.trendDirection}</strong>
             </div>
           </div>
           <div style={{ marginBottom: "12px" }}>
             <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-              Key Signals
+              Key signals
             </strong>
             <ul style={{ margin: "6px 0 0 0", paddingLeft: "18px", fontSize: "13px" }}>
               {project.market.signals.map((signal) => (
@@ -38,12 +49,17 @@ export function ResearchView({ project }: ResearchViewProps) {
           </div>
           {project.market.unresolvedQuestions.length > 0 && (
             <div style={{ background: "var(--surface)", padding: "12px", borderRadius: "6px", border: "1px solid var(--line)" }}>
-              <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Unresolved Questions</strong>
-              <ul style={{ margin: "6px 0 0 0", paddingLeft: "18px", fontSize: "13px" }}>
+              <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: "8px" }}>Open questions</strong>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {project.market.unresolvedQuestions.map((q) => (
-                  <li key={q}>{q}</li>
+                  <div key={q} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+                    <span>• {q}</span>
+                    <span style={{ fontSize: "11px", color: "var(--accent)", fontStyle: "italic", whiteSpace: "nowrap" }}>
+                      Test next
+                    </span>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           )}
         </div>
@@ -52,14 +68,14 @@ export function ResearchView({ project }: ResearchViewProps) {
       {/* Customer Intelligence */}
       <section className="panel">
         <header className="panel-header">
-          <h2><Users size={16} /> Customer & ICP</h2>
+          <h2><Users size={16} /> Customer</h2>
           <span className={`status status-${project.customer.urgency === "high" ? "strong" : "promising"}`}>
             {project.customer.urgency} urgency
           </span>
         </header>
-        <div style={{ padding: "8px 0" }}>
+        <div className="panel-body">
           <div style={{ marginBottom: "14px" }}>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>ICP Profile</span>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>ICP</span>
             <p style={{ fontSize: "13px", fontWeight: 600, margin: "2px 0 0 0" }}>{project.customer.icp}</p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginBottom: "14px" }}>
@@ -73,7 +89,7 @@ export function ResearchView({ project }: ResearchViewProps) {
             </div>
           </div>
           <div style={{ marginBottom: "12px" }}>
-            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Core Pains</strong>
+            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pain points</strong>
             <ul style={{ margin: "4px 0 0 0", paddingLeft: "18px", fontSize: "13px" }}>
               {project.customer.pains.map((pain) => (
                 <li key={pain}>{pain}</li>
@@ -81,7 +97,7 @@ export function ResearchView({ project }: ResearchViewProps) {
             </ul>
           </div>
           <div style={{ marginBottom: "12px" }}>
-            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Willingness to Pay</strong>
+            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Willingness to pay</strong>
             <p style={{ fontSize: "13px", margin: "4px 0 0 0" }}>{project.customer.willingnessToPay}</p>
           </div>
         </div>
@@ -96,7 +112,7 @@ export function ResearchView({ project }: ResearchViewProps) {
         <div className="card-list">
           {project.competitors.length === 0 && (
             <p className="muted" style={{ padding: "16px 0", fontSize: "13px" }}>
-              No competitor profiles added yet. Run mock research to generate synthetic market landscape data.
+              No competitors yet. Run research to add demo profiles.
             </p>
           )}
           {project.competitors.map((competitor) => (
@@ -119,10 +135,10 @@ export function ResearchView({ project }: ResearchViewProps) {
       {/* Economics */}
       <section className="panel">
         <header className="panel-header">
-          <h2><DollarSign size={16} /> Unit Economics & Pricing</h2>
-          <span>Model Assumptions</span>
+          <h2><DollarSign size={16} /> Economics</h2>
+          <span>Assumptions</span>
         </header>
-        <div style={{ padding: "8px 0" }}>
+        <div className="panel-body">
           <div className="summary-grid compact" style={{ marginBottom: "14px" }}>
             <div className="metric">
               <span>Est. CAC</span>
@@ -138,7 +154,7 @@ export function ResearchView({ project }: ResearchViewProps) {
             </div>
           </div>
           <div>
-            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pricing Hypotheses</strong>
+            <strong style={{ fontSize: "12px", color: "var(--muted)", textTransform: "uppercase" }}>Pricing</strong>
             <ul style={{ margin: "4px 0 0 0", paddingLeft: "18px", fontSize: "13px" }}>
               {project.economics.pricingHypotheses.map((h) => (
                 <li key={h}>{h}</li>
@@ -151,7 +167,7 @@ export function ResearchView({ project }: ResearchViewProps) {
       {/* Risks */}
       <section className="panel" style={{ gridColumn: "1 / -1" }}>
         <header className="panel-header">
-          <h2><ShieldAlert size={16} /> Key Risks</h2>
+          <h2><ShieldAlert size={16} /> Risks</h2>
           <span>{project.risks.length} active risks</span>
         </header>
         <div className="card-list" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "12px" }}>

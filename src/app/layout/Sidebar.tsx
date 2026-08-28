@@ -41,7 +41,6 @@ export function Sidebar({
 
   // Target project resolution outside JSX
   const currentProject = activeProject || (route.name === "project" ? projects.find((p) => p.id === route.projectId) : undefined);
-  const isProjectActiveRoute = route.name === "project" || Boolean(currentProject);
 
   return (
     <aside className={`sidebar ${isNavOpen ? "is-open" : ""}`} aria-label="Workspace navigation">
@@ -90,10 +89,10 @@ export function Sidebar({
         </button>
       </nav>
 
-      {/* Validation Suite Section (Active project tools or global validation tools) */}
+      {/* Validation Suite Section (Active project tools or prompt to select scenario) */}
       <section className="sidebar-section" aria-label="Validation Suite">
         <header className="sidebar-section-header">
-          <span>{currentProject ? `Active: ${currentProject.name}` : "Validation Suite"}</span>
+          <span>{currentProject ? `Active: ${currentProject.name}` : "Validation Tools"}</span>
         </header>
 
         <div className="sidebar-project-suite">
@@ -104,68 +103,58 @@ export function Sidebar({
                 className={route.name === "project" && route.tab === "overview" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}`)}
               >
-                <Activity size={15} /> Overview &amp; Verdict
+                <Activity size={15} /> Overview <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>1</kbd>
               </button>
               <button
                 type="button"
                 className={route.name === "project" && route.tab === "research" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}/research`)}
               >
-                <Sparkles size={15} /> Market Research
+                <Sparkles size={15} /> Market Research <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>2</kbd>
               </button>
               <button
                 type="button"
                 className={route.name === "project" && route.tab === "evidence" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}/evidence`)}
               >
-                <CheckCircle2 size={15} /> Evidence Ledger
+                <CheckCircle2 size={15} /> Evidence Ledger <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>3</kbd>
               </button>
               <button
                 type="button"
                 className={route.name === "project" && route.tab === "validate" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}/validate`)}
               >
-                <Users size={15} /> Validation Suite
+                <Users size={15} /> Validation Suite <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>4</kbd>
               </button>
               <button
                 type="button"
                 className={route.name === "project" && route.tab === "branches" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}/branches`)}
               >
-                <GitBranch size={15} /> Hypothesis Branches
+                <GitBranch size={15} /> Hypothesis Branches <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>5</kbd>
               </button>
               <button
                 type="button"
                 className={route.name === "project" && route.tab === "diagnosis" ? "nav-item is-active" : "nav-item"}
                 onClick={() => onNavigate(`/projects/${currentProject.id}/diagnosis`)}
               >
-                <ShieldAlert size={15} /> Business Health
+                <ShieldAlert size={15} /> Business Health <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>6</kbd>
               </button>
             </>
           ) : (
-            <>
+            <div className="sidebar-no-active-project" style={{ padding: "10px 12px", background: "var(--surface-subtle)", borderRadius: "var(--radius)", border: "1px dashed var(--line)" }}>
+              <small style={{ color: "var(--muted)", display: "block", marginBottom: "8px", fontSize: "11.5px" }}>
+                Select a business scenario to unlock detailed validation tools
+              </small>
               <button
                 type="button"
                 className="nav-item"
                 onClick={() => onNavigate("/projects")}
+                style={{ background: "var(--surface-solid)", border: "1px solid var(--line)", justifyContent: "center" }}
               >
-                <FileText size={15} /> Evidence Ledger
+                <Boxes size={14} /> Browse Scenarios
               </button>
-              <button
-                type="button"
-                className="nav-item"
-                onClick={() => onNavigate("/projects")}
-              >
-                <Users size={15} /> Validation Suite
-              </button>
-              <button
-                type="button"
-                className="nav-item"
-                onClick={() => onNavigate("/projects")}
-              >
-                <GitBranch size={15} /> Hypothesis Branches
-              </button>
-            </>
+            </div>
           )}
         </div>
       </section>

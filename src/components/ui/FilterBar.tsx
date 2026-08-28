@@ -35,7 +35,7 @@ export function FilterBar<T extends string>({
             borderRadius: "6px",
             border: "1px solid var(--line)",
             background: "var(--surface)",
-            color: "var(--foreground)",
+            color: "var(--ink)",
             fontSize: "13px",
           }}
         />
@@ -52,8 +52,8 @@ export function FilterBar<T extends string>({
               borderRadius: "14px",
               fontSize: "12px",
               border: "1px solid var(--line)",
-              background: activeFilter === opt.id ? "var(--accent-subtle, rgba(255,255,255,0.1))" : "transparent",
-              color: activeFilter === opt.id ? "var(--foreground)" : "var(--muted)",
+              background: activeFilter === opt.id ? "var(--accent-soft)" : "transparent",
+              color: activeFilter === opt.id ? "var(--accent)" : "var(--muted)",
               cursor: "pointer",
             }}
           >
