@@ -4,7 +4,7 @@ import type {
   BusinessProject,
   HypothesisStatus,
 } from "../../domain/project";
-import type { BusinessCategory, IcpProfile, ProspectState } from "../../domain/demand";
+import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
 import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
 import type {
   AddEvidencePayload,
@@ -86,7 +86,7 @@ interface ProjectPageProps {
   onUpdateOutreachMessageState?: (
     projectId: string,
     messageId: string,
-    reviewState: "ready" | "needs_review" | "rejected" | "approved"
+    reviewState: OutreachMessageReviewState
   ) => Promise<BusinessProject>;
   onApproveCampaign: (projectId: string, campaignId: string) => Promise<BusinessProject>;
   onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;

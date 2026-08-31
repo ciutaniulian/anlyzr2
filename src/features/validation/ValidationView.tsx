@@ -1,6 +1,7 @@
 import {
   Check,
   Copy,
+  Edit2,
   Edit3,
   ExternalLink,
   Globe,
@@ -10,8 +11,9 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
-import type { BusinessCategory, IcpProfile, Prospect, ProspectState } from "../../domain/demand";
-import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
+import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, Prospect, ProspectState } from "../../domain/demand";
+import { type Experiment, type ExperimentStatus, type ValidationLandingPage, VALID_EXPERIMENT_TRANSITIONS } from "../../domain/experiment";
+import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { SubscriptionTier } from "../../domain/subscription";
 import type {
   BulkUpdateProspectsPayload,
@@ -26,6 +28,7 @@ import { FilterBar } from "../../components/ui/FilterBar";
 import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
 import { RecordLandingPageMetricsModal } from "./components/RecordLandingPageMetricsModal";
 import { CreateExperimentModal } from "./components/CreateExperimentModal";
+import { EditExperimentModal } from "./components/EditExperimentModal";
 import { EditIcpModal } from "./components/EditIcpModal";
 import { OutreachMessageDrawer } from "./components/OutreachMessageDrawer";
 
@@ -54,7 +57,7 @@ interface ValidationViewProps {
   onUpdateOutreachMessageState?: (
     projectId: string,
     messageId: string,
-    reviewState: "ready" | "needs_review" | "rejected" | "approved"
+    reviewState: OutreachMessageReviewState
   ) => Promise<BusinessProject>;
   onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onUpdateValidationCategory?: (projectId: string, category: BusinessCategory) => Promise<BusinessProject>;
@@ -74,11 +77,13 @@ export function ValidationView({
   onRecordLandingPageMetrics,
   onRecordExperimentResult,
   onCreateExperiment,
+  onUpdateExperiment,
   onUpdateExperimentStatus,
   onDuplicateExperiment,
   onUpdateProspectState,
   onBulkUpdateProspects,
   onSaveOutreachMessage,
+  onUpdateOutreachMessageState,
   onUpdateIcp,
   onUpdateValidationCategory,
   onNotice,
@@ -91,6 +96,7 @@ export function ValidationView({
   // Multi-select state for prospects
   const [selectedProspectIds, setSelectedProspectIds] = useState<string[]>([]);
   const [activeDrawerProspect, setActiveDrawerProspect] = useState<Prospect | null>(null);
+  const [editingExperiment, setEditingExperiment] = useState<Experiment | null>(null);
 
   // Modals state
   const [ingestReplyModal, setIngestReplyModal] = useState<{ campaignId: string } | null>(null);
@@ -106,11 +112,15 @@ export function ValidationView({
   const [expInterpretationInput, setExpInterpretationInput] = useState("");
   const [copiedSlug, setCopiedSlug] = useState(false);
 
+  // Centralized Validation Strategy
+  const strategyProfile = getValidationStrategy(project.validationRoute.category);
+  const isProspectWorkflow = strategyProfile.supportsProspectWorkflow;
+  const selectedStrategy = getValidationStrategy(selectedCategory);
+
   // Landing page editing state
   const firstPage = project.landingPages[0];
-  const isB2B = project.validationRoute.category.startsWith("b2b");
-  const defaultCta: ValidationLandingPage["cta"] = isB2B ? "Request pilot" : "Join waitlist";
-  const defaultPricing = isB2B ? "$490/mo per team" : "$9.99/mo at launch";
+  const defaultCta: ValidationLandingPage["cta"] = strategyProfile.defaultCta;
+  const defaultPricing = strategyProfile.defaultPricing;
 
   const editingHeadline = firstPage?.headline || `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`;
   const editingSubheadline = firstPage?.subheadline || `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`;
@@ -191,7 +201,7 @@ export function ValidationView({
         >
           Validation Strategy
         </button>
-        {isB2B && (
+        {isProspectWorkflow && (
           <button
             type="button"
             className={activeTab === "prospects" ? "tab-nav-item is-active" : "tab-nav-item"}
@@ -200,7 +210,7 @@ export function ValidationView({
             Prospects ({project.prospects.length})
           </button>
         )}
-        {isB2B && (
+        {isProspectWorkflow && (
           <button
             type="button"
             className={activeTab === "outreach" ? "tab-nav-item is-active" : "tab-nav-item"}
@@ -209,7 +219,7 @@ export function ValidationView({
             Outreach Batches ({project.campaigns.length})
           </button>
         )}
-        {isB2B && (
+        {isProspectWorkflow && (
           <button
             type="button"
             className={activeTab === "replies" ? "tab-nav-item is-active" : "tab-nav-item"}
@@ -271,11 +281,11 @@ export function ValidationView({
             <div className="summary-grid compact" style={{ marginTop: "16px" }}>
               <div className="metric">
                 <span>Best test</span>
-                <strong>{selectedCategory.startsWith("b2b") ? "Outreach & Interview" : "Landing Page & Waitlist"}</strong>
+                <strong>{selectedStrategy.primaryMethod}</strong>
               </div>
               <div className="metric">
                 <span>Signal</span>
-                <strong>{selectedCategory.startsWith("b2b") ? "High (Direct Feedback)" : "Medium (Conversion Rate)"}</strong>
+                <strong>{selectedStrategy.primarySignal}</strong>
               </div>
               <div className="metric">
                 <span>Cost</span>
@@ -283,7 +293,7 @@ export function ValidationView({
               </div>
               <div className="metric">
                 <span>Effort</span>
-                <strong>{selectedCategory.startsWith("b2b") ? "1-2 days" : "Half day"}</strong>
+                <strong>{selectedStrategy.cycleTime}</strong>
               </div>
             </div>
           </div>
@@ -489,6 +499,25 @@ export function ValidationView({
                         </span>
                       )}
 
+                      {prospectMsg ? (
+                        <span
+                          className={`status status-${
+                            prospectMsg.reviewState === "approved" || prospectMsg.reviewState === "ready"
+                              ? "promising"
+                              : prospectMsg.reviewState === "rejected"
+                              ? "weak"
+                              : "unknown"
+                          }`}
+                          style={{ fontSize: "10.5px" }}
+                        >
+                          MSG: {prospectMsg.reviewState.replaceAll("_", " ").toUpperCase()}
+                        </span>
+                      ) : (
+                        <span className="status status-unknown" style={{ fontSize: "10.5px" }}>
+                          NO DRAFT
+                        </span>
+                      )}
+
                       <span className="num">{prospect.fitScore} fit</span>
 
                       <button
@@ -507,14 +536,19 @@ export function ValidationView({
         </>
       )}
 
-      {/* 3. OUTREACH WORKFLOW (B2B) */}
+      {/* 3. OUTREACH WORKFLOW */}
       {activeTab === "outreach" && (
         <div className="workspace-stack">
           {project.campaigns.map((campaign) => (
             <section className="panel" key={campaign.id}>
               <header className="panel-header">
-                <h2>Outreach Batch</h2>
-                <span className="status status-promising">{campaign.status}</span>
+                <div>
+                  <h2>Outreach Campaign Batch</h2>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>Batch dispatch state</span>
+                </div>
+                <span className={`status status-${campaign.status === "approved" ? "promising" : "unknown"}`}>
+                  {campaign.status.toUpperCase()}
+                </span>
               </header>
               <div className="campaign-grid">
                 <div>
@@ -524,7 +558,7 @@ export function ValidationView({
                 </div>
                 <div className="review-columns">
                   <div className="metric">
-                    <span>Ready</span>
+                    <span>Ready / Approved</span>
                     <strong>{campaign.readyProspectIds.length}</strong>
                   </div>
                   <div className="metric">
@@ -537,22 +571,164 @@ export function ValidationView({
                   </div>
                 </div>
               </div>
-              <div style={{ display: "flex", gap: "12px", marginTop: "16px", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "12px", marginTop: "16px", flexWrap: "wrap", alignItems: "center" }}>
                 <button
                   type="button"
                   className="primary-action"
-                  disabled={isWorking || campaign.status === "approved"}
+                  disabled={isWorking || campaign.status === "approved" || campaign.readyProspectIds.length === 0}
                   onClick={() =>
                     void onApproveCampaign(project.id, campaign.id).then(() =>
-                      onNotice("Mock batch approved. Prospects transitioned to contacted.")
+                      onNotice("Outreach batch approved. Ready prospects transitioned to contacted.")
                     )
                   }
                 >
-                  <MailCheck size={16} /> {campaign.status === "approved" ? "Batch approved" : "Approve ready batch"}
+                  <MailCheck size={16} /> {campaign.status === "approved" ? "Batch approved & dispatched" : `Approve ready batch (${campaign.readyProspectIds.length})`}
                 </button>
+                {campaign.readyProspectIds.length === 0 && campaign.status !== "approved" && (
+                  <span style={{ fontSize: "12px", color: "var(--warn)" }}>
+                    Approve prospect messages before batch dispatch.
+                  </span>
+                )}
               </div>
             </section>
           ))}
+
+          {/* Outreach Messages Workflow Table */}
+          <section className="panel">
+            <header className="panel-header">
+              <div>
+                <h2>Outreach Messages & Approvals</h2>
+                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  {project.outreachMessages.length} personalized messages tracked
+                </span>
+              </div>
+            </header>
+            <div className="panel-body" style={{ padding: 0 }}>
+              {project.outreachMessages.length === 0 ? (
+                <div className="empty-inline" style={{ padding: "20px" }}>
+                  No outreach message drafts created yet. Draft messages from the Prospects list.
+                </div>
+              ) : (
+                <div className="project-table">
+                  {project.outreachMessages.map((msg) => {
+                    const prospect = project.prospects.find((p) => p.id === msg.prospectId);
+                    const isApproved = msg.reviewState === "approved" || msg.reviewState === "ready";
+                    const isRejected = msg.reviewState === "rejected";
+                    const isReview = msg.reviewState === "needs_review";
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className="project-row"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1.2fr 2fr 130px auto",
+                          gap: "12px",
+                          alignItems: "center",
+                          padding: "12px 16px",
+                        }}
+                      >
+                        <div>
+                          <strong style={{ fontSize: "13.5px" }}>{prospect?.company ?? msg.prospectId}</strong>
+                          <span style={{ fontSize: "11.5px", color: "var(--muted)", display: "block" }}>
+                            Buyer: {prospect?.suggestedBuyer ?? "Contact"}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--ink)", display: "block" }}>
+                            {msg.subject}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: "11.5px",
+                              color: "var(--muted)",
+                              display: "-webkit-box",
+                              WebkitLineClamp: 1,
+                              WebkitBoxOrient: "vertical",
+                              overflow: "hidden",
+                            }}
+                          >
+                            {msg.body}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span
+                            className={`status status-${isApproved ? "promising" : isRejected ? "weak" : "unknown"}`}
+                            style={{ fontSize: "11px", display: "inline-block" }}
+                          >
+                            {msg.reviewState.replaceAll("_", " ").toUpperCase()}
+                          </span>
+                        </div>
+
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          {prospect && (
+                            <button
+                              type="button"
+                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                              onClick={() => setActiveDrawerProspect(prospect)}
+                            >
+                              <Edit2 size={11} style={{ marginRight: "3px" }} /> Edit
+                            </button>
+                          )}
+
+                          {onUpdateOutreachMessageState && !isApproved && (
+                            <button
+                              type="button"
+                              className="primary-action"
+                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                              onClick={() =>
+                                void onUpdateOutreachMessageState(project.id, msg.id, "approved").then(() =>
+                                  onNotice(`Message for ${prospect?.company ?? "prospect"} approved.`)
+                                )
+                              }
+                            >
+                              Approve
+                            </button>
+                          )}
+
+                          {onUpdateOutreachMessageState && !isReview && !isApproved && (
+                            <button
+                              type="button"
+                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                              onClick={() =>
+                                void onUpdateOutreachMessageState(project.id, msg.id, "needs_review").then(() =>
+                                  onNotice(`Message for ${prospect?.company ?? "prospect"} moved to review.`)
+                                )
+                              }
+                            >
+                              To Review
+                            </button>
+                          )}
+
+                          {onUpdateOutreachMessageState && !isRejected && (
+                            <button
+                              type="button"
+                              style={{
+                                fontSize: "11.5px",
+                                padding: "3px 8px",
+                                background: "var(--bad-soft)",
+                                color: "var(--bad)",
+                                border: "1px solid rgba(255,59,48,0.2)",
+                              }}
+                              onClick={() =>
+                                void onUpdateOutreachMessageState(project.id, msg.id, "rejected").then(() =>
+                                  onNotice(`Message for ${prospect?.company ?? "prospect"} rejected.`)
+                                )
+                              }
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
@@ -753,26 +929,29 @@ export function ValidationView({
                     </div>
 
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      {onUpdateExperimentStatus ? (
+                      {onUpdateExperimentStatus && (VALID_EXPERIMENT_TRANSITIONS[exp.status]?.length ?? 0) > 0 ? (
                         <select
                           value={exp.status}
-                          onChange={(e) =>
-                            void onUpdateExperimentStatus(project.id, exp.id, e.target.value as ExperimentStatus).then(() =>
-                              onNotice(`Experiment moved to ${e.target.value}.`)
-                            )
-                          }
+                          onChange={(e) => {
+                            const nextStatus = e.target.value as ExperimentStatus;
+                            if (nextStatus !== exp.status) {
+                              void onUpdateExperimentStatus(project.id, exp.id, nextStatus).then(() =>
+                                onNotice(`Experiment moved to ${nextStatus}.`)
+                              );
+                            }
+                          }}
                           style={{ fontSize: "11px", padding: "2px 6px", borderRadius: "4px" }}
                         >
-                          <option value="draft">Draft</option>
-                          <option value="recommended">Recommended</option>
-                          <option value="running">Running</option>
-                          <option value="needs_review">Needs Review</option>
-                          <option value="paused">Paused</option>
-                          <option value="complete">Complete</option>
+                          <option value={exp.status}>{exp.status.toUpperCase()} (Current)</option>
+                          {VALID_EXPERIMENT_TRANSITIONS[exp.status].map((target) => (
+                            <option key={target} value={target}>
+                              → {target.replaceAll("_", " ").toUpperCase()}
+                            </option>
+                          ))}
                         </select>
                       ) : (
                         <span className={`status status-${isComplete ? "strong" : isRunning ? "promising" : "unknown"}`}>
-                          {exp.status.replaceAll("_", " ")}
+                          {exp.status.replaceAll("_", " ").toUpperCase()}
                         </span>
                       )}
                     </div>
@@ -797,6 +976,16 @@ export function ValidationView({
                     </span>
 
                     <div style={{ display: "flex", gap: "8px" }}>
+                      {onUpdateExperiment && !isComplete && (
+                        <button
+                          type="button"
+                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                          onClick={() => setEditingExperiment(exp)}
+                        >
+                          <Edit2 size={11} style={{ marginRight: "3px" }} /> Edit
+                        </button>
+                      )}
+
                       {onDuplicateExperiment && (
                         <button
                           type="button"
@@ -832,6 +1021,20 @@ export function ValidationView({
       )}
 
       {/* MODALS */}
+      {editingExperiment && onUpdateExperiment && (
+        <EditExperimentModal
+          isOpen={Boolean(editingExperiment)}
+          experiment={editingExperiment}
+          isWorking={isWorking}
+          onClose={() => setEditingExperiment(null)}
+          onSave={async (updates) => {
+            await onUpdateExperiment(project.id, editingExperiment.id, updates);
+            setEditingExperiment(null);
+            onNotice("Validation experiment updated.");
+          }}
+          onNotice={onNotice}
+        />
+      )}
       {activeDrawerProspect && (
         <OutreachMessageDrawer
           isOpen={Boolean(activeDrawerProspect)}
@@ -856,7 +1059,7 @@ export function ValidationView({
           hypotheses={project.hypotheses ?? []}
           currentHypothesis={project.currentHypothesis}
           targetCustomer={project.targetCustomer}
-          isB2B={isB2B}
+          isB2B={isProspectWorkflow}
           isWorking={isWorking}
           onClose={() => setIsCreateExpOpen(false)}
           onSubmit={async (payload) => {

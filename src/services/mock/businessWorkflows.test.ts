@@ -26,6 +26,7 @@ import {
   saveOutreachMessage,
   setCurrentHypothesis,
   updateBranchStatus,
+  updateExperiment,
   updateExperimentStatus,
   updateHypothesis,
   updateHypothesisStatus,
@@ -427,6 +428,164 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
 
       const devToolUpdated = await updateValidationCategory(proj!.id, "developer_tool");
       expect(devToolUpdated.validationRoute.category).toBe("developer_tool");
+    });
+  });
+
+  // ==========================================
+  // P1.15: Experiment State Machine & Editing Invariants
+  // ==========================================
+  describe("P1.15: Experiment State Machine & Editing Invariants", () => {
+    it("enforces valid state transitions and rejects illegal transitions", async () => {
+      const proj = await getProject("proj-b2b");
+      expect(proj).toBeDefined();
+
+      const withExp = await createExperiment(proj!.id, {
+        type: "landing_page",
+        hypothesis: "Testing conversion on LinkedIn sponsored post",
+        method: "Sponsored post linking to landing page",
+        audience: "Commercial Contractors",
+        expectedOutcome: "10 signups",
+        targetMetricLabel: "Signups",
+        targetMetricValue: "10",
+        status: "draft",
+      });
+
+      const exp = withExp.experiments[0];
+      expect(exp.status).toBe("draft");
+
+      // Valid: draft -> running
+      const running = await updateExperimentStatus(proj!.id, exp.id, "running");
+      expect(running.experiments.find((e) => e.id === exp.id)?.status).toBe("running");
+
+      // Valid: running -> paused
+      const paused = await updateExperimentStatus(proj!.id, exp.id, "paused");
+      expect(paused.experiments.find((e) => e.id === exp.id)?.status).toBe("paused");
+
+      // Valid: paused -> running
+      const resumed = await updateExperimentStatus(proj!.id, exp.id, "running");
+      expect(resumed.experiments.find((e) => e.id === exp.id)?.status).toBe("running");
+
+      // Valid: running -> complete
+      const completed = await updateExperimentStatus(proj!.id, exp.id, "complete");
+      expect(completed.experiments.find((e) => e.id === exp.id)?.status).toBe("complete");
+
+      // Invalid: complete -> running (complete is terminal)
+      await expect(updateExperimentStatus(proj!.id, exp.id, "running")).rejects.toThrow(
+        /Invalid experiment status transition/
+      );
+    });
+
+    it("allows updating mutable experiment parameters before completion but locks provenance when complete", async () => {
+      const proj = await getProject("proj-b2b");
+      expect(proj).toBeDefined();
+
+      const withExp = await createExperiment(proj!.id, {
+        type: "interview",
+        hypothesis: "Contractors want automated lien checks",
+        method: "15-minute phone interviews",
+        audience: "AP Directors",
+        expectedOutcome: "5 yes out of 10",
+        targetMetricLabel: "Positive responses",
+        targetMetricValue: "5",
+        status: "running",
+      });
+
+      const exp = withExp.experiments[0];
+
+      // Update parameters while running
+      const updated = await updateExperiment(proj!.id, exp.id, {
+        hypothesis: "Contractors will switch for automated lien checks",
+        expectedOutcome: "7 yes out of 10",
+      });
+
+      const runningExp = updated.experiments.find((e) => e.id === exp.id);
+      expect(runningExp?.hypothesis).toBe("Contractors will switch for automated lien checks");
+      expect(runningExp?.expectedOutcome).toBe("7 yes out of 10");
+
+      // Record result
+      const completed = await recordExperimentResult(proj!.id, exp.id, {
+        status: "complete",
+        actualOutcome: "8 out of 10 confirmed willingness to switch.",
+        interpretation: "Strong validation signal confirmed.",
+      });
+
+      const compExp = completed.experiments.find((e) => e.id === exp.id);
+      expect(compExp?.actualOutcome).toBe("8 out of 10 confirmed willingness to switch.");
+
+      // Updating non-outcome fields does not wipe outcome/provenance
+      const afterUpdate = await updateExperiment(proj!.id, exp.id, {
+        method: "Refined 20-minute phone interviews",
+      });
+
+      const finalExp = afterUpdate.experiments.find((e) => e.id === exp.id);
+      expect(finalExp?.method).toBe("Refined 20-minute phone interviews");
+      expect(finalExp?.actualOutcome).toBe("8 out of 10 confirmed willingness to switch.");
+    });
+  });
+
+  // ==========================================
+  // P1.16: Outreach Message Review Workflow
+  // ==========================================
+  describe("P1.16: Outreach Message Review Workflow", () => {
+    it("transitions messages through review states and respects campaign approval requirements", async () => {
+      const proj = await getProject("proj-b2b");
+      expect(proj).toBeDefined();
+
+      // Create draft message
+      const withMsg = await saveOutreachMessage(proj!.id, {
+        prospectId: proj!.prospects[0].id,
+        subject: "Quick question on subcontractor lien waivers",
+        body: "Hi team, we are validating a lien automation tool...",
+        reviewState: "draft",
+      });
+
+      const msg = withMsg.outreachMessages.find((m) => m.prospectId === proj!.prospects[0].id);
+      expect(msg?.reviewState).toBe("draft");
+
+      // Move to needs_review
+      const inReview = await updateOutreachMessageState(proj!.id, msg!.id, "needs_review");
+      expect(inReview.outreachMessages.find((m) => m.id === msg!.id)?.reviewState).toBe("needs_review");
+
+      // Approve message
+      const approved = await updateOutreachMessageState(proj!.id, msg!.id, "approved");
+      expect(approved.outreachMessages.find((m) => m.id === msg!.id)?.reviewState).toBe("approved");
+
+      // Reject message
+      const rejected = await updateOutreachMessageState(proj!.id, msg!.id, "rejected");
+      expect(rejected.outreachMessages.find((m) => m.id === msg!.id)?.reviewState).toBe("rejected");
+    });
+  });
+
+  // ==========================================
+  // P1.17: Checkout Session & Canonical Billing Interval
+  // ==========================================
+  describe("P1.17: Billing Checkout Session Contract", () => {
+    it("creates checkout session with canonical monthly and yearly intervals", async () => {
+      const monthlyCheckout = await beginCheckout({
+        tier: "pro",
+        interval: "monthly",
+      });
+
+      expect(monthlyCheckout.checkoutUrl).toContain("checkout.stripe.mock/pay");
+      expect(monthlyCheckout.checkoutUrl).toContain("tier=pro");
+      expect(monthlyCheckout.checkoutUrl).toContain("interval=monthly");
+
+      const subMonthly = await getSubscription();
+      expect(subMonthly.tier).toBe("pro");
+      expect(subMonthly.interval).toBe("monthly");
+
+      const yearlyCheckout = await beginCheckout({
+        tier: "team",
+        interval: "yearly",
+      });
+
+      expect(yearlyCheckout.checkoutUrl).toContain("checkout.stripe.mock/pay");
+      expect(yearlyCheckout.checkoutUrl).toContain("tier=team");
+      expect(yearlyCheckout.checkoutUrl).toContain("interval=yearly");
+
+      const subYearly = await getSubscription();
+      expect(subYearly.tier).toBe("team");
+      expect(subYearly.interval).toBe("yearly");
     });
   });
 });

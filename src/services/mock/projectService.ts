@@ -8,9 +8,10 @@ import type {
   MarketingIteration,
   ProjectDraft,
 } from "../../domain/project";
-import type { BusinessCategory, IcpProfile, OutreachMessage, ProspectState } from "../../domain/demand";
+import type { BusinessCategory, IcpProfile, OutreachMessage, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
 import type { Claim, Evidence, Source } from "../../domain/evidence";
-import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
+import { type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
+import { buildValidationRoute } from "../../domain/validationStrategy";
 import type { Subscription, SubscriptionTier } from "../../domain/subscription";
 import type {
   AddEvidencePayload,
@@ -833,7 +834,7 @@ export async function saveOutreachMessage(
 export async function updateOutreachMessageState(
   projectId: string,
   messageId: string,
-  reviewState: "ready" | "needs_review" | "rejected" | "approved"
+  reviewState: OutreachMessageReviewState
 ): Promise<BusinessProject> {
   await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
@@ -1066,6 +1067,18 @@ export async function updateExperiment(
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
+  const targetExp = project.experiments.find((e) => e.id === experimentId);
+  if (!targetExp) throw new Error("Experiment not found.");
+
+  if (targetExp.status === "complete") {
+    if (
+      (updates.actualOutcome !== undefined && updates.actualOutcome !== targetExp.actualOutcome) ||
+      (updates.interpretation !== undefined && updates.interpretation !== targetExp.interpretation)
+    ) {
+      throw new Error("Cannot overwrite outcome or interpretation on a completed experiment.");
+    }
+  }
+
   const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, ...updates } : e));
   const updated = updateProjectWithVerdict({ ...project, experiments });
   projects = projects.map((item) => (item.id === projectId ? updated : item));
@@ -1082,6 +1095,12 @@ export async function updateExperimentStatus(
   if (!project) throw new Error("Project not found.");
 
   const targetExp = project.experiments.find((e) => e.id === experimentId);
+  if (!targetExp) throw new Error("Experiment not found.");
+
+  if (!isValidExperimentTransition(targetExp.status, status)) {
+    throw new Error(`Invalid experiment status transition from "${targetExp.status}" to "${status}".`);
+  }
+
   const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, status } : e));
 
   const updated = updateProjectWithVerdict({
@@ -1469,22 +1488,7 @@ export async function updateValidationCategory(projectId: string, category: Busi
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const isB2B = category.startsWith("b2b");
-  const isPlatform = category === "platform" || category === "developer_tool";
-  const updatedRoute = {
-    category,
-    label: category.replaceAll("_", " ").toUpperCase(),
-    strategy: isB2B
-      ? "Validate problem urgency with targeted B2B prospect discovery and structured validation outreach."
-      : isPlatform
-      ? "Validate ecosystem urgency and developer API utility with sandbox previews, docs feedback, and developer calls."
-      : "Validate audience urgency with a simple landing page, waitlist, and audience interviews.",
-    recommendedTests: isB2B
-      ? ["ICP refinement", "Prospect discovery", "Batch validation outreach"]
-      : isPlatform
-      ? ["API spec preview", "Developer interviews", "Early access signup"]
-      : ["Landing page test", "Waitlist signup", "Problem interviews"],
-  };
+  const updatedRoute = buildValidationRoute(category);
 
   const updated = {
     ...project,
@@ -1712,9 +1716,16 @@ export async function updateSubscription(tier: SubscriptionTier): Promise<Subscr
 
 export async function beginCheckout(payload: CheckoutSessionPayload): Promise<{ checkoutUrl: string; sessionId: string }> {
   await mockDelay(220);
-  await updateSubscription(payload.tier);
+  const updatedSub = await updateSubscription(payload.tier);
+  if (payload.interval) {
+    subscription = {
+      ...updatedSub,
+      interval: payload.interval,
+    };
+  }
+  const intervalParam = payload.interval ? `&interval=${payload.interval}` : "";
   return {
-    checkoutUrl: `https://checkout.stripe.mock/pay?tier=${payload.tier}&session=${Date.now()}`,
+    checkoutUrl: `https://checkout.stripe.mock/pay?tier=${payload.tier}${intervalParam}&session=${Date.now()}`,
     sessionId: `cs_test_${Date.now()}`,
   };
 }

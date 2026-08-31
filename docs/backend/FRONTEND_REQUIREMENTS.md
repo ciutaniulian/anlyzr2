@@ -1,9 +1,9 @@
 # Backend Requirements & API Specification for Analyzr
 
-> **Status:** Production-Ready Frontend Contract Specification  
+> **Status:** Production-Ready Frontend Contract Specification (Frozen)  
 > **Source of Truth:** `src/domain/*`, `src/services/contracts.ts`, and `src/services/mock/projectService.ts`
 
-This document defines the complete backend requirements, database schemas, REST endpoints, asynchronous pipelines, and business logic rules required to replace the mock service layer (`src/services/mock/*`) with a production backend.
+This document defines the complete backend requirements, database schemas, REST endpoints, asynchronous pipelines, and business logic rules required to build and deploy the production Spring Boot backend.
 
 ---
 
@@ -49,12 +49,33 @@ Analyzr is an autonomous business validation operating system designed around a 
 
 ### Core Business Invariants:
 1. **Deterministic Separation of Recommendation vs Explicit Decision**:
-   - The engine continuously computes `recommendedDecision` and `recommendedProvenance`.
+   - The engine continuously computes `recommendedDecision` (`"build" | "test_demand" | "pivot" | "stop"`) and `recommendedProvenance`.
    - `userDecision` and `userDecisionProvenance` are explicitly set by founders. The active project decision (`decision`) defaults to `userDecision` when present, or `recommendedDecision` when absent.
 2. **Evidence Ledger Integrity**:
-   - Evidence belongs to 1 of 7 standard dimensions: `market`, `customer_problem`, `demand`, `willingness_to_pay`, `differentiation`, `acquisition`, `economics`.
-   - Evidence status follows strict lifecycle transitions: `synthetic` -> `discovered` -> `verified` | `contradictory` | `stale`.
-3. **Branch Isolation**:
+   - Evidence belongs to 1 of 7 standard dimensions:
+     - `market`: Market Size & Growth
+     - `customer_problem`: Customer Problem Urgency
+     - `demand`: Market Demand
+     - `willingness_to_pay`: Willingness to Pay
+     - `differentiation`: Differentiation & Moat
+     - `acquisition`: Customer Acquisition
+     - `economics`: Unit Economics
+   - Evidence status follows strict lifecycle transitions: `synthetic` | `discovered` | `verified` | `contradictory` | `user_supplied` | `unverified` | `stale`.
+3. **Experiment State Machine**:
+   - Valid state transitions:
+     - `draft` → `running`
+     - `recommended` → `running`
+     - `running` → `paused` | `needs_review` | `complete`
+     - `paused` → `running`
+     - `needs_review` → `complete`
+   - `complete` is terminal. Overwriting `actualOutcome` or `interpretation` on a completed experiment is disallowed; immutable evidence provenance is preserved.
+4. **Outreach Message Lifecycle**:
+   - Review states: `draft`, `needs_review`, `approved`, `rejected` (with legacy compatibility for `ready`).
+   - Campaign batch approval requires at least one prospect with an `approved` or `ready` message draft.
+5. **Validation Strategies for 9 Business Categories**:
+   - `b2b_saas` | `b2b_service` | `b2c_application` | `marketplace` | `local_business` | `ecommerce` | `developer_tool` | `creator_product` | `platform`.
+   - Strategy profiles govern primary method, key signal, default CTA, pricing model, and prospect workflow enablement.
+6. **Branch Isolation**:
    - Branches represent parallel strategic directions with their own assumptions, target customers, value propositions, and experiments.
    - Promoting a branch updates the project's primary direction while archiving the previous baseline without data loss.
 
@@ -62,7 +83,10 @@ Analyzr is an autonomous business validation operating system designed around a 
 
 ## 2. Authentication & Entitlement Tiers
 
-### Subscription Tiers
+### Subscription Tiers & Canonical Billing Intervals
+- **Tiers**: `free` | `builder` | `pro` | `team`
+- **Billing Intervals**: Strictly standardized across all interfaces and endpoints to `"monthly" | "yearly"`.
+
 | Tier | Monthly Credits | Target Users | Allowed Key Capabilities |
 | :--- | :--- | :--- | :--- |
 | **`free`** | 25 credits | Exploring founders | View overview, single draft experiment, synthetic evidence preview |
@@ -84,15 +108,15 @@ Analyzr is an autonomous business validation operating system designed around a 
 
 ## 3. REST API Specification
 
-All endpoints accept and return `application/json` with `Authorization: Bearer <jwt-token>`.
+All endpoints accept and return `application/json` with `Authorization: Bearer <jwt-token>` (except public validation routes).
 
 ### 3.1 Authentication & Profile (`/api/auth`)
 
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Authenticate user | `{ email, password }` | `{ user: AuthUser, token, expiresAt }` |
-| `POST` | `/api/auth/register` | Register new user | `{ name, email, password }` | `{ user: AuthUser, token, expiresAt }` |
-| `GET` | `/api/auth/session` | Validate session | *None* | `{ user: AuthUser, token, expiresAt }` |
+| `POST` | `/api/auth/login` | Authenticate user | `{ email: string, password?: string }` | `{ user: AuthUser, token: string, expiresAt: string }` |
+| `POST` | `/api/auth/register` | Register new user | `{ name: string, email: string, password?: string }` | `{ user: AuthUser, token: string, expiresAt: string }` |
+| `GET` | `/api/auth/session` | Validate session | *None* | `{ user: AuthUser, token: string, expiresAt: string }` |
 | `POST` | `/api/auth/logout` | Invalidate session | *None* | `{ success: true }` |
 
 ---
@@ -102,7 +126,7 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/subscription` | Fetch active tier & credits | *None* | `Subscription` |
-| `POST` | `/api/subscription/checkout` | Create Stripe checkout session | `{ tier, interval: "monthly" \| "annual" }` | `{ checkoutUrl, sessionId }` |
+| `POST` | `/api/subscription/checkout` | Create Stripe checkout session | `{ tier: SubscriptionTier, interval: "monthly" \| "yearly" }` | `{ checkoutUrl: string, sessionId: string }` |
 | `POST` | `/api/subscription/webhook` | Stripe webhook handler | *Stripe Event* | `{ received: true }` |
 
 ---
@@ -114,7 +138,7 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | `GET` | `/api/projects` | List all non-archived projects | Query: `?includeArchived=true` | `BusinessProject[]` |
 | `POST` | `/api/projects` | Create project from draft | `{ idea: string, targetCustomer: string }` | `BusinessProject` |
 | `GET` | `/api/projects/:id` | Get project by ID | *None* | `BusinessProject` |
-| `PATCH` | `/api/projects/:id` | Update name, idea, or customer | `{ name?, idea?, targetCustomer? }` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id` | Update name, idea, or customer | `{ name?: string, idea?: string, targetCustomer?: string }` | `BusinessProject` |
 | `POST` | `/api/projects/:id/archive` | Archive project | *None* | `BusinessProject` |
 | `POST` | `/api/projects/:id/restore` | Restore archived project | *None* | `BusinessProject` |
 | `DELETE` | `/api/projects/:id` | Permanently delete project | *None* | `{ success: true }` |
@@ -125,10 +149,10 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/projects/:id/hypotheses` | Create new hypothesis | `{ statement, category, targetCustomer?, unresolvedQuestion?, initialStatus? }` | `BusinessProject` |
-| `PATCH` | `/api/projects/:id/hypotheses/:hypId` | Update statement or status | `{ statement?, status?, unresolvedQuestion? }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/hypotheses` | Create new hypothesis | `{ statement: string, category: EvidenceDimension, targetCustomer?: string, unresolvedQuestion?: string, initialStatus?: HypothesisStatus }` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id/hypotheses/:hypId` | Update statement or status | `{ statement?: string, status?: HypothesisStatus, unresolvedQuestion?: string }` | `BusinessProject` |
 | `POST` | `/api/projects/:id/hypotheses/:hypId/set-current` | Set active primary hypothesis | *None* | `BusinessProject` |
-| `POST` | `/api/projects/:id/decision` | Record explicit user decision | `{ decision: "build" \| "test_demand" \| "pivot" \| "stop", reason, strongestSupport, strongestContradiction, biggestUnknown, nextRecommendedAction }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/decision` | Record explicit user decision | `{ decision: "build" \| "test_demand" \| "pivot" \| "stop", reason: string, strongestSupport?: string, strongestContradiction?: string, biggestUnknown?: string, nextRecommendedAction?: string }` | `BusinessProject` |
 
 ---
 
@@ -137,8 +161,8 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/projects/:id/evidence` | List all evidence items | *None* | `Evidence[]` |
-| `POST` | `/api/projects/:id/evidence` | Add evidence item | `{ dimension, claimText, summary, sourceTitle, sourceType, sourcePublisher?, sourceUrl?, status, strength, hypothesisId?, relationship? }` | `BusinessProject` |
-| `POST` | `/api/projects/:id/evidence/:evId/attach` | Link evidence to hypothesis | `{ hypothesisId, relationship: "supports" \| "contradicts" }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/evidence` | Add evidence item | `{ dimension: EvidenceDimension, claimText: string, summary: string, sourceTitle: string, sourceType: SourceType, sourcePublisher?: string, sourceUrl?: string, status: EvidenceStatus, strength: "weak" \| "medium" \| "strong", hypothesisId?: string, relationship?: "supports" \| "contradicts" }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/evidence/:evId/attach` | Link evidence to hypothesis | `{ hypothesisId: string, relationship: "supports" \| "contradicts" }` | `BusinessProject` |
 
 ---
 
@@ -148,12 +172,12 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | :--- | :--- | :--- | :--- | :--- |
 | `PATCH` | `/api/projects/:id/icp` | Update ICP parameters | `Partial<IcpProfile>` | `BusinessProject` |
 | `PATCH` | `/api/projects/:id/category` | Update validation category (9 types) | `{ category: BusinessCategory }` | `BusinessProject` |
-| `PATCH` | `/api/projects/:id/prospects/:pId` | Update single prospect status | `{ state: ProspectState, verificationState? }` | `BusinessProject` |
-| `POST` | `/api/projects/:id/prospects/bulk` | Bulk qualify / reject / add to campaign | `{ prospectIds: string[], action: "approve" \| "reject" \| "mark_needs_review" \| "add_to_campaign" }` | `BusinessProject` |
-| `POST` | `/api/projects/:id/outreach-messages` | Save custom message draft | `{ prospectId, subject, body, reviewState }` | `BusinessProject` |
-| `PATCH` | `/api/projects/:id/outreach-messages/:msgId` | Update review state | `{ reviewState: "ready" \| "needs_review" \| "rejected" \| "approved" }` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id/prospects/:pId` | Update single prospect status | `{ state: ProspectState, verificationState?: "synthetic" \| "needs_review" \| "verified" \| "failed" }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/prospects/bulk` | Bulk qualify / reject / add to campaign | `{ prospectIds: string[], action: "approve" \| "reject" \| "mark_needs_review" \| "add_to_campaign", campaignId?: string }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/outreach-messages` | Save custom message draft | `{ id?: string, prospectId: string, subject: string, body: string, reviewState: OutreachMessageReviewState, riskReason?: string }` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id/outreach-messages/:msgId` | Update review state | `{ reviewState: OutreachMessageReviewState }` | `BusinessProject` |
 | `POST` | `/api/projects/:id/campaigns/:cId/approve` | Transmit approved outreach campaign | *None* | `BusinessProject` |
-| `POST` | `/api/projects/:id/campaigns/:cId/replies` | Ingest email replies | `{ replies: Array<{ label, quote, prospectName?, company? }> }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/campaigns/:cId/replies` | Ingest email replies | `{ replies: Array<{ label: ReplyLabel, quote?: string, prospectName?: string, company?: string }> }` | `BusinessProject` |
 
 ---
 
@@ -163,10 +187,10 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | :--- | :--- | :--- | :--- | :--- |
 | `PATCH` | `/api/projects/:id/landing-pages/:pageId` | Edit landing copy / pricing | `Partial<ValidationLandingPage>` | `BusinessProject` |
 | `POST` | `/api/projects/:id/landing-pages/:pageId/publish` | Generate public slug & publish | *None* | `BusinessProject` |
-| `POST` | `/api/projects/:id/landing-pages/:pageId/metrics` | Record batch metrics | `{ visitorCountDelta, ctaClickCountDelta, signupCountDelta }` | `BusinessProject` |
-| `GET` | `/api/public/v/:slug` | Public hosted page content | *None* | `{ page: ValidationLandingPage, projectName, targetCustomer }` |
-| `POST` | `/api/public/v/:slug/view` | Public pageview tracker | *None* | `{ recorded: true }` |
-| `POST` | `/api/public/v/:slug/conversion` | Public CTA submission / waitlist signup | `{ email?, name?, action, notes? }` | `{ success: true }` |
+| `POST` | `/api/projects/:id/landing-pages/:pageId/metrics` | Record batch metrics | `{ visitorCountDelta: number, ctaClickCountDelta: number, signupCountDelta: number }` | `BusinessProject` |
+| `GET` | `/api/public/v/:slug` | Public hosted page content | *None* | `{ page: ValidationLandingPage, projectName: string, targetCustomer: string }` |
+| `POST` | `/api/public/v/:slug/view` | Public pageview tracker | *None* | `{ recorded: boolean }` |
+| `POST` | `/api/public/v/:slug/conversion` | Public CTA submission / waitlist signup | `{ email?: string, name?: string, action: string, notes?: string }` | `{ success: boolean }` |
 
 ---
 
@@ -175,10 +199,10 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
 | `POST` | `/api/projects/:id/experiments` | Create experiment | `CreateExperimentPayload` | `BusinessProject` |
-| `PATCH` | `/api/projects/:id/experiments/:expId` | Update experiment details | `Partial<Experiment>` | `BusinessProject` |
-| `PATCH` | `/api/projects/:id/experiments/:expId/status` | Update status (draft, running, paused, complete) | `{ status: ExperimentStatus }` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id/experiments/:expId` | Update mutable experiment details | `Partial<Experiment>` | `BusinessProject` |
+| `PATCH` | `/api/projects/:id/experiments/:expId/status` | Update status (enforces state machine) | `{ status: ExperimentStatus }` | `BusinessProject` |
 | `POST` | `/api/projects/:id/experiments/:expId/duplicate` | Duplicate experiment as draft | *None* | `BusinessProject` |
-| `POST` | `/api/projects/:id/experiments/:expId/record-result` | Record outcome and generate evidence | `{ status: "complete" \| "failed", actualOutcome, interpretation }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/experiments/:expId/record-result` | Record outcome and generate evidence | `{ status: "complete", actualOutcome: string, interpretation: string }` | `BusinessProject` |
 | `POST` | `/api/projects/:id/marketing-iterations` | Launch positioning experiment | `CreateMarketingIterationPayload` | `BusinessProject` |
 
 ---
@@ -198,9 +222,9 @@ All endpoints accept and return `application/json` with `Authorization: Bearer <
 
 | Method | Endpoint | Description | Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/projects/:id/metrics` | Record custom performance metric | `{ label: string, value: string, state: "healthy" \| "warning" \| "critical" }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/metrics` | Record custom performance metric | `{ label: string, value: string, state: "healthy" \| "weak" \| "unknown" }` | `BusinessProject` |
 | `DELETE` | `/api/projects/:id/metrics/:label` | Delete metric | *None* | `BusinessProject` |
-| `POST` | `/api/projects/:id/autonomous/start` | Start autonomous validation loop | `{ goal, maxIterations: 1 \| 3 \| 5, constraints? }` | `BusinessProject` |
+| `POST` | `/api/projects/:id/autonomous/start` | Start autonomous validation loop | `{ goal: string, maxIterations: 1 \| 3 \| 5, constraints?: string[] }` | `BusinessProject` |
 | `GET` | `/api/projects/:id/autonomous/status` | Polling / SSE run status | *None* | `AutonomousValidationRun` |
 
 ---

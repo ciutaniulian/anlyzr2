@@ -1,6 +1,7 @@
 import { Beaker, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { BusinessMetric, BusinessProject } from "../../domain/project";
+import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { CreateMarketingIterationPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 
@@ -38,10 +39,8 @@ export function DiagnosisView({
 
   const allMetrics = project.metrics;
   const targetCustomerText = project.targetCustomer || "target audience";
-  const isB2B = project.validationRoute.category.startsWith("b2b");
-  const recommendationText = isB2B
-    ? `Test positioning for key decision makers in ${targetCustomerText}.`
-    : `Test value proposition directly with ${targetCustomerText}.`;
+  const strategyProfile = getValidationStrategy(project.validationRoute.category);
+  const recommendationText = strategyProfile.diagnosisRecommendation(targetCustomerText);
 
   const hasWeakMetrics = allMetrics.some((m) => m.state === "weak");
   const diagnosisOutput = hasWeakMetrics

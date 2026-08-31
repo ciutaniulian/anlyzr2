@@ -1,6 +1,6 @@
 import { AlertCircle, Loader2, Save } from "lucide-react";
 import { useState } from "react";
-import type { OutreachMessage, Prospect } from "../../../domain/demand";
+import type { OutreachMessage, OutreachMessageReviewState, Prospect } from "../../../domain/demand";
 import type { SaveOutreachMessagePayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 
@@ -34,8 +34,8 @@ export function OutreachMessageDrawer({
     message?.body ||
       `Hi ${prospect.suggestedBuyer || "Finance Operations"},\n\nWe are currently validating an operational solution for ${prospect.industry} teams focused on: "${hypothesisStatement}".\n\nWould you be open to a brief 10-minute feedback conversation on how ${prospect.company} handles this today?`
   );
-  const [reviewState, setReviewState] = useState<"ready" | "needs_review" | "rejected" | "approved">(
-    message?.reviewState ?? (prospect.state === "approved" ? "ready" : "needs_review")
+  const [reviewState, setReviewState] = useState<OutreachMessageReviewState>(
+    message?.reviewState ?? (prospect.state === "approved" ? "approved" : "draft")
   );
   const [riskReason, setRiskReason] = useState(message?.riskReason || "");
 
@@ -117,12 +117,12 @@ export function OutreachMessageDrawer({
             <span>Review State</span>
             <select
               value={reviewState}
-              onChange={(e) => setReviewState(e.target.value as "ready" | "needs_review" | "rejected" | "approved")}
+              onChange={(e) => setReviewState(e.target.value as OutreachMessageReviewState)}
             >
-              <option value="ready">Ready for Batch (Approved)</option>
+              <option value="draft">Draft (In progress)</option>
               <option value="needs_review">Needs Review (Hold)</option>
+              <option value="approved">Approved (Ready for Batch)</option>
               <option value="rejected">Rejected (Do Not Send)</option>
-              <option value="approved">Approved & Sent</option>
             </select>
           </label>
 

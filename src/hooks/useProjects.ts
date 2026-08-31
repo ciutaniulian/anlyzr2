@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BusinessMetric, BusinessProject, HypothesisStatus, ProjectDraft } from "../domain/project";
-import type { BusinessCategory, IcpProfile, ProspectState } from "../domain/demand";
+import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
 import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../domain/experiment";
 import type {
   AddEvidencePayload,
@@ -181,7 +181,7 @@ export function useProjects() {
     updateOutreachMessageState: (
       projectId: string,
       messageId: string,
-      reviewState: "ready" | "needs_review" | "rejected" | "approved"
+      reviewState: OutreachMessageReviewState
     ) => perform(() => updateOutreachMessageState(projectId, messageId, reviewState)),
     approveCampaign: (projectId: string, campaignId: string) =>
       perform(() => approveCampaign(projectId, campaignId)),

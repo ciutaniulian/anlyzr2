@@ -1,4 +1,5 @@
 export type SubscriptionTier = "free" | "builder" | "pro" | "team";
+export type BillingInterval = "monthly" | "yearly";
 
 export interface SubscriptionLimit {
   key: string;
@@ -9,6 +10,7 @@ export interface SubscriptionLimit {
 
 export interface Subscription {
   tier: SubscriptionTier;
+  interval?: BillingInterval;
   creditsRemaining: number;
   creditsTotal: number;
   limits: SubscriptionLimit[];

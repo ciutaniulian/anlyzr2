@@ -8,7 +8,7 @@ import type {
   ProjectDraft,
   ProjectStage,
 } from "../domain/project";
-import type { BusinessCategory, IcpProfile, ProspectState } from "../domain/demand";
+import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
 import type { EvidenceDimension, EvidenceStatus } from "../domain/evidence";
 import type { Experiment, ExperimentStatus, ExperimentType, ValidationLandingPage } from "../domain/experiment";
 import type { Subscription, SubscriptionTier } from "../domain/subscription";
@@ -99,7 +99,7 @@ export interface SaveOutreachMessagePayload {
   campaignId?: string;
   subject: string;
   body: string;
-  reviewState: "ready" | "needs_review" | "rejected" | "approved";
+  reviewState: OutreachMessageReviewState;
   riskReason?: string;
 }
 
@@ -266,7 +266,7 @@ export interface IProjectService {
   updateOutreachMessageState(
     projectId: string,
     messageId: string,
-    reviewState: "ready" | "needs_review" | "rejected" | "approved"
+    reviewState: OutreachMessageReviewState
   ): Promise<BusinessProject>;
   approveCampaign(projectId: string, campaignId: string): Promise<BusinessProject>;
   recordCampaignReplies(projectId: string, campaignId: string, replies: ReplyPayload[]): Promise<BusinessProject>;

@@ -82,6 +82,8 @@ export interface Campaign {
   rejectedProspectIds: string[];
 }
 
+export type OutreachMessageReviewState = "draft" | "needs_review" | "approved" | "rejected" | "ready";
+
 export interface OutreachMessage {
   id: string;
   projectId?: string;
@@ -89,7 +91,7 @@ export interface OutreachMessage {
   campaignId?: string;
   subject: string;
   body: string;
-  reviewState: "ready" | "needs_review" | "rejected" | "approved";
+  reviewState: OutreachMessageReviewState;
   riskReason?: string;
 }
 

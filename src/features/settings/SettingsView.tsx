@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, CreditCard, Lock, Network } from "lucide-react";
+import { LogOut, AlertTriangle, Bot, CheckCircle2, CreditCard, Lock, Network, User } from "lucide-react";
 import type { SubscriptionTier } from "../../domain/subscription";
+import type { AuthUser } from "../../domain/auth";
 import { Modal } from "../../components/ui/Modal";
 import { SubscriptionCheckoutModal } from "./SubscriptionCheckoutModal";
 
 interface SettingsViewProps {
   tier: SubscriptionTier;
-  onSetTier: (tier: SubscriptionTier) => Promise<unknown>;
+  user?: AuthUser | null;
+  onSetTier?: (tier: SubscriptionTier) => Promise<unknown>;
+  onBeginCheckout?: (tier: SubscriptionTier, interval: "monthly" | "yearly") => Promise<unknown>;
   onReset: () => Promise<void>;
+  onLogout?: () => Promise<void>;
   onNotice?: (msg: string) => void;
 }
 
-export function SettingsView({ tier, onSetTier, onReset, onNotice }: SettingsViewProps) {
+export function SettingsView({ tier, user, onSetTier, onBeginCheckout, onReset, onLogout, onNotice }: SettingsViewProps) {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
@@ -153,6 +157,58 @@ export function SettingsView({ tier, onSetTier, onReset, onNotice }: SettingsVie
         </div>
       </section>
 
+      {/* Account & Session Section */}
+      <section className="panel" style={{ padding: "20px" }}>
+        <header className="panel-header" style={{ padding: 0, border: "none", marginBottom: "12px" }}>
+          <h2>User Account & Session</h2>
+          <span>Authentication state</span>
+        </header>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <div
+              style={{
+                width: "40px",
+                height: "40px",
+                borderRadius: "50%",
+                background: "var(--accent-soft)",
+                color: "var(--accent)",
+                display: "grid",
+                placeItems: "center",
+                fontWeight: 700,
+              }}
+            >
+              <User size={20} />
+            </div>
+            <div>
+              <strong style={{ fontSize: "14px", display: "block" }}>{user?.name ?? "Founder"}</strong>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                {user?.email ?? "alex@analyzr.dev"} · Role: <strong style={{ textTransform: "capitalize" }}>{user?.role ?? "founder"}</strong>
+              </span>
+            </div>
+          </div>
+          {onLogout && (
+            <button
+              type="button"
+              style={{
+                background: "var(--surface-subtle)",
+                color: "var(--ink)",
+                border: "1px solid var(--line)",
+                padding: "8px 16px",
+                borderRadius: "6px",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+              onClick={() => void onLogout().then(() => onNotice?.("Logged out of session."))}
+            >
+              <LogOut size={14} /> Log out
+            </button>
+          )}
+        </div>
+      </section>
+
       {/* Workspace Reset Section */}
       <section className="panel" style={{ padding: "20px" }}>
         <header className="panel-header" style={{ padding: 0, border: "none", marginBottom: "12px" }}>
@@ -236,8 +292,12 @@ export function SettingsView({ tier, onSetTier, onReset, onNotice }: SettingsVie
         currentTier={tier}
         initialSelectedTier={targetCheckoutTier}
         onClose={() => setIsCheckoutModalOpen(false)}
-        onUpgrade={async (newTier) => {
-          await onSetTier(newTier);
+        onUpgrade={async (newTier, interval) => {
+          if (onBeginCheckout) {
+            await onBeginCheckout(newTier, interval);
+          } else if (onSetTier) {
+            await onSetTier(newTier);
+          }
         }}
         onNotice={onNotice}
       />

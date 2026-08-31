@@ -18,7 +18,7 @@ import { AuthView } from "../features/auth/AuthView";
 
 export function App() {
   const projectsApi = useProjects();
-  const { subscription, setTier } = useSubscription();
+  const { subscription, beginCheckout } = useSubscription();
   const auth = useAuth();
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -68,7 +68,12 @@ export function App() {
     notify("Mock project created. Evidence is synthetic until real services are connected.");
   }
 
-  // 1. Standalone Public Hosted Route (/v/:slug)
+  // 1. Initial Auth Loading State
+  if (auth.isLoading) {
+    return <LoadingState message="Checking authentication session..." />;
+  }
+
+  // 2. Standalone Public Hosted Route (/v/:slug)
   if (route.name === "public_validation") {
     return (
       <PublicValidationPage
@@ -81,18 +86,33 @@ export function App() {
     );
   }
 
-  // 2. Auth Routes (/login, /register, /forgot-password)
-  if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
+  // 3. Unauthenticated Route Guard: Private routes redirect to login
+  if (!auth.isAuthenticated) {
+    const isAuthMode = route.name === "login" || route.name === "register" || route.name === "forgot_password";
     return (
       <AuthView
-        mode={route.name}
+        mode={isAuthMode ? route.name : "login"}
         isWorking={auth.isLoading}
-        onLogin={auth.login}
-        onRegister={auth.register}
+        onLogin={async (email, password) => {
+          const s = await auth.login(email, password);
+          navigate("/");
+          return s;
+        }}
+        onRegister={async (name, email, password) => {
+          const s = await auth.register(name, email, password);
+          navigate("/");
+          return s;
+        }}
         onNavigate={navigate}
         onNotice={notify}
       />
     );
+  }
+
+  // 4. Authenticated user accessing auth routes redirects to workspace
+  if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
+    navigate("/");
+    return null;
   }
 
   const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
@@ -195,7 +215,13 @@ export function App() {
           {route.name === "settings" && (
             <SettingsView
               tier={subscription?.tier ?? "free"}
-              onSetTier={setTier}
+              user={auth.user}
+              onBeginCheckout={beginCheckout}
+              onLogout={async () => {
+                await auth.logout();
+                navigate("/login");
+                notify("Signed out of session.");
+              }}
               onReset={async () => {
                 await projectsApi.reset();
                 notify("Mock workspace reset to seeded scenarios.");
@@ -219,11 +245,11 @@ export function App() {
   );
 }
 
-function LoadingState() {
+function LoadingState({ message = "Loading mock workspace" }: { message?: string }) {
   return (
     <div className="loading-state">
       <Loader2 className="spin" size={24} />
-      <strong>Loading mock workspace</strong>
+      <strong>{message}</strong>
     </div>
   );
 }

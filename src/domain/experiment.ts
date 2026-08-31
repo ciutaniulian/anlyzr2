@@ -13,6 +13,20 @@ export type ExperimentType =
 
 export type ExperimentStatus = "draft" | "recommended" | "running" | "needs_review" | "complete" | "paused";
 
+export const VALID_EXPERIMENT_TRANSITIONS: Record<ExperimentStatus, ExperimentStatus[]> = {
+  draft: ["running"],
+  recommended: ["running"],
+  running: ["paused", "needs_review", "complete"],
+  paused: ["running"],
+  needs_review: ["complete"],
+  complete: [],
+};
+
+export function isValidExperimentTransition(current: ExperimentStatus, next: ExperimentStatus): boolean {
+  if (current === next) return true;
+  return VALID_EXPERIMENT_TRANSITIONS[current]?.includes(next) ?? false;
+}
+
 export interface ExperimentMetric {
   label: string;
   target: string;

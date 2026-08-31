@@ -16,7 +16,15 @@ interface EvidenceLedgerViewProps {
   onNotice?: (message: string) => void;
 }
 
-type DimensionFilter = "all" | "market" | "customer_problem" | "demand" | "willingness_to_pay" | "differentiation" | "economics";
+type DimensionFilter =
+  | "all"
+  | "market"
+  | "customer_problem"
+  | "demand"
+  | "willingness_to_pay"
+  | "differentiation"
+  | "acquisition"
+  | "economics";
 
 export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttachEvidenceToHypothesis, onNotice }: EvidenceLedgerViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -85,6 +93,7 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
     demand: project.claims.filter((c) => c.assumptionType === "demand").length,
     willingness_to_pay: project.claims.filter((c) => c.assumptionType === "willingness_to_pay").length,
     differentiation: project.claims.filter((c) => c.assumptionType === "differentiation").length,
+    acquisition: project.claims.filter((c) => c.assumptionType === "acquisition").length,
     economics: project.claims.filter((c) => c.assumptionType === "economics").length,
   };
 
@@ -120,6 +129,7 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
               { id: "demand", label: "Demand", count: dimensionCounts.demand },
               { id: "willingness_to_pay", label: "WTP", count: dimensionCounts.willingness_to_pay },
               { id: "differentiation", label: "Differentiation", count: dimensionCounts.differentiation },
+              { id: "acquisition", label: "Acquisition", count: dimensionCounts.acquisition },
               { id: "economics", label: "Economics", count: dimensionCounts.economics },
             ]}
             onFilterChange={setActiveDimension}
@@ -282,11 +292,12 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
             <label>
               <span>Dimension</span>
               <select value={dimension} onChange={(e) => setDimension(e.target.value as EvidenceDimension)}>
-                <option value="customer_problem">Customer Problem</option>
-                <option value="willingness_to_pay">Willingness to Pay</option>
+                <option value="market">Market Size & Growth</option>
+                <option value="customer_problem">Customer Problem Urgency</option>
                 <option value="demand">Market Demand</option>
+                <option value="willingness_to_pay">Willingness to Pay</option>
                 <option value="differentiation">Differentiation</option>
-                <option value="market">Market Size</option>
+                <option value="acquisition">Customer Acquisition</option>
                 <option value="economics">Unit Economics</option>
               </select>
             </label>
@@ -349,8 +360,10 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                 <select value={status} onChange={(e) => setStatus(e.target.value as EvidenceStatus)}>
                   <option value="verified">Verified</option>
                   <option value="contradictory">Contradictory</option>
+                  <option value="discovered">Discovered</option>
                   <option value="user_supplied">User Supplied</option>
                   <option value="unverified">Unverified</option>
+                  <option value="stale">Stale</option>
                 </select>
               </label>
               <label>
