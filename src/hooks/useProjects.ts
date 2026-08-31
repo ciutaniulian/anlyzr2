@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BusinessMetric, BusinessProject, HypothesisStatus, ProjectDraft } from "../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
-import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../domain/experiment";
+import type { ExperimentStatus, ValidationLandingPage } from "../domain/experiment";
 import type {
   AddEvidencePayload,
   BulkUpdateProspectsPayload,
@@ -10,13 +10,13 @@ import type {
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
   LandingMetricsPayload,
-  PublicCtaSubmissionPayload,
   RecordDecisionPayload,
   RecordExperimentPayload,
   ReplyPayload,
   SaveOutreachMessagePayload,
   StartAutonomousValidationPayload,
   UpdateBranchPayload,
+  UpdateExperimentPayload,
   UpdateHypothesisPayload,
   UpdateProjectPayload,
 } from "../services/contracts";
@@ -42,8 +42,6 @@ import {
   recordExperimentResult,
   recordLandingPageMetrics,
   recordMetric,
-  recordPublicCtaSubmission,
-  recordPublicPageView,
   resetMockState,
   restoreProject,
   runMockResearch,
@@ -191,7 +189,7 @@ export function useProjects() {
     // Experiments
     createExperiment: (projectId: string, payload: CreateExperimentPayload) =>
       perform(() => createExperiment(projectId, payload)),
-    updateExperiment: (projectId: string, experimentId: string, updates: Partial<Experiment>) =>
+    updateExperiment: (projectId: string, experimentId: string, updates: UpdateExperimentPayload) =>
       perform(() => updateExperiment(projectId, experimentId, updates)),
     updateExperimentStatus: (projectId: string, experimentId: string, status: ExperimentStatus) =>
       perform(() => updateExperimentStatus(projectId, experimentId, status)),
@@ -200,17 +198,13 @@ export function useProjects() {
     recordExperimentResult: (projectId: string, experimentId: string, payload: RecordExperimentPayload) =>
       perform(() => recordExperimentResult(projectId, experimentId, payload)),
 
-    // Landing Pages & Public
+    // Landing Pages & Hosted Verification
     updateLandingPage: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) =>
       perform(() => updateLandingPage(projectId, pageId, updates)),
     publishLandingPage: (projectId: string, pageId: string) =>
       perform(() => publishLandingPage(projectId, pageId)),
     recordLandingPageMetrics: (projectId: string, pageId: string, metrics: LandingMetricsPayload) =>
       perform(() => recordLandingPageMetrics(projectId, pageId, metrics)),
-    recordPublicPageView: (projectId: string, pageId: string) =>
-      perform(() => recordPublicPageView(projectId, pageId)),
-    recordPublicCtaSubmission: (projectId: string, pageId: string, payload: PublicCtaSubmissionPayload) =>
-      perform(() => recordPublicCtaSubmission(projectId, pageId, payload)),
 
     // ICP & Category
     updateIcp: (projectId: string, updates: Partial<IcpProfile>) =>

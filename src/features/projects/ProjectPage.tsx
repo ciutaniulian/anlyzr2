@@ -5,7 +5,7 @@ import type {
   HypothesisStatus,
 } from "../../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
-import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
+import type { ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
 import type {
   AddEvidencePayload,
   BulkUpdateProspectsPayload,
@@ -20,6 +20,7 @@ import type {
   SaveOutreachMessagePayload,
   StartAutonomousValidationPayload,
   UpdateBranchPayload,
+  UpdateExperimentPayload,
   UpdateHypothesisPayload,
   UpdateProjectPayload,
 } from "../../services/contracts";
@@ -93,7 +94,7 @@ interface ProjectPageProps {
 
   // Experiments
   onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
-  onUpdateExperiment?: (projectId: string, experimentId: string, updates: Partial<Experiment>) => Promise<BusinessProject>;
+  onUpdateExperiment?: (projectId: string, experimentId: string, updates: UpdateExperimentPayload) => Promise<BusinessProject>;
   onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
   onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
   onRecordExperimentResult?: (projectId: string, experimentId: string, payload: RecordExperimentPayload) => Promise<BusinessProject>;

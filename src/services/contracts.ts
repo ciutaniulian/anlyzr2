@@ -10,7 +10,7 @@ import type {
 } from "../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
 import type { EvidenceDimension, EvidenceStatus } from "../domain/evidence";
-import type { Experiment, ExperimentStatus, ExperimentType, ValidationLandingPage } from "../domain/experiment";
+import type { ExperimentStatus, ExperimentType, ValidationLandingPage } from "../domain/experiment";
 import type { Subscription, SubscriptionTier } from "../domain/subscription";
 import type { AuthSession } from "../domain/auth";
 
@@ -159,6 +159,15 @@ export interface CreateExperimentPayload {
   status?: ExperimentStatus;
 }
 
+export interface UpdateExperimentPayload {
+  hypothesis?: string;
+  method?: string;
+  audience?: string;
+  expectedOutcome?: string;
+  targetMetricLabel?: string;
+  targetMetricValue?: string;
+}
+
 export interface RecordExperimentPayload {
   actualOutcome: string;
   status: "complete" | "needs_review";
@@ -186,6 +195,18 @@ export interface PublicCtaSubmissionPayload {
   name?: string;
   action: string;
   notes?: string;
+}
+
+export interface PublicValidationPageDto {
+  page: ValidationLandingPage;
+  projectName: string;
+  targetCustomer: string;
+}
+
+export interface IPublicValidationService {
+  getPage(slug: string): Promise<PublicValidationPageDto | null>;
+  recordPageView(slug: string): Promise<void>;
+  submitCta(slug: string, payload: PublicCtaSubmissionPayload): Promise<void>;
 }
 
 export interface CreateMarketingIterationPayload {
@@ -273,17 +294,15 @@ export interface IProjectService {
 
   // Experiments
   createExperiment(projectId: string, payload: CreateExperimentPayload): Promise<BusinessProject>;
-  updateExperiment(projectId: string, experimentId: string, updates: Partial<Experiment>): Promise<BusinessProject>;
+  updateExperiment(projectId: string, experimentId: string, updates: UpdateExperimentPayload): Promise<BusinessProject>;
   updateExperimentStatus(projectId: string, experimentId: string, status: ExperimentStatus): Promise<BusinessProject>;
   duplicateExperiment(projectId: string, experimentId: string): Promise<BusinessProject>;
   recordExperimentResult(projectId: string, experimentId: string, payload: RecordExperimentPayload): Promise<BusinessProject>;
 
-  // Landing Pages & Public Verification
+  // Landing Pages & Hosted Verification
   updateLandingPage(projectId: string, pageId: string, updates: Partial<ValidationLandingPage>): Promise<BusinessProject>;
   publishLandingPage(projectId: string, pageId: string): Promise<BusinessProject>;
   recordLandingPageMetrics(projectId: string, pageId: string, metrics: LandingMetricsPayload): Promise<BusinessProject>;
-  recordPublicPageView(projectId: string, pageId: string): Promise<BusinessProject>;
-  recordPublicCtaSubmission(projectId: string, pageId: string, payload: PublicCtaSubmissionPayload): Promise<BusinessProject>;
 
   // ICP & Category
   updateIcp(projectId: string, updates: Partial<IcpProfile>): Promise<BusinessProject>;

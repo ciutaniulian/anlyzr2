@@ -1,33 +1,22 @@
-import { ArrowRight, CheckCircle2, Globe, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { BusinessProject } from "../../domain/project";
-import type { ValidationLandingPage } from "../../domain/experiment";
-import type { PublicCtaSubmissionPayload } from "../../services/contracts";
+import type { IPublicValidationService, PublicCtaSubmissionPayload, PublicValidationPageDto } from "../../services/contracts";
+import { mockPublicValidationService } from "../../services/mock/publicValidationService";
 import { Modal } from "../../components/ui/Modal";
 
 interface PublicValidationPageProps {
   slug: string;
-  projects: BusinessProject[];
-  onRecordPageView?: (projectId: string, pageId: string) => Promise<unknown>;
-  onRecordCtaSubmission?: (projectId: string, pageId: string, payload: PublicCtaSubmissionPayload) => Promise<unknown>;
+  service?: IPublicValidationService;
   onNavigate: (path: string) => void;
 }
 
 export function PublicValidationPage({
   slug,
-  projects,
-  onRecordPageView,
-  onRecordCtaSubmission,
+  service = mockPublicValidationService,
   onNavigate,
 }: PublicValidationPageProps) {
-  // Find project and page by slug or by page ID or project ID
-  const matchedProject = projects.find((p) =>
-    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug || p.id === slug)
-  );
-  const matchedPage: ValidationLandingPage | undefined = matchedProject?.landingPages.find(
-    (lp) => lp.slug === slug || lp.id === slug || matchedProject?.id === slug
-  ) ?? matchedProject?.landingPages[0];
-
+  const [data, setData] = useState<PublicValidationPageDto | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [hasTrackedView, setHasTrackedView] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -36,13 +25,52 @@ export function PublicValidationPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (matchedProject && matchedPage && !hasTrackedView && onRecordPageView) {
-      setHasTrackedView(true);
-      void onRecordPageView(matchedProject.id, matchedPage.id);
-    }
-  }, [matchedProject, matchedPage, hasTrackedView, onRecordPageView]);
+    let isCancelled = false;
+    setIsLoading(true);
+    service
+      .getPage(slug)
+      .then((result) => {
+        if (!isCancelled) {
+          setData(result);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setData(null);
+          setIsLoading(false);
+        }
+      });
 
-  if (!matchedProject || !matchedPage) {
+    return () => {
+      isCancelled = true;
+    };
+  }, [slug, service]);
+
+  useEffect(() => {
+    if (data && !hasTrackedView) {
+      setHasTrackedView(true);
+      void service.recordPageView(slug);
+    }
+  }, [data, hasTrackedView, service, slug]);
+
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#fbfbfd",
+        }}
+      >
+        <Loader2 className="spin" size={28} color="#0071e3" />
+      </div>
+    );
+  }
+
+  if (!data) {
     return (
       <div
         style={{
@@ -95,19 +123,20 @@ export function PublicValidationPage({
     );
   }
 
+  const matchedPage = data.page;
+
   async function handleCtaSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !matchedProject || !matchedPage || isSubmitting) return;
+    if (!email.trim() || !data || isSubmitting) return;
 
     setIsSubmitting(true);
     try {
-      if (onRecordCtaSubmission) {
-        await onRecordCtaSubmission(matchedProject.id, matchedPage.id, {
-          email: email.trim(),
-          name: name.trim() || undefined,
-          action: matchedPage.cta,
-        });
-      }
+      const payload: PublicCtaSubmissionPayload = {
+        email: email.trim(),
+        name: name.trim() || undefined,
+        action: matchedPage.cta,
+      };
+      await service.submitCta(slug, payload);
       setSubmitted(true);
     } finally {
       setIsSubmitting(false);
@@ -149,7 +178,7 @@ export function PublicValidationPage({
           </span>
           <button
             type="button"
-            onClick={() => onNavigate(`/projects/${matchedProject.id}/validate`)}
+            onClick={() => onNavigate("/projects")}
             style={{
               background: "rgba(255, 255, 255, 0.15)",
               color: "#ffffff",
@@ -185,7 +214,7 @@ export function PublicValidationPage({
                 letterSpacing: "0.2px",
               }}
             >
-              <UserCheck size={13} /> {matchedPage.audience || matchedProject.targetCustomer}
+              <UserCheck size={13} /> {matchedPage.audience || data.targetCustomer}
             </span>
           </div>
 
@@ -349,7 +378,7 @@ export function PublicValidationPage({
                 You're on the list!
               </h2>
               <p style={{ fontSize: "13.5px", color: "#6e6e73", lineHeight: 1.5, margin: "0 0 20px 0" }}>
-                Thank you for helping validate <strong>{matchedProject.name}</strong>. We've recorded your signal and will follow up with early access.
+                Thank you for helping validate <strong>{data.projectName}</strong>. We've recorded your signal and will follow up with early access.
               </p>
               <button
                 type="button"

@@ -8,7 +8,7 @@ import type {
   MarketingIteration,
   ProjectDraft,
 } from "../../domain/project";
-import type { BusinessCategory, IcpProfile, OutreachMessage, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
+import type { BusinessCategory, Campaign, IcpProfile, OutreachMessage, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
 import type { Claim, Evidence, Source } from "../../domain/evidence";
 import { type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
 import { buildValidationRoute } from "../../domain/validationStrategy";
@@ -23,12 +23,14 @@ import type {
   CreateMarketingIterationPayload,
   LandingMetricsPayload,
   PublicCtaSubmissionPayload,
+  PublicValidationPageDto,
   RecordDecisionPayload,
   RecordExperimentPayload,
   ReplyPayload,
   SaveOutreachMessagePayload,
   StartAutonomousValidationPayload,
   UpdateBranchPayload,
+  UpdateExperimentPayload,
   UpdateHypothesisPayload,
   UpdateProjectPayload,
 } from "../contracts";
@@ -734,6 +736,35 @@ export async function updateProspectState(
   return clone(updated);
 }
 
+function syncCampaignsForMessages(campaigns: Campaign[], messages: OutreachMessage[]): Campaign[] {
+  return campaigns.map((campaign) => {
+    const readySet = new Set<string>();
+    const needsReviewSet = new Set<string>();
+    const rejectedSet = new Set<string>();
+
+    for (const msg of messages) {
+      if (msg.campaignId && msg.campaignId !== campaign.id) {
+        continue;
+      }
+      if (msg.reviewState === "approved" || msg.reviewState === "ready") {
+        readySet.add(msg.prospectId);
+      } else if (msg.reviewState === "needs_review") {
+        needsReviewSet.add(msg.prospectId);
+      } else if (msg.reviewState === "rejected") {
+        rejectedSet.add(msg.prospectId);
+      }
+      // draft messages are unready and in none of the above
+    }
+
+    return {
+      ...campaign,
+      readyProspectIds: Array.from(readySet),
+      needsReviewProspectIds: Array.from(needsReviewSet),
+      rejectedProspectIds: Array.from(rejectedSet),
+    };
+  });
+}
+
 export async function bulkUpdateProspects(
   projectId: string,
   payload: BulkUpdateProspectsPayload
@@ -753,11 +784,50 @@ export async function bulkUpdateProspects(
 
   let campaigns = project.campaigns;
   if (payload.action === "add_to_campaign" && payload.campaignId) {
+    const targetCampaignId = payload.campaignId;
     campaigns = campaigns.map((c) => {
-      if (c.id !== payload.campaignId) return c;
+      if (c.id !== targetCampaignId) return c;
+
+      const readySet = new Set(c.readyProspectIds);
+      const needsReviewSet = new Set(c.needsReviewProspectIds);
+      const rejectedSet = new Set(c.rejectedProspectIds);
+
+      for (const pId of payload.prospectIds) {
+        const msg = project.outreachMessages.find(
+          (m) => m.prospectId === pId && (m.campaignId === targetCampaignId || !m.campaignId)
+        );
+        if (msg) {
+          if (msg.reviewState === "approved" || msg.reviewState === "ready") {
+            readySet.add(pId);
+            needsReviewSet.delete(pId);
+            rejectedSet.delete(pId);
+          } else if (msg.reviewState === "needs_review") {
+            needsReviewSet.add(pId);
+            readySet.delete(pId);
+            rejectedSet.delete(pId);
+          } else if (msg.reviewState === "rejected") {
+            rejectedSet.add(pId);
+            readySet.delete(pId);
+            needsReviewSet.delete(pId);
+          } else {
+            // draft -> not ready
+            readySet.delete(pId);
+            needsReviewSet.delete(pId);
+            rejectedSet.delete(pId);
+          }
+        } else {
+          // no message -> not ready
+          readySet.delete(pId);
+          needsReviewSet.delete(pId);
+          rejectedSet.delete(pId);
+        }
+      }
+
       return {
         ...c,
-        readyProspectIds: [...new Set([...c.readyProspectIds, ...payload.prospectIds])],
+        readyProspectIds: Array.from(readySet),
+        needsReviewProspectIds: Array.from(needsReviewSet),
+        rejectedProspectIds: Array.from(rejectedSet),
       };
     });
   }
@@ -811,9 +881,12 @@ export async function saveOutreachMessage(
     outreachMessages.push(newMessage);
   }
 
+  const synchronizedCampaigns = syncCampaignsForMessages(project.campaigns, outreachMessages);
+
   const updated = updateProjectWithVerdict({
     ...project,
     outreachMessages,
+    campaigns: synchronizedCampaigns,
     timeline: [
       {
         id: `tl-msg-save-${Date.now()}`,
@@ -841,10 +914,12 @@ export async function updateOutreachMessageState(
   if (!project) throw new Error("Project not found.");
 
   const outreachMessages = project.outreachMessages.map((m) => (m.id === messageId ? { ...m, reviewState } : m));
+  const synchronizedCampaigns = syncCampaignsForMessages(project.campaigns, outreachMessages);
 
   const updated = updateProjectWithVerdict({
     ...project,
     outreachMessages,
+    campaigns: synchronizedCampaigns,
     timeline: [
       {
         id: `tl-msg-state-${Date.now()}`,
@@ -870,7 +945,21 @@ export async function approveCampaign(projectId: string, campaignId: string): Pr
   const campaign = project.campaigns.find((c) => c.id === campaignId);
   if (!campaign) throw new Error("Campaign not found.");
 
-  const readySet = new Set(campaign.readyProspectIds);
+  // Campaign approval must validate that there is at least one legitimate approved/ready message
+  const approvedProspects = campaign.readyProspectIds.filter((pId) =>
+    project.outreachMessages.some(
+      (m) =>
+        m.prospectId === pId &&
+        (m.campaignId === campaignId || !m.campaignId) &&
+        (m.reviewState === "approved" || m.reviewState === "ready")
+    )
+  );
+
+  if (approvedProspects.length === 0) {
+    throw new Error("Cannot approve outreach campaign without at least one approved outreach message.");
+  }
+
+  const readySet = new Set(approvedProspects);
 
   const updated: BusinessProject = updateProjectWithVerdict({
     ...project,
@@ -881,7 +970,7 @@ export async function approveCampaign(projectId: string, campaignId: string): Pr
         id: `tl-campaign-${Date.now()}`,
         projectId,
         timestamp: new Date().toISOString(),
-        label: `Outreach batch approved (${campaign.readyProspectIds.length} prospects)`,
+        label: `Outreach batch approved (${approvedProspects.length} prospects)`,
         detail: `Approved ready prospect batch for ${campaign.name}. State transitioned to contacted.`,
         type: "outreach",
       },
@@ -910,6 +999,8 @@ export async function recordCampaignReplies(
   const newSources: Source[] = [];
   const updatedReplyInsights = [...project.replyInsights];
 
+  const prospectStateUpdates = new Map<string, ProspectState>();
+
   for (const reply of replies) {
     const existingIndex = updatedReplyInsights.findIndex((r) => r.label === reply.label);
     const sourceId = `src-reply-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
@@ -919,21 +1010,29 @@ export async function recordCampaignReplies(
     const isNegative = reply.label === "negative" || reply.label === "price_concern" || reply.label === "wrong_person";
     const dimension = reply.label === "price_concern" ? "willingness_to_pay" : "demand";
 
+    // Linked prospect provenance
+    const linkedProspect = reply.prospectId ? project.prospects.find((p) => p.id === reply.prospectId) : undefined;
+    const provenanceContext = linkedProspect ? ` (Prospect: ${linkedProspect.company})` : "";
+
     const newSource: Source = {
       id: sourceId,
       projectId,
-      title: `Outreach Response (${reply.label})`,
+      title: `Outreach Response (${reply.label})${provenanceContext}`,
       type: "outreach_reply",
-      publisher: campaign.name,
+      publisher: `${campaign.name}${linkedProspect ? ` / ${linkedProspect.company}` : ""}`,
       capturedAt: new Date().toISOString(),
       status: isNegative ? "contradictory" : "verified",
-      note: reply.quote || `Response classified as ${reply.label}.`,
+      note: reply.quote
+        ? `[${linkedProspect?.company || "Unlinked"}] "${reply.quote}"`
+        : `Response classified as ${reply.label}${linkedProspect ? ` from ${linkedProspect.company}` : ""}.`,
     };
 
     const newClaim: Claim = {
       id: claimId,
       projectId,
-      text: reply.quote ? `Prospect stated: "${reply.quote}"` : `Outreach batch yielded response classified as ${reply.label}`,
+      text: reply.quote
+        ? `Prospect${linkedProspect ? ` at ${linkedProspect.company}` : ""} stated: "${reply.quote}"`
+        : `Outreach batch response classified as ${reply.label}${linkedProspect ? ` for ${linkedProspect.company}` : ""}`,
       assumptionType: dimension,
       confidence: 75,
       status: isNegative ? "contradictory" : "verified",
@@ -944,7 +1043,9 @@ export async function recordCampaignReplies(
       id: evidenceId,
       projectId,
       claimId,
-      summary: reply.quote ? `Quote: "${reply.quote}"` : `Outreach reply signal: ${reply.label.replaceAll("_", " ")}`,
+      summary: reply.quote
+        ? `Quote (${linkedProspect?.company || "Outreach"}): "${reply.quote}"`
+        : `Outreach reply signal (${reply.label.replaceAll("_", " ")})${linkedProspect ? ` from ${linkedProspect.company}` : ""}`,
       sourceId,
       status: isNegative ? "contradictory" : "verified",
       strength: "medium",
@@ -970,12 +1071,29 @@ export async function recordCampaignReplies(
         evidenceId,
       });
     }
+
+    // Explicit prospect state transition ONLY if prospectId is provided and matched
+    if (linkedProspect) {
+      let nextState: ProspectState = linkedProspect.state;
+      if (reply.label === "interview_accepted") {
+        nextState = "interview";
+      } else if (reply.label === "pilot_interest") {
+        nextState = "pilot";
+      } else if (reply.label === "positive") {
+        nextState = "interested";
+      } else if (reply.label === "negative" || reply.label === "wrong_person") {
+        nextState = "not_interested";
+      } else if (reply.label === "price_concern" || reply.label === "timing_concern" || reply.label === "objection") {
+        nextState = "replied";
+      }
+      prospectStateUpdates.set(linkedProspect.id, nextState);
+    }
   }
 
+  // Update only explicitly mapped prospects
   const updatedProspects = project.prospects.map((p) => {
-    if (p.state === "contacted") {
-      const positive = replies.some((r) => r.label === "positive" || r.label === "interview_accepted" || r.label === "pilot_interest");
-      return { ...p, state: positive ? ("interested" as const) : ("replied" as const) };
+    if (prospectStateUpdates.has(p.id)) {
+      return { ...p, state: prospectStateUpdates.get(p.id)! };
     }
     return p;
   });
@@ -993,7 +1111,7 @@ export async function recordCampaignReplies(
         projectId,
         timestamp: new Date().toISOString(),
         label: `Recorded ${replies.length} outreach replies`,
-        detail: `Ingested campaign reply signals into evidence ledger and updated prospects state.`,
+        detail: `Ingested campaign reply signals into evidence ledger with explicit prospect provenance.`,
         type: "outreach",
       },
       ...project.timeline,
@@ -1061,7 +1179,7 @@ export async function createExperiment(
 export async function updateExperiment(
   projectId: string,
   experimentId: string,
-  updates: Partial<Experiment>
+  updates: UpdateExperimentPayload
 ): Promise<BusinessProject> {
   await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
@@ -1070,16 +1188,38 @@ export async function updateExperiment(
   const targetExp = project.experiments.find((e) => e.id === experimentId);
   if (!targetExp) throw new Error("Experiment not found.");
 
-  if (targetExp.status === "complete") {
-    if (
-      (updates.actualOutcome !== undefined && updates.actualOutcome !== targetExp.actualOutcome) ||
-      (updates.interpretation !== undefined && updates.interpretation !== targetExp.interpretation)
-    ) {
-      throw new Error("Cannot overwrite outcome or interpretation on a completed experiment.");
+  let metrics = targetExp.metrics;
+  if (updates.targetMetricLabel !== undefined || updates.targetMetricValue !== undefined) {
+    const updatedMetrics = [...targetExp.metrics];
+    if (updatedMetrics.length > 0) {
+      updatedMetrics[0] = {
+        ...updatedMetrics[0],
+        label: updates.targetMetricLabel !== undefined ? updates.targetMetricLabel : updatedMetrics[0].label,
+        target: updates.targetMetricValue !== undefined ? updates.targetMetricValue : updatedMetrics[0].target,
+      };
+    } else {
+      updatedMetrics.push({
+        label: updates.targetMetricLabel || "Target Outcome Rate",
+        target: updates.targetMetricValue || "10%",
+        current: "0%",
+        state: "unknown",
+      });
     }
+    metrics = updatedMetrics;
   }
 
-  const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, ...updates } : e));
+  const experiments = project.experiments.map((e) => {
+    if (e.id !== experimentId) return e;
+    return {
+      ...e,
+      hypothesis: updates.hypothesis !== undefined ? updates.hypothesis : e.hypothesis,
+      method: updates.method !== undefined ? updates.method : e.method,
+      audience: updates.audience !== undefined ? updates.audience : e.audience,
+      expectedOutcome: updates.expectedOutcome !== undefined ? updates.expectedOutcome : e.expectedOutcome,
+      metrics,
+    };
+  });
+
   const updated = updateProjectWithVerdict({ ...project, experiments });
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
@@ -1172,6 +1312,14 @@ export async function recordExperimentResult(
 
   const exp = project.experiments.find((e) => e.id === experimentId);
   if (!exp) throw new Error("Experiment not found.");
+
+  if (exp.status === "complete") {
+    throw new Error("Cannot record result on an already completed experiment.");
+  }
+
+  if (!isValidExperimentTransition(exp.status, payload.status)) {
+    throw new Error(`Invalid experiment status transition from "${exp.status}" to "${payload.status}".`);
+  }
 
   const generatedEvidenceId = `ev-exp-${Date.now()}`;
   const generatedClaimId = `cl-exp-${Date.now()}`;
@@ -1415,31 +1563,53 @@ export async function recordLandingPageMetrics(
   return clone(updated);
 }
 
-export async function recordPublicPageView(projectId: string, pageId: string): Promise<BusinessProject> {
-  const project = projects.find((item) => item.id === projectId);
-  if (!project) throw new Error("Project not found.");
-
-  const updatedLandingPages = project.landingPages.map((p) =>
-    p.id === pageId ? { ...p, visitorCount: (p.visitorCount || 0) + 1 } : p
+export async function getPublicPageBySlug(slug: string): Promise<PublicValidationPageDto | null> {
+  await mockDelay(80);
+  const matchedProject = projects.find((p) =>
+    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
   );
+  if (!matchedProject) return null;
+  const matchedPage = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
+  if (!matchedPage) return null;
 
-  const updated = { ...project, landingPages: updatedLandingPages };
-  projects = projects.map((item) => (item.id === projectId ? updated : item));
-  return clone(updated);
+  return {
+    page: clone(matchedPage),
+    projectName: matchedProject.name,
+    targetCustomer: matchedProject.targetCustomer,
+  };
 }
 
-export async function recordPublicCtaSubmission(
-  projectId: string,
-  pageId: string,
+export async function recordPublicPageviewBySlug(slug: string): Promise<void> {
+  const matchedProject = projects.find((p) =>
+    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
+  );
+  if (!matchedProject) return;
+  const page = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
+  if (!page) return;
+
+  const updatedLandingPages = matchedProject.landingPages.map((p) =>
+    p.id === page.id ? { ...p, visitorCount: (p.visitorCount || 0) + 1 } : p
+  );
+
+  const updated = { ...matchedProject, landingPages: updatedLandingPages };
+  projects = projects.map((p) => (p.id === matchedProject.id ? updated : p));
+}
+
+export async function recordPublicCtaBySlug(
+  slug: string,
   payload: PublicCtaSubmissionPayload
-): Promise<BusinessProject> {
+): Promise<void> {
   void payload;
   await mockDelay(160);
-  const project = projects.find((item) => item.id === projectId);
-  if (!project) throw new Error("Project not found.");
+  const matchedProject = projects.find((p) =>
+    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
+  );
+  if (!matchedProject) return;
+  const page = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
+  if (!page) return;
 
-  const updatedLandingPages = project.landingPages.map((p) =>
-    p.id === pageId
+  const updatedLandingPages = matchedProject.landingPages.map((p) =>
+    p.id === page.id
       ? {
           ...p,
           ctaClickCount: (p.ctaClickCount || 0) + 1,
@@ -1448,9 +1618,8 @@ export async function recordPublicCtaSubmission(
       : p
   );
 
-  const updated = { ...project, landingPages: updatedLandingPages };
-  projects = projects.map((item) => (item.id === projectId ? updated : item));
-  return clone(updated);
+  const updated = { ...matchedProject, landingPages: updatedLandingPages };
+  projects = projects.map((p) => (p.id === matchedProject.id ? updated : p));
 }
 
 // ==========================================

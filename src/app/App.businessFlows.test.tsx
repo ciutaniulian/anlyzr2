@@ -44,6 +44,7 @@ describe("App Router & Business Flow Integration", () => {
     });
 
     expect(screen.queryByText(/Active Hypothesis/i)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/login");
   });
 
   it("allows unauthenticated user to log in and access private workspace", async () => {

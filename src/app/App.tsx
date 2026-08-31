@@ -75,20 +75,15 @@ export function App() {
 
   // 2. Standalone Public Hosted Route (/v/:slug)
   if (route.name === "public_validation") {
-    return (
-      <PublicValidationPage
-        slug={route.slug}
-        projects={projectsApi.projects}
-        onRecordPageView={projectsApi.recordPublicPageView}
-        onRecordCtaSubmission={projectsApi.recordPublicCtaSubmission}
-        onNavigate={navigate}
-      />
-    );
+    return <PublicValidationPage slug={route.slug} onNavigate={navigate} />;
   }
 
-  // 3. Unauthenticated Route Guard: Private routes redirect to login
+  // 3. Unauthenticated Route Guard: Private routes redirect to /login
   if (!auth.isAuthenticated) {
     const isAuthMode = route.name === "login" || route.name === "register" || route.name === "forgot_password";
+    if (!isAuthMode && typeof window !== "undefined" && window.location.pathname !== "/login") {
+      window.history.replaceState({}, "", "/login");
+    }
     return (
       <AuthView
         mode={isAuthMode ? route.name : "login"}

@@ -1,6 +1,7 @@
 import { Edit3, Loader2, Save } from "lucide-react";
 import { useState } from "react";
 import type { Experiment } from "../../../domain/experiment";
+import type { UpdateExperimentPayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 
 interface EditExperimentModalProps {
@@ -8,7 +9,7 @@ interface EditExperimentModalProps {
   experiment: Experiment;
   isWorking?: boolean;
   onClose: () => void;
-  onSave: (updates: Partial<Experiment>) => Promise<void>;
+  onSave: (updates: UpdateExperimentPayload) => Promise<void>;
   onNotice?: (msg: string) => void;
 }
 
@@ -33,28 +34,13 @@ export function EditExperimentModal({
     e.preventDefault();
     if (!hypothesis.trim() || !method.trim() || !audience.trim() || !expectedOutcome.trim()) return;
 
-    const updatedMetrics = [...experiment.metrics];
-    if (updatedMetrics.length > 0) {
-      updatedMetrics[0] = {
-        ...updatedMetrics[0],
-        label: targetLabel.trim(),
-        target: targetValue.trim(),
-      };
-    } else {
-      updatedMetrics.push({
-        label: targetLabel.trim(),
-        target: targetValue.trim(),
-        current: "0%",
-        state: "unknown",
-      });
-    }
-
     await onSave({
       hypothesis: hypothesis.trim(),
       method: method.trim(),
       audience: audience.trim(),
       expectedOutcome: expectedOutcome.trim(),
-      metrics: updatedMetrics,
+      targetMetricLabel: targetLabel.trim() || undefined,
+      targetMetricValue: targetValue.trim() || undefined,
     });
 
     onNotice?.("Validation experiment updated.");

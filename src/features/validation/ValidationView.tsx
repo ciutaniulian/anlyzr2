@@ -22,6 +22,7 @@ import type {
   RecordExperimentPayload,
   ReplyPayload,
   SaveOutreachMessagePayload,
+  UpdateExperimentPayload,
 } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 import { FilterBar } from "../../components/ui/FilterBar";
@@ -43,7 +44,7 @@ interface ValidationViewProps {
   onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
   onRecordExperimentResult?: (projectId: string, experimentId: string, payload: RecordExperimentPayload) => Promise<BusinessProject>;
   onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
-  onUpdateExperiment?: (projectId: string, experimentId: string, updates: Partial<Experiment>) => Promise<BusinessProject>;
+  onUpdateExperiment?: (projectId: string, experimentId: string, updates: UpdateExperimentPayload) => Promise<BusinessProject>;
   onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
   onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
   onUpdateProspectState?: (

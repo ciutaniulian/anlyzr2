@@ -8,6 +8,7 @@ import {
   recordExperimentResult,
   recordLandingPageMetrics,
   resetMockState,
+  updateExperimentStatus,
   updateValidationCategory,
 } from "./projectService";
 
@@ -74,6 +75,7 @@ describe("Frontend Domain Learning Loop Integration", () => {
 
   it("Experiment result loop: recording experiment outcome generates claim/evidence and updates verdict", async () => {
     resetMockState();
+    await updateExperimentStatus("proj-fresh", "exp-fresh-landing", "running");
     const updated = await recordExperimentResult("proj-fresh", "exp-fresh-landing", {
       actualOutcome: "45 waitlist signups from 320 targeted student visits",
       status: "complete",

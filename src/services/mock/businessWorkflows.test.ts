@@ -19,8 +19,6 @@ import {
   recordDecision,
   recordExperimentResult,
   recordMetric,
-  recordPublicCtaSubmission,
-  recordPublicPageView,
   resetMockState,
   restoreProject,
   saveOutreachMessage,
@@ -35,6 +33,7 @@ import {
   updateValidationCategory,
 } from "./projectService";
 import { mockAuthService } from "./authService";
+import { mockPublicValidationService } from "./publicValidationService";
 import { hasFeatureAccess } from "../../domain/entitlements";
 
 describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
@@ -269,23 +268,28 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       expect(page!.state).toBe("published_mock");
       expect(page!.slug).toBeDefined();
 
-      const initialViews = page!.visitorCount || 0;
-      const initialSignups = page!.signupCount || 0;
+      const publicDto = await mockPublicValidationService.getPage(page!.slug!);
+      expect(publicDto).not.toBeNull();
+      expect(publicDto!.page.id).toBe(pageId);
+      expect(publicDto!.projectName).toBe(proj!.name);
+
+      const initialViews = publicDto!.page.visitorCount || 0;
+      const initialSignups = publicDto!.page.signupCount || 0;
 
       // 2. Track public page view
-      const viewed = await recordPublicPageView(proj!.id, pageId);
-      const viewedPage = viewed.landingPages.find((p) => p.id === pageId);
-      expect(viewedPage!.visitorCount).toBe(initialViews + 1);
+      await mockPublicValidationService.recordPageView(page!.slug!);
+      const viewedDto = await mockPublicValidationService.getPage(page!.slug!);
+      expect(viewedDto!.page.visitorCount).toBe(initialViews + 1);
 
       // 3. Track public CTA submission
-      const submitted = await recordPublicCtaSubmission(proj!.id, pageId, {
+      await mockPublicValidationService.submitCta(page!.slug!, {
         email: "student@university.edu",
         name: "Jordan Lee",
         action: "Join waitlist",
       });
-      const submittedPage = submitted.landingPages.find((p) => p.id === pageId);
-      expect(submittedPage!.signupCount).toBe(initialSignups + 1);
-      expect(submittedPage!.ctaClickCount).toBeGreaterThanOrEqual(1);
+      const submittedDto = await mockPublicValidationService.getPage(page!.slug!);
+      expect(submittedDto!.page.signupCount).toBe(initialSignups + 1);
+      expect(submittedDto!.page.ctaClickCount).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -360,10 +364,12 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       // Pause & Resume
       const paused = await updateExperimentStatus(proj!.id, exp.id, "paused");
       expect(paused.experiments.find((e) => e.id === exp.id)?.status).toBe("paused");
+      const resumed = await updateExperimentStatus(proj!.id, exp.id, "running");
+      expect(resumed.experiments.find((e) => e.id === exp.id)?.status).toBe("running");
 
       // Duplicate
       const duplicated = await duplicateExperiment(proj!.id, exp.id);
-      expect(duplicated.experiments.length).toBe(paused.experiments.length + 1);
+      expect(duplicated.experiments.length).toBe(resumed.experiments.length + 1);
       expect(duplicated.experiments[0].status).toBe("draft");
 
       // Record result
