@@ -3,24 +3,28 @@ import type { BusinessProject } from "../../domain/project";
 
 interface HistoryViewProps {
   project: BusinessProject;
+  onNavigate?: (path: string) => void;
 }
 
-type HistoryFilter = "all" | "research" | "evidence" | "experiment" | "outreach" | "branch" | "decision";
+type HistoryFilter = "all" | "research" | "evidence" | "experiment" | "outreach" | "branch" | "decision" | "diagnosis" | "autonomous_validation";
 
-export function HistoryView({ project }: HistoryViewProps) {
+export function HistoryView({ project, onNavigate }: HistoryViewProps) {
   const [activeFilter, setActiveFilter] = useState<HistoryFilter>("all");
 
   const filteredTimeline = project.timeline.filter((event) => {
     if (activeFilter === "all") return true;
-    const labelLower = event.label.toLowerCase();
-    if (activeFilter === "research") return labelLower.includes("research") || labelLower.includes("market");
-    if (activeFilter === "evidence") return labelLower.includes("evidence") || labelLower.includes("claim");
-    if (activeFilter === "experiment") return labelLower.includes("experiment") || labelLower.includes("landing");
-    if (activeFilter === "outreach") return labelLower.includes("outreach") || labelLower.includes("campaign") || labelLower.includes("replies");
-    if (activeFilter === "branch") return labelLower.includes("branch") || labelLower.includes("pivot");
-    if (activeFilter === "decision") return labelLower.includes("verdict") || labelLower.includes("decision") || labelLower.includes("confidence");
-    return true;
+    return event.type === activeFilter;
   });
+
+  function eventDestination(type: string): string {
+    if (type === "research") return `/projects/${project.id}/research`;
+    if (type === "evidence") return `/projects/${project.id}/evidence`;
+    if (type === "experiment" || type === "outreach") return `/projects/${project.id}/validate`;
+    if (type === "branch") return `/projects/${project.id}/branches`;
+    if (type === "diagnosis") return `/projects/${project.id}/diagnosis`;
+    if (type === "autonomous_validation") return `/projects/${project.id}`;
+    return `/projects/${project.id}`;
+  }
 
   return (
     <section className="panel">
@@ -32,7 +36,7 @@ export function HistoryView({ project }: HistoryViewProps) {
 
         {/* Category Filters */}
         <div style={{ display: "flex", gap: "4px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px", flexWrap: "wrap" }}>
-          {(["all", "research", "evidence", "experiment", "outreach", "branch", "decision"] as const).map((cat) => (
+          {(["all", "research", "evidence", "experiment", "outreach", "branch", "diagnosis", "autonomous_validation", "decision"] as const).map((cat) => (
             <button
               key={cat}
               type="button"
@@ -65,10 +69,18 @@ export function HistoryView({ project }: HistoryViewProps) {
         )}
 
         {filteredTimeline.map((event) => (
-          <article key={event.id}>
+          <article
+            key={event.id}
+            onClick={() => onNavigate?.(eventDestination(event.type))}
+            style={{ cursor: "pointer" }}
+            title={`Navigate to ${event.type} section`}
+          >
             <span>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(event.timestamp))}</span>
             <div>
-              <strong>{event.label}</strong>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                {event.label}
+                <span className="chip" style={{ fontSize: "9px", textTransform: "uppercase", padding: "1px 5px" }}>{event.type}</span>
+              </strong>
               <p>{event.detail}</p>
             </div>
           </article>

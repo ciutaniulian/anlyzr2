@@ -1,14 +1,35 @@
-import type { BusinessProject, ProjectDraft } from "../../domain/project";
-import type { BusinessCategory } from "../../domain/demand";
+import type {
+  AutonomousValidationRun,
+  Branch,
+  BusinessHypothesis,
+  BusinessMetric,
+  BusinessProject,
+  HypothesisStatus,
+  MarketingIteration,
+  ProjectDraft,
+} from "../../domain/project";
+import type { BusinessCategory, IcpProfile, OutreachMessage, ProspectState } from "../../domain/demand";
 import type { Claim, Evidence, Source } from "../../domain/evidence";
-import type { ValidationLandingPage } from "../../domain/experiment";
+import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
 import type { Subscription, SubscriptionTier } from "../../domain/subscription";
 import type {
   AddEvidencePayload,
+  BulkUpdateProspectsPayload,
+  CheckoutSessionPayload,
+  CreateBranchPayload,
   CreateExperimentPayload,
+  CreateHypothesisPayload,
+  CreateMarketingIterationPayload,
   LandingMetricsPayload,
+  PublicCtaSubmissionPayload,
+  RecordDecisionPayload,
   RecordExperimentPayload,
   ReplyPayload,
+  SaveOutreachMessagePayload,
+  StartAutonomousValidationPayload,
+  UpdateBranchPayload,
+  UpdateHypothesisPayload,
+  UpdateProjectPayload,
 } from "../contracts";
 import { createMockProject, mockProjects, mockSubscription } from "../../mocks/mockProjects";
 import { mockDelay, shouldMockFail } from "./mockTransport";
@@ -23,30 +44,39 @@ function clone<T>(val: T): T {
 
 function updateProjectWithVerdict(project: BusinessProject): BusinessProject {
   const evalResult = evaluateProjectVerdict(project);
+  const userDecision = project.userDecision;
+  const userProvenance = project.userDecisionProvenance;
+
   return {
     ...project,
     confidence: evalResult.confidence,
     health: evalResult.health,
-    decision: evalResult.decision,
-    stage: evalResult.stage,
-    decisionProvenance: evalResult.provenance,
+    recommendedDecision: evalResult.decision,
+    recommendedProvenance: evalResult.provenance,
+    decision: userDecision ?? evalResult.decision,
+    decisionProvenance: userProvenance ?? evalResult.provenance,
+    stage: project.isArchived ? "archived" : project.stage === "archived" ? "idea" : evalResult.stage,
     updatedAt: new Date().toISOString(),
   };
 }
 
+// ==========================================
+// 1. PROJECTS & LIFECYCLE
+// ==========================================
+
 export async function listProjects(): Promise<BusinessProject[]> {
-  await mockDelay();
+  await mockDelay(60);
   return clone(projects);
 }
 
 export async function getProject(projectId: string): Promise<BusinessProject | null> {
-  await mockDelay(140);
+  await mockDelay(80);
   const found = projects.find((project) => project.id === projectId);
   return found ? clone(found) : null;
 }
 
 export async function createProject(draft: ProjectDraft): Promise<BusinessProject> {
-  await mockDelay(520);
+  await mockDelay(400);
   if (shouldMockFail(`${draft.idea} ${draft.targetCustomer}`)) {
     throw new Error("Mock research could not create enough initial context. Try a narrower customer segment.");
   }
@@ -59,8 +89,298 @@ export async function createProject(draft: ProjectDraft): Promise<BusinessProjec
   return clone(project);
 }
 
+export async function updateProject(projectId: string, payload: UpdateProjectPayload): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    name: payload.name?.trim() || project.name,
+    originalIdea: payload.originalIdea?.trim() || project.originalIdea,
+    targetCustomer: payload.targetCustomer?.trim() || project.targetCustomer,
+    stage: payload.stage || project.stage,
+    timeline: [
+      {
+        id: `tl-proj-update-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Project details updated",
+        detail: `Updated project metadata (name: "${payload.name || project.name}", target: "${payload.targetCustomer || project.targetCustomer}").`,
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function archiveProject(projectId: string): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updated: BusinessProject = {
+    ...project,
+    isArchived: true,
+    archivedAt: new Date().toISOString(),
+    stage: "archived",
+    timeline: [
+      {
+        id: `tl-proj-archive-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Project archived",
+        detail: "Project archived and removed from active decision loop.",
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function restoreProject(projectId: string): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updated: BusinessProject = updateProjectWithVerdict({
+    ...project,
+    isArchived: false,
+    archivedAt: undefined,
+    stage: "validation",
+    timeline: [
+      {
+        id: `tl-proj-restore-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Project restored",
+        detail: "Project restored from archive to active validation stage.",
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function deleteProject(projectId: string): Promise<void> {
+  await mockDelay(160);
+  projects = projects.filter((p) => p.id !== projectId);
+}
+
+// ==========================================
+// 2. HYPOTHESIS MANAGEMENT
+// ==========================================
+
+export async function createHypothesis(projectId: string, payload: CreateHypothesisPayload): Promise<BusinessProject> {
+  await mockDelay(200);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const newHypothesis: BusinessHypothesis = {
+    id: `hyp-${Date.now()}`,
+    projectId,
+    category: payload.category,
+    statement: payload.statement.trim(),
+    targetCustomer: payload.targetCustomer.trim(),
+    status: payload.initialStatus ?? "untested",
+    confidence: 25,
+    supportingEvidenceIds: [],
+    contradictingEvidenceIds: [],
+    relatedExperimentIds: [],
+    unresolvedQuestion: payload.unresolvedQuestion.trim(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    hypotheses: [...project.hypotheses, newHypothesis],
+    timeline: [
+      {
+        id: `tl-hyp-create-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Hypothesis created (${payload.category})`,
+        detail: `New hypothesis statement: "${newHypothesis.statement}"`,
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function updateHypothesis(
+  projectId: string,
+  hypothesisId: string,
+  payload: UpdateHypothesisPayload
+): Promise<BusinessProject> {
+  await mockDelay(180);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const hypotheses = project.hypotheses.map((h) => {
+    if (h.id !== hypothesisId) return h;
+    return {
+      ...h,
+      category: payload.category ?? h.category,
+      statement: payload.statement?.trim() ?? h.statement,
+      targetCustomer: payload.targetCustomer?.trim() ?? h.targetCustomer,
+      unresolvedQuestion: payload.unresolvedQuestion?.trim() ?? h.unresolvedQuestion,
+      status: payload.status ?? h.status,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  const updatedCurrent =
+    project.currentHypothesis.id === hypothesisId
+      ? hypotheses.find((h) => h.id === hypothesisId) ?? project.currentHypothesis
+      : project.currentHypothesis;
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    hypotheses,
+    currentHypothesis: updatedCurrent,
+    timeline: [
+      {
+        id: `tl-hyp-update-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Hypothesis updated",
+        detail: `Updated hypothesis: "${updatedCurrent.statement}"`,
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function setCurrentHypothesis(projectId: string, hypothesisId: string): Promise<BusinessProject> {
+  await mockDelay(140);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const targetHypothesis = project.hypotheses.find((h) => h.id === hypothesisId);
+  if (!targetHypothesis) throw new Error("Hypothesis not found.");
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    currentHypothesis: targetHypothesis,
+    timeline: [
+      {
+        id: `tl-hyp-curr-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Active hypothesis changed",
+        detail: `Set current hypothesis to: "${targetHypothesis.statement}"`,
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+export async function updateHypothesisStatus(
+  projectId: string,
+  hypothesisId: string,
+  status: HypothesisStatus
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const hypotheses = project.hypotheses.map((h) => (h.id === hypothesisId ? { ...h, status, updatedAt: new Date().toISOString() } : h));
+  const updatedCurrent =
+    project.currentHypothesis.id === hypothesisId
+      ? { ...project.currentHypothesis, status, updatedAt: new Date().toISOString() }
+      : project.currentHypothesis;
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    hypotheses,
+    currentHypothesis: updatedCurrent,
+    timeline: [
+      {
+        id: `tl-hyp-status-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Hypothesis marked ${status}`,
+        detail: `Hypothesis "${updatedCurrent.statement}" status updated to ${status}.`,
+        type: "project",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+// ==========================================
+// 3. DECISION / VERDICT WORKFLOW
+// ==========================================
+
+export async function recordDecision(projectId: string, payload: RecordDecisionPayload): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const provenance = {
+    verdictReason: payload.reason.trim(),
+    strongestSupport: payload.strongestSupport?.trim() || project.decisionProvenance?.strongestSupport || "Confirmed by user decision.",
+    strongestContradiction: payload.strongestContradiction?.trim() || project.decisionProvenance?.strongestContradiction || "Logged during decision review.",
+    biggestUnknown: payload.biggestUnknown?.trim() || project.decisionProvenance?.biggestUnknown || "None noted.",
+    nextRecommendedAction: payload.nextRecommendedAction?.trim() || project.decisionProvenance?.nextRecommendedAction || "Proceed to next operational milestone.",
+  };
+
+  const updated: BusinessProject = {
+    ...project,
+    userDecision: payload.decision,
+    userDecisionProvenance: provenance,
+    decision: payload.decision,
+    decisionProvenance: provenance,
+    timeline: [
+      {
+        id: `tl-decision-rec-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Decision recorded: ${payload.decision.toUpperCase().replaceAll("_", " ")}`,
+        detail: `User confirmed decision: ${payload.reason}`,
+        type: "decision",
+      },
+      ...project.timeline,
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return clone(updated);
+}
+
+// ==========================================
+// 4. RESEARCH & EVIDENCE WORKFLOW
+// ==========================================
+
 export async function runMockResearch(projectId: string): Promise<BusinessProject> {
-  await mockDelay(820);
+  await mockDelay(450);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
@@ -122,43 +442,8 @@ export async function runMockResearch(projectId: string): Promise<BusinessProjec
   return clone(updated);
 }
 
-export async function approveCampaign(projectId: string, campaignId: string): Promise<BusinessProject> {
-  await mockDelay(360);
-  const project = projects.find((item) => item.id === projectId);
-  if (!project) throw new Error("Project not found.");
-
-  const campaign = project.campaigns.find((c) => c.id === campaignId);
-  if (!campaign) throw new Error("Campaign not found.");
-
-  const readySet = new Set(campaign.readyProspectIds);
-
-  const updated: BusinessProject = updateProjectWithVerdict({
-    ...project,
-    campaigns: project.campaigns.map((c) =>
-      c.id === campaignId ? { ...c, status: "approved" as const } : c
-    ),
-    prospects: project.prospects.map((p) =>
-      readySet.has(p.id) ? { ...p, state: "contacted" as const } : p
-    ),
-    timeline: [
-      {
-        id: `tl-campaign-${Date.now()}`,
-        projectId,
-        timestamp: new Date().toISOString(),
-        label: `Outreach batch approved (${campaign.readyProspectIds.length} prospects)`,
-        detail: `Approved ready prospect batch for ${campaign.name}. State transitioned to contacted.`,
-        type: "outreach",
-      },
-      ...project.timeline,
-    ],
-  });
-
-  projects = projects.map((item) => (item.id === projectId ? updated : item));
-  return clone(updated);
-}
-
 export async function addEvidence(projectId: string, payload: AddEvidencePayload): Promise<BusinessProject> {
-  await mockDelay(340);
+  await mockDelay(220);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
@@ -244,7 +529,7 @@ export async function attachEvidenceToHypothesis(
   evidenceId: string,
   relationship: "supports" | "contradicts"
 ): Promise<BusinessProject> {
-  await mockDelay(220);
+  await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
@@ -264,84 +549,340 @@ export async function attachEvidenceToHypothesis(
   return clone(updated);
 }
 
-export async function recordExperimentResult(
-  projectId: string,
-  experimentId: string,
-  payload: RecordExperimentPayload
-): Promise<BusinessProject> {
-  await mockDelay(400);
+// ==========================================
+// 5. BRANCH MANAGEMENT
+// ==========================================
+
+export async function createBranch(projectId: string, payload?: CreateBranchPayload): Promise<BusinessProject> {
+  await mockDelay(200);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const exp = project.experiments.find((e) => e.id === experimentId);
-  if (!exp) throw new Error("Experiment not found.");
-
-  const generatedEvidenceId = `ev-exp-${Date.now()}`;
-  const generatedClaimId = `cl-exp-${Date.now()}`;
-  const generatedSourceId = `src-exp-${Date.now()}`;
-
-  const dimension = payload.dimension || (exp.type === "landing_page" || exp.type === "waitlist" ? "demand" : "customer_problem");
-
-  const newSource: Source = {
-    id: generatedSourceId,
+  const branch: Branch = {
+    id: `branch-${Date.now()}`,
     projectId,
-    title: `Result Log: ${exp.type.toUpperCase()} Experiment`,
-    type: exp.type === "outreach" ? "outreach_reply" : "analytics_event",
-    publisher: "Analyzr Experiment Suite",
-    capturedAt: new Date().toISOString(),
-    status: "verified",
-    note: payload.interpretation,
+    parentBranchId: payload?.parentBranchId || project.branches[0]?.id,
+    name: payload?.name?.trim() || "Narrower validation branch",
+    reason: payload?.reason?.trim() || "Created to test a sharper customer, pain, or positioning assumption before build.",
+    assumptionsChanged: payload?.assumptionsChanged && payload.assumptionsChanged.length > 0 ? payload.assumptionsChanged : ["Target customer", "Positioning"],
+    changedTargetCustomer: payload?.changedTargetCustomer?.trim(),
+    changedValueProposition: payload?.changedValueProposition?.trim(),
+    unresolvedQuestion: payload?.unresolvedQuestion?.trim(),
+    intendedExperiment: payload?.intendedExperiment?.trim(),
+    verdict: "test_demand",
+    status: "testing",
+    confidence: Math.min(85, project.confidence + 5),
+    createdAt: new Date().toISOString(),
   };
-
-  const claimText = payload.generatedClaimText || `Experiment "${exp.hypothesis}" yielded outcome: ${payload.actualOutcome}`;
-  const newClaim: Claim = {
-    id: generatedClaimId,
-    projectId,
-    text: claimText,
-    assumptionType: dimension,
-    confidence: 80,
-    status: "verified",
-    evidenceIds: [generatedEvidenceId],
-  };
-
-  const newEvidence: Evidence = {
-    id: generatedEvidenceId,
-    projectId,
-    claimId: generatedClaimId,
-    summary: `Outcome: ${payload.actualOutcome}. ${payload.interpretation}`,
-    sourceId: generatedSourceId,
-    status: "verified",
-    strength: payload.evidenceStrength || "strong",
-    dimension,
-    capturedAt: new Date().toISOString(),
-  };
-
-  const updatedExperiments = project.experiments.map((e) =>
-    e.id === experimentId
-      ? {
-          ...e,
-          status: payload.status,
-          actualOutcome: payload.actualOutcome,
-          interpretation: payload.interpretation,
-          evidenceGenerated: [...e.evidenceGenerated, generatedEvidenceId],
-        }
-      : e
-  );
 
   const updated = updateProjectWithVerdict({
     ...project,
-    experiments: updatedExperiments,
-    sources: [newSource, ...project.sources],
-    claims: [newClaim, ...project.claims],
-    evidence: [newEvidence, ...project.evidence],
+    branches: [...project.branches, branch],
+    stage: "repositioning",
     timeline: [
       {
-        id: `tl-exp-res-${Date.now()}`,
+        id: `tl-branch-${Date.now()}`,
         projectId,
         timestamp: new Date().toISOString(),
-        label: `Experiment result recorded (${exp.type})`,
-        detail: `Outcome: "${payload.actualOutcome}" -> generated verified evidence item.`,
-        type: "experiment",
+        label: "Branch created",
+        detail: `A new hypothesis branch "${branch.name}" was created.`,
+        type: "branch",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function updateBranch(
+  projectId: string,
+  branchId: string,
+  payload: UpdateBranchPayload
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const branches = project.branches.map((b) => {
+    if (b.id !== branchId) return b;
+    return {
+      ...b,
+      name: payload.name?.trim() ?? b.name,
+      reason: payload.reason?.trim() ?? b.reason,
+      assumptionsChanged: payload.assumptionsChanged ?? b.assumptionsChanged,
+      changedTargetCustomer: payload.changedTargetCustomer?.trim() ?? b.changedTargetCustomer,
+      changedValueProposition: payload.changedValueProposition?.trim() ?? b.changedValueProposition,
+      unresolvedQuestion: payload.unresolvedQuestion?.trim() ?? b.unresolvedQuestion,
+      intendedExperiment: payload.intendedExperiment?.trim() ?? b.intendedExperiment,
+    };
+  });
+
+  const updated = updateProjectWithVerdict({ ...project, branches });
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function updateBranchStatus(
+  projectId: string,
+  branchId: string,
+  status: "active" | "testing" | "promoted" | "rejected" | "paused"
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const targetBranch = project.branches.find((b) => b.id === branchId);
+  const branches = project.branches.map((b) => (b.id === branchId ? { ...b, status } : b));
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    branches,
+    timeline: [
+      {
+        id: `tl-branch-status-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Branch ${status}`,
+        detail: `Branch "${targetBranch?.name || branchId}" status set to ${status}.`,
+        type: "branch",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function promoteBranch(projectId: string, branchId: string): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const branch = project.branches.find((b) => b.id === branchId);
+  if (!branch) throw new Error("Branch not found.");
+
+  const branches = project.branches.map((b) => ({
+    ...b,
+    status: b.id === branchId ? ("promoted" as const) : b.status === "promoted" ? ("testing" as const) : b.status,
+  }));
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    targetCustomer: branch.changedTargetCustomer || project.targetCustomer,
+    branches,
+    timeline: [
+      {
+        id: `tl-branch-promote-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Branch promoted to primary direction",
+        detail: `Promoted branch "${branch.name}" as the new active business direction.`,
+        type: "branch",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+// ==========================================
+// 6. PROSPECT & OUTREACH WORKFLOWS
+// ==========================================
+
+export async function updateProspectState(
+  projectId: string,
+  prospectId: string,
+  state: ProspectState,
+  verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const prospects = project.prospects.map((p) => {
+    if (p.id !== prospectId) return p;
+    return {
+      ...p,
+      state,
+      verificationState: verificationState ?? p.verificationState,
+    };
+  });
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    prospects,
+    timeline: [
+      {
+        id: `tl-prospect-state-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Prospect status changed (${state})`,
+        detail: `Prospect status updated to ${state}.`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function bulkUpdateProspects(
+  projectId: string,
+  payload: BulkUpdateProspectsPayload
+): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const idSet = new Set(payload.prospectIds);
+  const prospects = project.prospects.map((p) => {
+    if (!idSet.has(p.id)) return p;
+    if (payload.action === "approve") return { ...p, state: "approved" as const };
+    if (payload.action === "reject") return { ...p, state: "rejected" as const };
+    if (payload.action === "needs_review") return { ...p, state: "needs_review" as const };
+    return p;
+  });
+
+  let campaigns = project.campaigns;
+  if (payload.action === "add_to_campaign" && payload.campaignId) {
+    campaigns = campaigns.map((c) => {
+      if (c.id !== payload.campaignId) return c;
+      return {
+        ...c,
+        readyProspectIds: [...new Set([...c.readyProspectIds, ...payload.prospectIds])],
+      };
+    });
+  }
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    prospects,
+    campaigns,
+    timeline: [
+      {
+        id: `tl-prospect-bulk-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Bulk prospect action (${payload.action})`,
+        detail: `Applied ${payload.action} to ${payload.prospectIds.length} prospects.`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function saveOutreachMessage(
+  projectId: string,
+  payload: SaveOutreachMessagePayload
+): Promise<BusinessProject> {
+  await mockDelay(180);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const messageId = payload.id || `msg-${Date.now()}`;
+  const newMessage: OutreachMessage = {
+    id: messageId,
+    projectId,
+    prospectId: payload.prospectId,
+    campaignId: payload.campaignId,
+    subject: payload.subject.trim(),
+    body: payload.body.trim(),
+    reviewState: payload.reviewState,
+    riskReason: payload.riskReason,
+  };
+
+  const existingIndex = project.outreachMessages.findIndex((m) => m.id === messageId || m.prospectId === payload.prospectId);
+  const outreachMessages = [...project.outreachMessages];
+  if (existingIndex >= 0) {
+    outreachMessages[existingIndex] = newMessage;
+  } else {
+    outreachMessages.push(newMessage);
+  }
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    outreachMessages,
+    timeline: [
+      {
+        id: `tl-msg-save-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Outreach message draft saved",
+        detail: `Saved draft message for prospect ${payload.prospectId} (state: ${payload.reviewState}).`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function updateOutreachMessageState(
+  projectId: string,
+  messageId: string,
+  reviewState: "ready" | "needs_review" | "rejected" | "approved"
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const outreachMessages = project.outreachMessages.map((m) => (m.id === messageId ? { ...m, reviewState } : m));
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    outreachMessages,
+    timeline: [
+      {
+        id: `tl-msg-state-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Message review updated (${reviewState})`,
+        detail: `Outreach message ${messageId} review state set to ${reviewState}.`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function approveCampaign(projectId: string, campaignId: string): Promise<BusinessProject> {
+  await mockDelay(260);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const campaign = project.campaigns.find((c) => c.id === campaignId);
+  if (!campaign) throw new Error("Campaign not found.");
+
+  const readySet = new Set(campaign.readyProspectIds);
+
+  const updated: BusinessProject = updateProjectWithVerdict({
+    ...project,
+    campaigns: project.campaigns.map((c) => (c.id === campaignId ? { ...c, status: "approved" as const } : c)),
+    prospects: project.prospects.map((p) => (readySet.has(p.id) ? { ...p, state: "contacted" as const } : p)),
+    timeline: [
+      {
+        id: `tl-campaign-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Outreach batch approved (${campaign.readyProspectIds.length} prospects)`,
+        detail: `Approved ready prospect batch for ${campaign.name}. State transitioned to contacted.`,
+        type: "outreach",
       },
       ...project.timeline,
     ],
@@ -356,7 +897,7 @@ export async function recordCampaignReplies(
   campaignId: string,
   replies: ReplyPayload[]
 ): Promise<BusinessProject> {
-  await mockDelay(420);
+  await mockDelay(280);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
@@ -462,18 +1003,246 @@ export async function recordCampaignReplies(
   return clone(updated);
 }
 
+// ==========================================
+// 7. EXPERIMENTS WORKFLOW
+// ==========================================
+
+export async function createExperiment(
+  projectId: string,
+  payload: CreateExperimentPayload
+): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const expId = `exp-${payload.type}-${Date.now()}`;
+  const newExp: Experiment = {
+    id: expId,
+    projectId,
+    type: payload.type,
+    status: payload.status ?? "running",
+    hypothesis: payload.hypothesis,
+    method: payload.method,
+    audience: payload.audience,
+    expectedOutcome: payload.expectedOutcome,
+    startDate: new Date().toISOString().slice(0, 10),
+    metrics: [
+      {
+        label: payload.targetMetricLabel || "Target Outcome Rate",
+        target: payload.targetMetricValue || "10%",
+        current: "0%",
+        state: "unknown",
+      },
+    ],
+    evidenceGenerated: [],
+  };
+
+  const updated: BusinessProject = updateProjectWithVerdict({
+    ...project,
+    experiments: [newExp, ...project.experiments],
+    timeline: [
+      {
+        id: `tl-exp-create-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Validation experiment created (${payload.type.replaceAll("_", " ")})`,
+        detail: `New experiment created: "${payload.hypothesis}"`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function updateExperiment(
+  projectId: string,
+  experimentId: string,
+  updates: Partial<Experiment>
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, ...updates } : e));
+  const updated = updateProjectWithVerdict({ ...project, experiments });
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function updateExperimentStatus(
+  projectId: string,
+  experimentId: string,
+  status: ExperimentStatus
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const targetExp = project.experiments.find((e) => e.id === experimentId);
+  const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, status } : e));
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    experiments,
+    timeline: [
+      {
+        id: `tl-exp-status-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Experiment marked ${status}`,
+        detail: `Experiment "${targetExp?.hypothesis || experimentId}" moved to ${status}.`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function duplicateExperiment(projectId: string, experimentId: string): Promise<BusinessProject> {
+  await mockDelay(180);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const exp = project.experiments.find((e) => e.id === experimentId);
+  if (!exp) throw new Error("Experiment not found.");
+
+  const duplicate: Experiment = {
+    ...clone(exp),
+    id: `exp-${exp.type}-${Date.now()}`,
+    status: "draft",
+    actualOutcome: undefined,
+    interpretation: undefined,
+    evidenceGenerated: [],
+    startDate: new Date().toISOString().slice(0, 10),
+  };
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    experiments: [duplicate, ...project.experiments],
+    timeline: [
+      {
+        id: `tl-exp-dup-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Experiment duplicated",
+        detail: `Cloned experiment draft from "${exp.hypothesis}".`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function recordExperimentResult(
+  projectId: string,
+  experimentId: string,
+  payload: RecordExperimentPayload
+): Promise<BusinessProject> {
+  await mockDelay(280);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const exp = project.experiments.find((e) => e.id === experimentId);
+  if (!exp) throw new Error("Experiment not found.");
+
+  const generatedEvidenceId = `ev-exp-${Date.now()}`;
+  const generatedClaimId = `cl-exp-${Date.now()}`;
+  const generatedSourceId = `src-exp-${Date.now()}`;
+
+  const dimension = payload.dimension || (exp.type === "landing_page" || exp.type === "waitlist" ? "demand" : "customer_problem");
+
+  const newSource: Source = {
+    id: generatedSourceId,
+    projectId,
+    title: `Result Log: ${exp.type.toUpperCase()} Experiment`,
+    type: exp.type === "outreach" ? "outreach_reply" : "analytics_event",
+    publisher: "Analyzr Experiment Suite",
+    capturedAt: new Date().toISOString(),
+    status: "verified",
+    note: payload.interpretation,
+  };
+
+  const claimText = payload.generatedClaimText || `Experiment "${exp.hypothesis}" yielded outcome: ${payload.actualOutcome}`;
+  const newClaim: Claim = {
+    id: generatedClaimId,
+    projectId,
+    text: claimText,
+    assumptionType: dimension,
+    confidence: 80,
+    status: "verified",
+    evidenceIds: [generatedEvidenceId],
+  };
+
+  const newEvidence: Evidence = {
+    id: generatedEvidenceId,
+    projectId,
+    claimId: generatedClaimId,
+    summary: `Outcome: ${payload.actualOutcome}. ${payload.interpretation}`,
+    sourceId: generatedSourceId,
+    status: "verified",
+    strength: payload.evidenceStrength || "strong",
+    dimension,
+    capturedAt: new Date().toISOString(),
+  };
+
+  const updatedExperiments = project.experiments.map((e) =>
+    e.id === experimentId
+      ? {
+          ...e,
+          status: payload.status,
+          actualOutcome: payload.actualOutcome,
+          interpretation: payload.interpretation,
+          evidenceGenerated: [...e.evidenceGenerated, generatedEvidenceId],
+        }
+      : e
+  );
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    experiments: updatedExperiments,
+    sources: [newSource, ...project.sources],
+    claims: [newClaim, ...project.claims],
+    evidence: [newEvidence, ...project.evidence],
+    timeline: [
+      {
+        id: `tl-exp-res-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Experiment result recorded (${exp.type})`,
+        detail: `Outcome: "${payload.actualOutcome}" -> generated verified evidence item.`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+// ==========================================
+// 8. LANDING PAGES & PUBLIC VALIDATION
+// ==========================================
+
 export async function updateLandingPage(
   projectId: string,
   pageId: string,
   updates: Partial<ValidationLandingPage>
 ): Promise<BusinessProject> {
-  await mockDelay(260);
+  await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const updatedLandingPages = project.landingPages.map((lp) =>
-    lp.id === pageId ? { ...lp, ...updates } : lp
-  );
+  const updatedLandingPages = project.landingPages.map((lp) => (lp.id === pageId ? { ...lp, ...updates } : lp));
 
   const updated = {
     ...project,
@@ -485,12 +1254,51 @@ export async function updateLandingPage(
   return clone(updated);
 }
 
+export async function publishLandingPage(projectId: string, pageId: string): Promise<BusinessProject> {
+  await mockDelay(200);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const lp = project.landingPages.find((p) => p.id === pageId);
+  const slug = lp?.slug || lp?.headline.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30) || `validation-${projectId}`;
+
+  const updatedLandingPages = project.landingPages.map((p) =>
+    p.id === pageId
+      ? {
+          ...p,
+          state: "published_mock" as const,
+          slug,
+          publishedAt: new Date().toISOString(),
+        }
+      : p
+  );
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    landingPages: updatedLandingPages,
+    timeline: [
+      {
+        id: `tl-lp-publish-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Landing page published (mock)",
+        detail: `Hosted validation page published at /v/${slug}.`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
 export async function recordLandingPageMetrics(
   projectId: string,
   pageId: string,
   metrics: LandingMetricsPayload
 ): Promise<BusinessProject> {
-  await mockDelay(450);
+  await mockDelay(280);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
@@ -540,10 +1348,16 @@ export async function recordLandingPageMetrics(
   };
 
   const updatedLandingPages = project.landingPages.map((page) =>
-    page.id === pageId ? { ...page, state: "complete" as const } : page
+    page.id === pageId
+      ? {
+          ...page,
+          state: "complete" as const,
+          visitorCount: metrics.visitors,
+          signupCount: metrics.signups,
+        }
+      : page
   );
 
-  // Attach evidence to current hypothesis
   const currentHyp = project.currentHypothesis;
   const hypotheses = (project.hypotheses ?? []).map((h) => {
     if (h.id !== currentHyp?.id && h.id !== lp.hypothesisId) return h;
@@ -582,65 +1396,54 @@ export async function recordLandingPageMetrics(
   return clone(updated);
 }
 
-export async function createExperiment(
-  projectId: string,
-  payload: CreateExperimentPayload
-): Promise<BusinessProject> {
-  await mockDelay(320);
+export async function recordPublicPageView(projectId: string, pageId: string): Promise<BusinessProject> {
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const expId = `exp-${payload.type}-${Date.now()}`;
-  const newExp = {
-    id: expId,
-    projectId,
-    type: payload.type,
-    status: "running" as const,
-    hypothesis: payload.hypothesis,
-    method: payload.method,
-    audience: payload.audience,
-    expectedOutcome: payload.expectedOutcome,
-    startDate: new Date().toISOString().slice(0, 10),
-    metrics: [
-      {
-        label: payload.targetMetricLabel || "Target Outcome Rate",
-        target: payload.targetMetricValue || "10%",
-        current: "0%",
-        state: "unknown" as const,
-      },
-    ],
-    evidenceGenerated: [],
-  };
+  const updatedLandingPages = project.landingPages.map((p) =>
+    p.id === pageId ? { ...p, visitorCount: (p.visitorCount || 0) + 1 } : p
+  );
 
-  const updated: BusinessProject = updateProjectWithVerdict({
-    ...project,
-    experiments: [newExp, ...project.experiments],
-    timeline: [
-      {
-        id: `tl-exp-create-${Date.now()}`,
-        projectId,
-        timestamp: new Date().toISOString(),
-        label: `Validation experiment launched (${payload.type.replaceAll("_", " ")})`,
-        detail: `New experiment created to test hypothesis: "${payload.hypothesis}"`,
-        type: "experiment",
-      },
-      ...project.timeline,
-    ],
-  });
-
+  const updated = { ...project, landingPages: updatedLandingPages };
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
 }
 
-export async function updateIcp(
+export async function recordPublicCtaSubmission(
   projectId: string,
-  updates: Partial<import("../../domain/demand").IcpProfile>
+  pageId: string,
+  payload: PublicCtaSubmissionPayload
 ): Promise<BusinessProject> {
-  await mockDelay(260);
+  void payload;
+  await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const updatedIcp: import("../../domain/demand").IcpProfile = {
+  const updatedLandingPages = project.landingPages.map((p) =>
+    p.id === pageId
+      ? {
+          ...p,
+          ctaClickCount: (p.ctaClickCount || 0) + 1,
+          signupCount: (p.signupCount || 0) + 1,
+        }
+      : p
+  );
+
+  const updated = { ...project, landingPages: updatedLandingPages };
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+// ==========================================
+// 9. ICP & CATEGORY WORKFLOWS
+// ==========================================
+
+export async function updateIcp(projectId: string, updates: Partial<IcpProfile>): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updatedIcp: IcpProfile = {
     industries: updates.industries || project.icp?.industries || ["General"],
     companySize: updates.companySize || project.icp?.companySize || "50-500 employees",
     geography: updates.geography || project.icp?.geography || "Global",
@@ -661,25 +1464,25 @@ export async function updateIcp(
   return clone(updated);
 }
 
-
-
-export async function updateValidationCategory(
-  projectId: string,
-  category: BusinessCategory
-): Promise<BusinessProject> {
-  await mockDelay(240);
+export async function updateValidationCategory(projectId: string, category: BusinessCategory): Promise<BusinessProject> {
+  await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
   const isB2B = category.startsWith("b2b");
+  const isPlatform = category === "platform" || category === "developer_tool";
   const updatedRoute = {
     category,
     label: category.replaceAll("_", " ").toUpperCase(),
     strategy: isB2B
       ? "Validate problem urgency with targeted B2B prospect discovery and structured validation outreach."
+      : isPlatform
+      ? "Validate ecosystem urgency and developer API utility with sandbox previews, docs feedback, and developer calls."
       : "Validate audience urgency with a simple landing page, waitlist, and audience interviews.",
     recommendedTests: isB2B
       ? ["ICP refinement", "Prospect discovery", "Batch validation outreach"]
+      : isPlatform
+      ? ["API spec preview", "Developer interviews", "Early access signup"]
       : ["Landing page test", "Waitlist signup", "Problem interviews"],
   };
 
@@ -693,93 +1496,227 @@ export async function updateValidationCategory(
   return clone(updated);
 }
 
-export async function createBranch(projectId: string): Promise<BusinessProject> {
-  await mockDelay(280);
+// ==========================================
+// 10. METRICS & POSITIONING ITERATIONS
+// ==========================================
+
+export async function recordMetric(projectId: string, metric: BusinessMetric): Promise<BusinessProject> {
+  await mockDelay(120);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
-  const branch = {
-    id: `branch-${Date.now()}`,
-    projectId,
-    parentBranchId: project.branches[0]?.id,
-    name: "Narrower validation branch",
-    reason: "Created to test a sharper customer, pain, or positioning assumption before build.",
-    assumptionsChanged: ["Target customer", "Value proposition", "Validation metric"],
-    verdict: "test_demand" as const,
-    status: "testing" as const,
-    confidence: Math.min(85, project.confidence + 8),
-  };
+
+  const filtered = project.metrics.filter((m) => m.label.toLowerCase() !== metric.label.toLowerCase());
   const updated = updateProjectWithVerdict({
     ...project,
-    branches: [...project.branches, branch],
-    stage: "repositioning" as const,
+    metrics: [...filtered, metric],
     timeline: [
       {
-        id: `tl-branch-${Date.now()}`,
+        id: `tl-metric-${Date.now()}`,
         projectId,
         timestamp: new Date().toISOString(),
-        label: "Branch created",
-        detail: "A narrower validation branch was created from the current hypothesis.",
-        type: "branch" as const,
+        label: `Metric recorded: ${metric.label}`,
+        detail: `Recorded metric ${metric.label} with value ${metric.value} (${metric.state}).`,
+        type: "diagnosis",
       },
       ...project.timeline,
     ],
   });
+
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
 }
 
-export async function launchMarketingExperiment(projectId: string): Promise<BusinessProject> {
-  await mockDelay(320);
+export async function deleteMetric(projectId: string, metricLabel: string): Promise<BusinessProject> {
+  await mockDelay(120);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
-  const updated: BusinessProject = updateProjectWithVerdict({
+
+  const metrics = project.metrics.filter((m) => m.label !== metricLabel);
+  const updated = updateProjectWithVerdict({
     ...project,
-    experiments: [
-      {
-        id: `exp-marketing-${Date.now()}`,
-        projectId,
-        type: "content",
-        status: "running",
-        hypothesis: "Sharper positioning will attract higher-intent validation conversations.",
-        method: "Run the latest marketing iteration as a small content or outreach test.",
-        audience: project.targetCustomer,
-        expectedOutcome: "Two qualified conversations or one pilot-interest signal.",
-        startDate: new Date().toISOString().slice(0, 10),
-        metrics: [{ label: "Qualified conversations", target: "2", current: "0", state: "unknown" }],
-        evidenceGenerated: [],
-      },
-      ...project.experiments,
-    ],
+    metrics,
     timeline: [
       {
-        id: `tl-marketing-${Date.now()}`,
+        id: `tl-metric-del-${Date.now()}`,
         projectId,
         timestamp: new Date().toISOString(),
-        label: "Validation experiment launched",
-        detail: "New mock marketing experiment created from diagnosis and positioning work.",
+        label: `Metric removed: ${metricLabel}`,
+        detail: `Deleted metric ${metricLabel} from project telemetry.`,
+        type: "diagnosis",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function launchMarketingExperiment(
+  projectId: string,
+  payload?: CreateMarketingIterationPayload
+): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const iteration: MarketingIteration = {
+    id: `mkt-${Date.now()}`,
+    projectId,
+    previousMessage: payload?.previousMessage || project.marketingIterations[0]?.previousMessage || "Previous generic pitch",
+    newHypothesis: payload?.newHypothesis || "Positioning test will attract higher-intent validation conversations.",
+    newPositioning: payload?.newPositioning || "Sharpened pain-focused value proposition.",
+    headline: payload?.headline || "Solve the root operational bottleneck",
+    valueProposition: payload?.valueProposition || "Cut turnaround time and eliminate manual reconciliation.",
+    cta: payload?.cta || "Book discovery call",
+    channel: payload?.channel || "Direct outreach",
+    expectedEffect: payload?.expectedEffect || "Higher response conversion rate",
+    performance: "Running initial validation pass",
+    conclusion: "Experiment in progress.",
+  };
+
+  const newExp: Experiment = {
+    id: `exp-mkt-${Date.now()}`,
+    projectId,
+    type: "content",
+    status: "running",
+    hypothesis: iteration.newHypothesis,
+    method: `Test positioning on ${iteration.channel} with headline: "${iteration.headline}"`,
+    audience: project.targetCustomer,
+    expectedOutcome: iteration.expectedEffect,
+    startDate: new Date().toISOString().slice(0, 10),
+    metrics: [{ label: "Qualified conversations", target: "2", current: "0", state: "unknown" }],
+    evidenceGenerated: [],
+  };
+
+  const updated: BusinessProject = updateProjectWithVerdict({
+    ...project,
+    marketingIterations: [iteration, ...project.marketingIterations],
+    experiments: [newExp, ...project.experiments],
+    timeline: [
+      {
+        id: `tl-mkt-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Marketing positioning test launched",
+        detail: `New positioning test "${iteration.headline}" created as an active validation experiment.`,
         type: "experiment",
       },
       ...project.timeline,
     ],
   });
+
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
 }
 
+export async function startAutonomousValidation(
+  projectId: string,
+  payload: StartAutonomousValidationPayload
+): Promise<BusinessProject> {
+  await mockDelay(260);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const now = new Date().toISOString();
+  const branch: Branch = {
+    id: `branch-auto-${Date.now()}`,
+    projectId,
+    parentBranchId: project.branches[0]?.id,
+    name: "Narrower ICP validation branch",
+    reason: "Mock autonomous validation suggested narrowing the customer and outcome before building.",
+    assumptionsChanged: ["Buyer", "Use case", "Value proposition"],
+    verdict: "test_demand",
+    status: "testing",
+    confidence: project.confidence,
+    createdAt: now,
+  };
+
+  const run: AutonomousValidationRun = {
+    id: `auto-run-${Date.now()}`,
+    projectId,
+    status: "completed",
+    goal: payload.goal,
+    maxIterations: payload.maxIterations,
+    constraints: payload.constraints?.trim() || undefined,
+    currentIteration: payload.maxIterations,
+    currentStage: "decision",
+    createdAt: now,
+    completedAt: now,
+    branchIds: [branch.id],
+    summary: "Narrow the ICP before building.",
+    unresolvedRisk: "Willingness to pay",
+    recommendedNextAction: "Test a concrete paid offer with 15-30 target prospects.",
+    recommendedDecision: "test_demand",
+    recommendedNextExperiment: "Demand test for a paid offer with a narrower buyer segment.",
+    evidenceStatus: "mock_unverified",
+  };
+
+  const updated: BusinessProject = {
+    ...project,
+    branches: [...project.branches, branch],
+    autonomousRuns: [run, ...(project.autonomousRuns ?? [])],
+    timeline: [
+      {
+        id: `tl-auto-complete-${Date.now()}`,
+        projectId,
+        timestamp: now,
+        label: "Autonomous validation completed",
+        detail: "Mock run recommended a demand test and proposed a narrower branch. No verified evidence or decision changes were applied.",
+        type: "autonomous_validation",
+      },
+      {
+        id: `tl-auto-branch-${Date.now()}`,
+        projectId,
+        timestamp: now,
+        label: "Candidate branch proposed",
+        detail: `Mock autonomous validation proposed "${branch.name}" as a branch, not a replacement for the project history.`,
+        type: "branch",
+      },
+      {
+        id: `tl-auto-start-${Date.now()}`,
+        projectId,
+        timestamp: now,
+        label: "Autonomous validation started",
+        detail: "Frontend-only mock workflow configured for structured validation passes.",
+        type: "autonomous_validation",
+      },
+      ...project.timeline,
+    ],
+    updatedAt: now,
+  };
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+// ==========================================
+// 11. SUBSCRIPTION & CHECKOUT
+// ==========================================
+
 export async function getSubscription(): Promise<Subscription> {
-  await mockDelay(120);
+  await mockDelay(60);
   return clone(subscription);
 }
 
 export async function updateSubscription(tier: SubscriptionTier): Promise<Subscription> {
-  await mockDelay(260);
+  await mockDelay(180);
   subscription = {
     ...subscription,
     tier,
-    creditsRemaining: tier === "free" ? subscription.creditsRemaining : 100,
-    creditsTotal: tier === "free" ? subscription.creditsTotal : 100,
+    creditsRemaining: tier === "free" ? 18 : tier === "builder" ? 100 : tier === "pro" ? 500 : 2500,
+    creditsTotal: tier === "free" ? 25 : tier === "builder" ? 100 : tier === "pro" ? 500 : 2500,
   };
   return clone(subscription);
+}
+
+export async function beginCheckout(payload: CheckoutSessionPayload): Promise<{ checkoutUrl: string; sessionId: string }> {
+  await mockDelay(220);
+  await updateSubscription(payload.tier);
+  return {
+    checkoutUrl: `https://checkout.stripe.mock/pay?tier=${payload.tier}&session=${Date.now()}`,
+    sessionId: `cs_test_${Date.now()}`,
+  };
 }
 
 export function resetMockState() {

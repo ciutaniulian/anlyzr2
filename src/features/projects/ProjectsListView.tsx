@@ -64,19 +64,19 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
         {/* Quick Stats Grid */}
         <div className="summary-grid compact" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
           <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total</span>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Total</span>
             <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{totalScenarios}</strong>
           </div>
           <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Validating</span>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Validating</span>
             <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--accent)" }}>{inValidationCount}</strong>
           </div>
           <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Build</span>
-            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--good, #10b981)" }}>{buildVerdictCount}</strong>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Build</span>
+            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--good)" }}>{buildVerdictCount}</strong>
           </div>
           <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Avg. confidence</span>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Avg. confidence</span>
             <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{avgConfidence}%</strong>
           </div>
         </div>
@@ -104,9 +104,11 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name, target, or hypothesis..."
+                aria-label="Search scenarios by name, target, or hypothesis"
                 style={{
-                  padding: "6px 12px 6px 30px",
+                  padding: "8px 12px 8px 30px",
                   fontSize: "12px",
+                  minHeight: "36px",
                   borderRadius: "8px",
                   border: "1px solid var(--line)",
                   background: "var(--surface)",
@@ -115,19 +117,22 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
               />
             </div>
 
-            <div style={{ display: "flex", gap: "4px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px" }}>
+            <div style={{ display: "flex", gap: "4px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px", flexWrap: "wrap" }}>
               {(["all", "build", "test_demand", "pivot", "research_more", "pause", "stop"] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setVerdictFilter(v)}
                   style={{
-                    padding: "4px 10px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: "6px 12px",
+                    minHeight: "34px",
                     borderRadius: "6px",
                     border: "none",
                     fontSize: "11px",
                     fontWeight: 600,
-                    textTransform: "uppercase",
                     letterSpacing: "0.4px",
                     background: verdictFilter === v ? "var(--surface)" : "transparent",
                     color: verdictFilter === v ? "var(--ink)" : "var(--muted)",
@@ -194,7 +199,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
               </div>
 
               <div style={{ textAlign: "right" }}>
-                <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Verdict</span>
+                <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Verdict</span>
                 <strong style={{ fontSize: "12px", letterSpacing: "0.5px", display: "block" }}>
                   {project.decision.replaceAll("_", " ").toUpperCase()}
                 </strong>
@@ -204,7 +209,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 <strong style={{ fontSize: "14px", color: "var(--accent)" }}>
                   {project.confidence}%
                 </strong>
-                <span style={{ fontSize: "10px", color: "var(--muted)", display: "block" }}>conf.</span>
+                <span style={{ fontSize: "11.5px", color: "var(--muted)", display: "block" }}>confidence</span>
               </div>
             </button>
           ))}
@@ -263,7 +268,7 @@ function NewProjectForm({
       >
         <label htmlFor="business-idea-input" style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
           <span>Business idea</span>
-          <small style={{ color: idea.length >= 260 ? "var(--bad, #ef4444)" : "var(--muted)", fontWeight: 500 }}>
+          <small style={{ color: idea.length >= 260 ? "var(--bad)" : "var(--muted)", fontWeight: 500 }}>
             {idea.length}/280
           </small>
         </label>

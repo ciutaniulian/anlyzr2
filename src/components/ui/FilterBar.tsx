@@ -26,13 +26,15 @@ export function FilterBar<T extends string>({
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           style={{
             width: "100%",
             paddingLeft: "32px",
             paddingRight: "12px",
-            paddingTop: "6px",
-            paddingBottom: "6px",
-            borderRadius: "6px",
+            paddingTop: "8px",
+            paddingBottom: "8px",
+            minHeight: "38px",
+            borderRadius: "8px",
             border: "1px solid var(--line)",
             background: "var(--surface)",
             color: "var(--ink)",
@@ -40,7 +42,7 @@ export function FilterBar<T extends string>({
           }}
         />
       </div>
-      <div className="chip-row" style={{ display: "flex", gap: "6px", overflowX: "auto" }}>
+      <div className="chip-row" style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "2px", alignItems: "center" }}>
         {filterOptions.map((opt) => (
           <button
             key={opt.id}
@@ -48,9 +50,14 @@ export function FilterBar<T extends string>({
             className={activeFilter === opt.id ? "chip is-active" : "chip"}
             onClick={() => onFilterChange(opt.id)}
             style={{
-              padding: "4px 10px",
-              borderRadius: "14px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "6px 12px",
+              minHeight: "36px",
+              borderRadius: "18px",
               fontSize: "12px",
+              fontWeight: activeFilter === opt.id ? 600 : 500,
               border: "1px solid var(--line)",
               background: activeFilter === opt.id ? "var(--accent-soft)" : "transparent",
               color: activeFilter === opt.id ? "var(--accent)" : "var(--muted)",

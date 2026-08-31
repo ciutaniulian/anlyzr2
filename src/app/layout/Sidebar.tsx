@@ -140,6 +140,13 @@ export function Sidebar({
               >
                 <ShieldAlert size={15} /> Business Health <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>6</kbd>
               </button>
+              <button
+                type="button"
+                className={route.name === "project" && route.tab === "history" ? "nav-item is-active" : "nav-item"}
+                onClick={() => onNavigate(`/projects/${currentProject.id}/history`)}
+              >
+                <FileText size={15} /> Event History <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>7</kbd>
+              </button>
             </>
           ) : (
             <div className="sidebar-no-active-project" style={{ padding: "10px 12px", background: "var(--surface-subtle)", borderRadius: "var(--radius)", border: "1px dashed var(--line)" }}>
@@ -224,9 +231,9 @@ export function Sidebar({
         {/* User Profile & Settings Quick Action */}
         <div className="user-profile-bar">
           <div className="user-profile-info">
-            <div className="user-avatar">C</div>
+            <div className="user-avatar">A</div>
             <div>
-              <strong className="user-name">Ciutan</strong>
+              <strong className="user-name">Analyzr Demo</strong>
               <span className="user-workspace-tag">Validation Workspace</span>
             </div>
           </div>

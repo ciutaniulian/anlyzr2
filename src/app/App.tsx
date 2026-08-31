@@ -1,8 +1,10 @@
 import { ClipboardCheck, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ProjectDraft } from "../domain/project";
 import { useProjects } from "../hooks/useProjects";
 import { useSubscription } from "../hooks/useSubscription";
+import { useAuth } from "../hooks/useAuth";
 import { CommandPalette } from "../components/ui/CommandPalette";
 import { parseRoute, type Route } from "./routes";
 import { AppShell } from "./layout/AppShell";
@@ -11,10 +13,13 @@ import { WorkspaceHomeView } from "../features/workspace/WorkspaceHomeView";
 import { ProjectsListView } from "../features/projects/ProjectsListView";
 import { ProjectPage } from "../features/projects/ProjectPage";
 import { SettingsView } from "../features/settings/SettingsView";
+import { PublicValidationPage } from "../features/public/PublicValidationPage";
+import { AuthView } from "../features/auth/AuthView";
 
 export function App() {
   const projectsApi = useProjects();
   const { subscription, setTier } = useSubscription();
+  const auth = useAuth();
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -28,45 +33,24 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setIsCommandOpen((open) => !open);
-        return;
-      }
-
-      if (route.name === "project" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const keyNum = parseInt(event.key, 10);
-        if (keyNum >= 1 && keyNum <= 7) {
-          const tabs: Array<{ id: string }> = [
-            { id: "overview" },
-            { id: "research" },
-            { id: "evidence" },
-            { id: "validate" },
-            { id: "branches" },
-            { id: "diagnosis" },
-            { id: "history" },
-          ];
-          const targetTab = tabs[keyNum - 1];
-          if (targetTab) {
-            event.preventDefault();
-            navigate(`/projects/${route.projectId}/${targetTab.id}`);
-          }
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [route]);
-
-  const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
-  const strongestProject = [...projectsApi.projects].sort((a, b) => b.confidence - a.confidence)[0];
-  const attentionCount = projectsApi.projects.filter((project) =>
-    project.experiments.some((experiment) => experiment.status === "needs_review" || experiment.status === "running"),
-  ).length;
+  }, []);
 
   function navigate(path: string) {
     window.history.pushState({}, "", path);
@@ -78,11 +62,44 @@ export function App() {
     window.setTimeout(() => setNotice(null), 3200);
   }
 
-  async function handleCreateProject(draft: ProjectDraft) {
+  async function handleCreateProject(draft: ProjectDraft, destinationTabPath?: string) {
     const project = await projectsApi.create(draft);
-    navigate(`/projects/${project.id}`);
+    navigate(`/projects/${project.id}${destinationTabPath ?? ""}`);
     notify("Mock project created. Evidence is synthetic until real services are connected.");
   }
+
+  // 1. Standalone Public Hosted Route (/v/:slug)
+  if (route.name === "public_validation") {
+    return (
+      <PublicValidationPage
+        slug={route.slug}
+        projects={projectsApi.projects}
+        onRecordPageView={projectsApi.recordPublicPageView}
+        onRecordCtaSubmission={projectsApi.recordPublicCtaSubmission}
+        onNavigate={navigate}
+      />
+    );
+  }
+
+  // 2. Auth Routes (/login, /register, /forgot-password)
+  if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
+    return (
+      <AuthView
+        mode={route.name}
+        isWorking={auth.isLoading}
+        onLogin={auth.login}
+        onRegister={auth.register}
+        onNavigate={navigate}
+        onNotice={notify}
+      />
+    );
+  }
+
+  const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
+  const strongestProject = [...projectsApi.projects].sort((a, b) => b.confidence - a.confidence)[0];
+  const attentionCount = projectsApi.projects.filter((project) =>
+    project.experiments.some((experiment) => experiment.status === "needs_review" || experiment.status === "running")
+  ).length;
 
   const routeKey = route.name === "project" ? `project-${route.projectId}-${route.tab}` : route.name;
 
@@ -126,19 +143,42 @@ export function App() {
               tab={route.tab}
               isWorking={projectsApi.isWorking}
               onNavigate={navigate}
+              onUpdateProject={projectsApi.updateProject}
+              onArchiveProject={projectsApi.archiveProject}
+              onRestoreProject={projectsApi.restoreProject}
+              onDeleteProject={projectsApi.deleteProject}
+              onCreateHypothesis={projectsApi.createHypothesis}
+              onUpdateHypothesis={projectsApi.updateHypothesis}
+              onSetCurrentHypothesis={projectsApi.setCurrentHypothesis}
+              onUpdateHypothesisStatus={projectsApi.updateHypothesisStatus}
+              onRecordDecision={projectsApi.recordDecision}
               onRunResearch={projectsApi.runResearch}
-              onApproveCampaign={projectsApi.approveCampaign}
-              onCreateBranch={projectsApi.createBranch}
-              onLaunchMarketingExperiment={projectsApi.launchMarketingExperiment}
-              onCreateExperiment={projectsApi.createExperiment}
-              onUpdateIcp={projectsApi.updateIcp}
               onAddEvidence={projectsApi.addEvidence}
               onAttachEvidenceToHypothesis={projectsApi.attachEvidenceToHypothesis}
+              onCreateBranch={projectsApi.createBranch}
+              onUpdateBranch={projectsApi.updateBranch}
+              onUpdateBranchStatus={projectsApi.updateBranchStatus}
+              onPromoteBranch={projectsApi.promoteBranch}
+              onUpdateProspectState={projectsApi.updateProspectState}
+              onBulkUpdateProspects={projectsApi.bulkUpdateProspects}
+              onSaveOutreachMessage={projectsApi.saveOutreachMessage}
+              onUpdateOutreachMessageState={projectsApi.updateOutreachMessageState}
+              onApproveCampaign={projectsApi.approveCampaign}
               onRecordCampaignReplies={projectsApi.recordCampaignReplies}
-              onUpdateLandingPage={projectsApi.updateLandingPage}
-              onRecordLandingPageMetrics={projectsApi.recordLandingPageMetrics}
+              onCreateExperiment={projectsApi.createExperiment}
+              onUpdateExperiment={projectsApi.updateExperiment}
+              onUpdateExperimentStatus={projectsApi.updateExperimentStatus}
+              onDuplicateExperiment={projectsApi.duplicateExperiment}
               onRecordExperimentResult={projectsApi.recordExperimentResult}
+              onUpdateLandingPage={projectsApi.updateLandingPage}
+              onPublishLandingPage={projectsApi.publishLandingPage}
+              onRecordLandingPageMetrics={projectsApi.recordLandingPageMetrics}
+              onUpdateIcp={projectsApi.updateIcp}
               onUpdateValidationCategory={projectsApi.updateValidationCategory}
+              onRecordMetric={projectsApi.recordMetric}
+              onDeleteMetric={projectsApi.deleteMetric}
+              onLaunchMarketingExperiment={projectsApi.launchMarketingExperiment}
+              onStartAutonomousValidation={projectsApi.startAutonomousValidation}
               onNotice={notify}
             />
           )}
@@ -161,6 +201,7 @@ export function App() {
                 notify("Mock workspace reset to seeded scenarios.");
                 navigate("/");
               }}
+              onNotice={notify}
             />
           )}
         </div>
@@ -173,7 +214,7 @@ export function App() {
         onNavigate={navigate}
       />
 
-      {notice && <div className="toast" role="status">{notice}</div>}
+      {notice && typeof document !== "undefined" && createPortal(<div className="toast" role="status">{notice}</div>, document.body)}
     </AppShell>
   );
 }

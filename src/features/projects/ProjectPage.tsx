@@ -1,15 +1,30 @@
-import { useEffect } from "react";
-import type { BusinessProject } from "../../domain/project";
-import type { BusinessCategory, IcpProfile } from "../../domain/demand";
-import type { ValidationLandingPage } from "../../domain/experiment";
+import { useEffect, useState } from "react";
+import type {
+  BusinessMetric,
+  BusinessProject,
+  HypothesisStatus,
+} from "../../domain/project";
+import type { BusinessCategory, IcpProfile, ProspectState } from "../../domain/demand";
+import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
 import type {
   AddEvidencePayload,
+  BulkUpdateProspectsPayload,
+  CreateBranchPayload,
   CreateExperimentPayload,
+  CreateHypothesisPayload,
+  CreateMarketingIterationPayload,
   LandingMetricsPayload,
+  RecordDecisionPayload,
   RecordExperimentPayload,
   ReplyPayload,
+  SaveOutreachMessagePayload,
+  StartAutonomousValidationPayload,
+  UpdateBranchPayload,
+  UpdateHypothesisPayload,
+  UpdateProjectPayload,
 } from "../../services/contracts";
 import { projectTabs, type ProjectTab } from "../../app/routes";
+import { DecisionLoopRail } from "../../components/ui/DecisionLoopRail";
 import { ProjectOverviewView } from "./ProjectOverviewView";
 import { ResearchView } from "../research/ResearchView";
 import { EvidenceLedgerView } from "../evidence/EvidenceLedgerView";
@@ -23,19 +38,81 @@ interface ProjectPageProps {
   tab: ProjectTab;
   isWorking: boolean;
   onNavigate: (path: string) => void;
+
+  // Project lifecycle
+  onUpdateProject?: (projectId: string, payload: UpdateProjectPayload) => Promise<BusinessProject>;
+  onArchiveProject?: (projectId: string) => Promise<BusinessProject>;
+  onRestoreProject?: (projectId: string) => Promise<BusinessProject>;
+  onDeleteProject?: (projectId: string) => Promise<void>;
+
+  // Hypotheses
+  onCreateHypothesis?: (projectId: string, payload: CreateHypothesisPayload) => Promise<BusinessProject>;
+  onUpdateHypothesis?: (projectId: string, hypothesisId: string, payload: UpdateHypothesisPayload) => Promise<BusinessProject>;
+  onSetCurrentHypothesis?: (projectId: string, hypothesisId: string) => Promise<BusinessProject>;
+  onUpdateHypothesisStatus?: (projectId: string, hypothesisId: string, status: HypothesisStatus) => Promise<BusinessProject>;
+
+  // Decision
+  onRecordDecision?: (projectId: string, payload: RecordDecisionPayload) => Promise<BusinessProject>;
+
+  // Research & Evidence
   onRunResearch: (projectId: string) => Promise<BusinessProject>;
-  onApproveCampaign: (projectId: string, campaignId: string) => Promise<BusinessProject>;
-  onCreateBranch: (projectId: string) => Promise<BusinessProject>;
-  onLaunchMarketingExperiment: (projectId: string) => Promise<BusinessProject>;
-  onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
-  onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onAddEvidence?: (projectId: string, payload: AddEvidencePayload) => Promise<BusinessProject>;
-  onAttachEvidenceToHypothesis?: (projectId: string, hypothesisId: string, evidenceId: string, relationship: "supports" | "contradicts") => Promise<BusinessProject>;
+  onAttachEvidenceToHypothesis?: (
+    projectId: string,
+    hypothesisId: string,
+    evidenceId: string,
+    relationship: "supports" | "contradicts"
+  ) => Promise<BusinessProject>;
+
+  // Branches
+  onCreateBranch: (projectId: string, payload?: CreateBranchPayload) => Promise<BusinessProject>;
+  onUpdateBranch?: (projectId: string, branchId: string, payload: UpdateBranchPayload) => Promise<BusinessProject>;
+  onUpdateBranchStatus?: (
+    projectId: string,
+    branchId: string,
+    status: "active" | "testing" | "promoted" | "rejected" | "paused"
+  ) => Promise<BusinessProject>;
+  onPromoteBranch?: (projectId: string, branchId: string) => Promise<BusinessProject>;
+
+  // Prospects & Outreach
+  onUpdateProspectState?: (
+    projectId: string,
+    prospectId: string,
+    state: ProspectState,
+    verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+  ) => Promise<BusinessProject>;
+  onBulkUpdateProspects?: (projectId: string, payload: BulkUpdateProspectsPayload) => Promise<BusinessProject>;
+  onSaveOutreachMessage?: (projectId: string, payload: SaveOutreachMessagePayload) => Promise<BusinessProject>;
+  onUpdateOutreachMessageState?: (
+    projectId: string,
+    messageId: string,
+    reviewState: "ready" | "needs_review" | "rejected" | "approved"
+  ) => Promise<BusinessProject>;
+  onApproveCampaign: (projectId: string, campaignId: string) => Promise<BusinessProject>;
   onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;
-  onUpdateLandingPage?: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) => Promise<BusinessProject>;
-  onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
+
+  // Experiments
+  onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
+  onUpdateExperiment?: (projectId: string, experimentId: string, updates: Partial<Experiment>) => Promise<BusinessProject>;
+  onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
+  onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
   onRecordExperimentResult?: (projectId: string, experimentId: string, payload: RecordExperimentPayload) => Promise<BusinessProject>;
+
+  // Landing pages
+  onUpdateLandingPage?: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) => Promise<BusinessProject>;
+  onPublishLandingPage?: (projectId: string, pageId: string) => Promise<BusinessProject>;
+  onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
+
+  // ICP & Category
+  onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onUpdateValidationCategory?: (projectId: string, category: BusinessCategory) => Promise<BusinessProject>;
+
+  // Metrics & Marketing
+  onRecordMetric?: (projectId: string, metric: BusinessMetric) => Promise<BusinessProject>;
+  onDeleteMetric?: (projectId: string, metricLabel: string) => Promise<BusinessProject>;
+  onLaunchMarketingExperiment: (projectId: string, payload?: CreateMarketingIterationPayload) => Promise<BusinessProject>;
+  onStartAutonomousValidation?: (projectId: string, payload: StartAutonomousValidationPayload) => Promise<BusinessProject>;
+
   onNotice: (message: string) => void;
 }
 
@@ -44,19 +121,42 @@ export function ProjectPage({
   tab,
   isWorking,
   onNavigate,
+  onUpdateProject,
+  onArchiveProject,
+  onRestoreProject,
+  onDeleteProject,
+  onCreateHypothesis,
+  onUpdateHypothesis,
+  onSetCurrentHypothesis,
+  onUpdateHypothesisStatus,
+  onRecordDecision,
   onRunResearch,
-  onApproveCampaign,
-  onCreateBranch,
-  onLaunchMarketingExperiment,
-  onCreateExperiment,
-  onUpdateIcp,
   onAddEvidence,
   onAttachEvidenceToHypothesis,
+  onCreateBranch,
+  onUpdateBranch,
+  onUpdateBranchStatus,
+  onPromoteBranch,
+  onUpdateProspectState,
+  onBulkUpdateProspects,
+  onSaveOutreachMessage,
+  onUpdateOutreachMessageState,
+  onApproveCampaign,
   onRecordCampaignReplies,
-  onUpdateLandingPage,
-  onRecordLandingPageMetrics,
+  onCreateExperiment,
+  onUpdateExperiment,
+  onUpdateExperimentStatus,
+  onDuplicateExperiment,
   onRecordExperimentResult,
+  onUpdateLandingPage,
+  onPublishLandingPage,
+  onRecordLandingPageMetrics,
+  onUpdateIcp,
   onUpdateValidationCategory,
+  onRecordMetric,
+  onDeleteMetric,
+  onLaunchMarketingExperiment,
+  onStartAutonomousValidation,
   onNotice,
 }: ProjectPageProps) {
   useEffect(() => {
@@ -83,14 +183,39 @@ export function ProjectPage({
     return stage.replaceAll("_", " ");
   }
 
-  function decisionLabel(decision: string) {
-    return decision.replaceAll("_", " ").toUpperCase();
+  const [tabTransition, setTabTransition] = useState<{ prevTabId: ProjectTab; direction: string }>({
+    prevTabId: tab,
+    direction: "tab-content-enter-forward",
+  });
+
+  if (tabTransition.prevTabId !== tab) {
+    const prevIdx = projectTabs.findIndex((t) => t.id === tabTransition.prevTabId);
+    const currIdx = projectTabs.findIndex((t) => t.id === tab);
+    setTabTransition({
+      prevTabId: tab,
+      direction: currIdx >= prevIdx ? "tab-content-enter-forward" : "tab-content-enter-backward",
+    });
   }
+
+  const transitionDirection = tabTransition.direction;
 
   return (
     <div className="project-stack" style={{ gap: "20px" }}>
       {/* Project Top Breadcrumb & Status Header */}
-      <section className="project-header" style={{ padding: "18px 24px", borderRadius: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "20px", flexWrap: "wrap", background: "var(--surface)", border: "1px solid var(--line)" }}>
+      <section
+        className="project-header"
+        style={{
+          padding: "18px 24px",
+          borderRadius: "14px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "20px",
+          flexWrap: "wrap",
+          background: "var(--surface)",
+          border: "1px solid var(--line)",
+        }}
+      >
         <div style={{ flex: 1, minWidth: "280px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "var(--muted)", marginBottom: "6px" }}>
             <button
@@ -118,7 +243,7 @@ export function ProjectPage({
         {/* Verdict Badge & Confidence Score Bar */}
         <div style={{ display: "flex", alignItems: "center", gap: "16px", background: "var(--surface-subtle)", padding: "10px 16px", borderRadius: "12px", border: "1px solid var(--line)" }}>
           <div>
-            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Confidence</span>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Confidence</span>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
               <strong style={{ fontSize: "16px", fontWeight: 800, color: "var(--accent)" }}>{project.confidence}%</strong>
               <div style={{ width: "60px", height: "6px", background: "var(--line)", borderRadius: "999px", overflow: "hidden" }}>
@@ -128,25 +253,37 @@ export function ProjectPage({
           </div>
           <div style={{ width: "1px", height: "30px", background: "var(--line)" }} />
           <div>
-            <span style={{ fontSize: "10px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block" }}>Verdict</span>
-            <strong style={{ fontSize: "14px", fontWeight: 800, display: "block", marginTop: "2px" }}>
-              {decisionLabel(project.decision)}
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Verdict</span>
+            <strong style={{ fontSize: "14px", fontWeight: 800, display: "block", marginTop: "2px", textTransform: "capitalize" }}>
+              {project.decision.replaceAll("_", " ")}
             </strong>
           </div>
         </div>
       </section>
 
-      {/* Tab Navigation with Keyboard Shortcut Indicators */}
-      <nav className="tab-bar" aria-label="Project sections" style={{ padding: "4px", background: "var(--surface)", borderRadius: "12px", border: "1px solid var(--line)", display: "flex", gap: "4px", overflowX: "auto" }}>
+      {/* Tab Navigation */}
+      <nav
+        className="tab-bar"
+        aria-label="Project sections"
+        style={{
+          padding: "4px",
+          background: "var(--surface)",
+          borderRadius: "12px",
+          border: "1px solid var(--line)",
+          display: "flex",
+          gap: "4px",
+          overflowX: "auto",
+        }}
+      >
         {projectTabs.map((item, index) => (
           <button
             key={item.id}
             type="button"
-            className={item.id === tab ? "is-active" : ""}
+            className={`press-spring ${item.id === tab ? "is-active" : ""}`}
             onClick={() => onNavigate(`/projects/${project.id}${item.id === "overview" ? "" : `/${item.id}`}`)}
             style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px" }}
           >
-            <span style={{ opacity: 0.5, fontSize: "10px", marginRight: "6px", border: "1px solid var(--line)", padding: "1px 4px", borderRadius: "3px" }}>
+            <span style={{ opacity: 0.65, fontSize: "11.5px", marginRight: "6px", border: "1px solid var(--line)", padding: "1px 4px", borderRadius: "3px" }}>
               {index + 1}
             </span>{" "}
             {item.label}
@@ -154,57 +291,92 @@ export function ProjectPage({
         ))}
       </nav>
 
-      {tab === "overview" && (
-        <ProjectOverviewView
-          project={project}
-          isWorking={isWorking}
-          onNavigate={onNavigate}
-          onRunResearch={onRunResearch}
-          onNotice={onNotice}
-        />
-      )}
-      {tab === "research" && <ResearchView project={project} />}
-      {tab === "evidence" && (
-        <EvidenceLedgerView
-          project={project}
-          isWorking={isWorking}
-          onAddEvidence={onAddEvidence}
-          onAttachEvidenceToHypothesis={onAttachEvidenceToHypothesis}
-          onNotice={onNotice}
-        />
-      )}
-      {tab === "validate" && (
-        <ValidationView
-          project={project}
-          isWorking={isWorking}
-          onApproveCampaign={onApproveCampaign}
-          onRecordCampaignReplies={onRecordCampaignReplies}
-          onUpdateLandingPage={onUpdateLandingPage}
-          onRecordLandingPageMetrics={onRecordLandingPageMetrics}
-          onRecordExperimentResult={onRecordExperimentResult}
-          onCreateExperiment={onCreateExperiment}
-          onUpdateIcp={onUpdateIcp}
-          onUpdateValidationCategory={onUpdateValidationCategory}
-          onNotice={onNotice}
-        />
-      )}
-      {tab === "branches" && (
-        <BranchesView
-          project={project}
-          isWorking={isWorking}
-          onCreateBranch={onCreateBranch}
-          onNotice={onNotice}
-        />
-      )}
-      {tab === "diagnosis" && (
-        <DiagnosisView
-          project={project}
-          isWorking={isWorking}
-          onLaunchMarketingExperiment={onLaunchMarketingExperiment}
-          onNotice={onNotice}
-        />
-      )}
-      {tab === "history" && <HistoryView project={project} />}
+      <DecisionLoopRail project={project} onNavigate={onNavigate} />
+
+      <div key={tab} className={transitionDirection}>
+        {tab === "overview" && (
+          <ProjectOverviewView
+            project={project}
+            isWorking={isWorking}
+            onNavigate={onNavigate}
+            onRunResearch={onRunResearch}
+            onCreateHypothesis={onCreateHypothesis}
+            onUpdateHypothesis={onUpdateHypothesis}
+            onSetCurrentHypothesis={onSetCurrentHypothesis}
+            onUpdateHypothesisStatus={onUpdateHypothesisStatus}
+            onRecordDecision={onRecordDecision}
+            onUpdateProject={onUpdateProject}
+            onArchiveProject={onArchiveProject}
+            onRestoreProject={onRestoreProject}
+            onDeleteProject={onDeleteProject}
+            onStartAutonomousValidation={onStartAutonomousValidation}
+            onNotice={onNotice}
+          />
+        )}
+        {tab === "research" && (
+          <ResearchView
+            project={project}
+            isWorking={isWorking}
+            onRunResearch={onRunResearch}
+            onNavigate={onNavigate}
+          />
+        )}
+        {tab === "evidence" && (
+          <EvidenceLedgerView
+            project={project}
+            isWorking={isWorking}
+            onAddEvidence={onAddEvidence}
+            onAttachEvidenceToHypothesis={onAttachEvidenceToHypothesis}
+            onNotice={onNotice}
+          />
+        )}
+        {tab === "validate" && (
+          <ValidationView
+            project={project}
+            isWorking={isWorking}
+            onNavigate={onNavigate}
+            onApproveCampaign={onApproveCampaign}
+            onRecordCampaignReplies={onRecordCampaignReplies}
+            onUpdateLandingPage={onUpdateLandingPage}
+            onPublishLandingPage={onPublishLandingPage}
+            onRecordLandingPageMetrics={onRecordLandingPageMetrics}
+            onRecordExperimentResult={onRecordExperimentResult}
+            onCreateExperiment={onCreateExperiment}
+            onUpdateExperiment={onUpdateExperiment}
+            onUpdateExperimentStatus={onUpdateExperimentStatus}
+            onDuplicateExperiment={onDuplicateExperiment}
+            onUpdateProspectState={onUpdateProspectState}
+            onBulkUpdateProspects={onBulkUpdateProspects}
+            onSaveOutreachMessage={onSaveOutreachMessage}
+            onUpdateOutreachMessageState={onUpdateOutreachMessageState}
+            onUpdateIcp={onUpdateIcp}
+            onUpdateValidationCategory={onUpdateValidationCategory}
+            onNotice={onNotice}
+          />
+        )}
+        {tab === "branches" && (
+          <BranchesView
+            project={project}
+            isWorking={isWorking}
+            onCreateBranch={onCreateBranch}
+            onUpdateBranch={onUpdateBranch}
+            onUpdateBranchStatus={onUpdateBranchStatus}
+            onPromoteBranch={onPromoteBranch}
+            onNotice={onNotice}
+          />
+        )}
+        {tab === "diagnosis" && (
+          <DiagnosisView
+            project={project}
+            isWorking={isWorking}
+            onLaunchMarketingExperiment={onLaunchMarketingExperiment}
+            onRecordMetric={onRecordMetric}
+            onDeleteMetric={onDeleteMetric}
+            onNotice={onNotice}
+          />
+        )}
+        {tab === "history" && <HistoryView project={project} onNavigate={onNavigate} />}
+      </div>
     </div>
   );
 }

@@ -1,65 +1,182 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useScrollLock } from "../../hooks/useScrollLock";
 
-interface ModalProps {
+export interface ModalProps {
   isOpen: boolean;
-  title: string;
+  title?: string;
   subtitle?: string;
+  ariaLabel?: string;
   onClose: () => void;
   children: ReactNode;
   maxWidth?: string;
+  triggerOrigin?: { x: number; y: number };
+  hideHeader?: boolean;
+  closeOnBackdropClick?: boolean;
+  headerAction?: ReactNode;
 }
 
-export function Modal({ isOpen, title, subtitle, onClose, children, maxWidth = "640px" }: ModalProps) {
+export function Modal({
+  isOpen,
+  title,
+  subtitle,
+  ariaLabel,
+  onClose,
+  children,
+  maxWidth = "640px",
+  triggerOrigin,
+  hideHeader = false,
+  closeOnBackdropClick = true,
+  headerAction,
+}: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isClosing, setIsClosing] = useState(false);
+  const [computedOrigin, setComputedOrigin] = useState<{ x: string; y: string }>({ x: "center", y: "center" });
+
+  useScrollLock(isOpen);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    let exitTimer: number | undefined;
+
+    if (isOpen) {
+      setShouldRender(true);
+      setIsClosing(false);
+
+      if (triggerOrigin) {
+        setComputedOrigin({ x: `${triggerOrigin.x}px`, y: `${triggerOrigin.y}px` });
+      } else if (document.activeElement instanceof HTMLElement) {
+        const rect = document.activeElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          setComputedOrigin({
+            x: `${Math.round(rect.left + rect.width / 2)}px`,
+            y: `${Math.round(rect.top + rect.height / 2)}px`,
+          });
+        }
+      }
+
+      const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      
+      // Auto-focus first focusable element synchronously
+      const firstFocusable = getFocusableElements(modalRef.current)[0];
+      firstFocusable?.focus();
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          onClose();
+          return;
+        }
+        if (e.key !== "Tab") return;
+
+        const focusable = getFocusableElements(modalRef.current);
+        if (focusable.length === 0) return;
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      };
+
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("keydown", handleKeyDown);
+        previousFocus?.focus();
+      };
+    } else if (shouldRender) {
+      setIsClosing(true);
+      exitTimer = window.setTimeout(() => {
+        setShouldRender(false);
+        setIsClosing(false);
+      }, 180);
+    }
+
+    return () => {
+      if (exitTimer) window.clearTimeout(exitTimer);
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!shouldRender || typeof document === "undefined") return null;
 
-  return (
+  const styleObj: CSSProperties & { [key: string]: string | number } = {
+    maxWidth,
+    width: "100%",
+    margin: "auto",
+    "--origin-x": computedOrigin.x,
+    "--origin-y": computedOrigin.y,
+  };
+
+  const modalNode = (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop ${isClosing ? "is-exiting" : "is-entering"}`}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-title"
+      aria-labelledby={title ? "modal-title" : undefined}
+      aria-label={!title ? (ariaLabel ?? "Dialog window") : undefined}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (closeOnBackdropClick && e.target === e.currentTarget) {
+          onClose();
+        }
       }}
     >
-      <div className="command-card" ref={modalRef} style={{ maxWidth, width: "100%", margin: "auto" }}>
-        <header className="panel-header" style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)" }}>
-          <div>
-            <h2 id="modal-title" style={{ fontSize: "16px", fontWeight: 600, margin: 0 }}>
-              {title}
-            </h2>
-            {subtitle && <span style={{ fontSize: "12px", color: "var(--muted)" }}>{subtitle}</span>}
-          </div>
-          <button
-            type="button"
-            aria-label="Close dialog"
-            onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--muted)",
-              cursor: "pointer",
-              padding: "4px",
-              borderRadius: "4px",
-            }}
-          >
-            <X size={18} />
-          </button>
-        </header>
-        <div style={{ padding: "20px" }}>{children}</div>
+      <div
+        className={`modal-dialog-content ${isClosing ? "is-exiting" : "is-entering"}`}
+        ref={modalRef}
+        style={styleObj}
+      >
+        {!hideHeader && (
+          <header className="modal-dialog-header">
+            <div>
+              {title && (
+                <h2 id="modal-title" style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>
+                  {title}
+                </h2>
+              )}
+              {subtitle && <span style={{ fontSize: "12px", color: "var(--muted)", display: "block", marginTop: "2px" }}>{subtitle}</span>}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {headerAction}
+              <button
+                type="button"
+                aria-label="Close dialog"
+                onClick={onClose}
+                className="press-spring"
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--muted)",
+                  cursor: "pointer",
+                  padding: "8px",
+                  minWidth: "36px",
+                  minHeight: "36px",
+                  borderRadius: "6px",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </header>
+        )}
+        <div className="modal-dialog-body">{children}</div>
       </div>
     </div>
   );
+
+  return createPortal(modalNode, document.body);
+}
+
+function getFocusableElements(root: HTMLElement | null) {
+  if (!root) return [];
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => !element.hasAttribute("aria-hidden"));
 }

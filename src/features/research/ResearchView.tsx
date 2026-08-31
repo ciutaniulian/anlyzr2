@@ -1,11 +1,16 @@
-import { Building2, DollarSign, ShieldAlert, Sparkles, TrendingUp, Users } from "lucide-react";
+import { Building2, DollarSign, Loader2, RefreshCw, ShieldAlert, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
 
 interface ResearchViewProps {
   project: BusinessProject;
+  isWorking?: boolean;
+  onRunResearch?: (projectId: string) => Promise<BusinessProject>;
+  onNavigate?: (path: string) => void;
 }
 
-export function ResearchView({ project }: ResearchViewProps) {
+export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: ResearchViewProps) {
+  const hasResearchData = project.market.signals.length > 0 || project.competitors.length > 0;
+
   return (
     <div className="research-grid">
       {/* Synthetic Provenance Header */}
@@ -15,7 +20,28 @@ export function ResearchView({ project }: ResearchViewProps) {
             <Sparkles size={14} style={{ color: "var(--accent)" }} />
             <strong>Demo research</strong> - Market and competitor claims are synthetic.
           </span>
-          <span className="status status-unknown" style={{ fontSize: "10px" }}>DEMO DATA</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span className="status status-unknown" style={{ fontSize: "10px" }}>DEMO DATA</span>
+            {onRunResearch && (
+              <button
+                type="button"
+                className="primary-action"
+                disabled={isWorking}
+                style={{ fontSize: "11px", padding: "4px 10px", gap: "4px" }}
+                onClick={() => void onRunResearch(project.id)}
+              >
+                {isWorking ? (
+                  <>
+                    <Loader2 className="spin" size={12} /> Running...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw size={12} /> {hasResearchData ? "Re-run mock research" : "Run mock research"}
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </section>
 
@@ -54,9 +80,13 @@ export function ResearchView({ project }: ResearchViewProps) {
                 {project.market.unresolvedQuestions.map((q) => (
                   <div key={q} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", fontSize: "13px" }}>
                     <span>• {q}</span>
-                    <span style={{ fontSize: "11px", color: "var(--accent)", fontStyle: "italic", whiteSpace: "nowrap" }}>
-                      Test next
-                    </span>
+                    <button
+                      type="button"
+                      style={{ background: "none", border: "none", padding: 0, fontSize: "11px", color: "var(--accent)", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
+                      onClick={() => onNavigate?.(`/projects/${project.id}/validate`)}
+                    >
+                      Test next &rarr;
+                    </button>
                   </div>
                 ))}
               </div>

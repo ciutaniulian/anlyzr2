@@ -1,4 +1,5 @@
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { createPortal } from "react-dom";
 
 export interface ToastMessage {
   id: string;
@@ -12,10 +13,10 @@ interface ToastContainerProps {
 }
 
 export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
-  if (toasts.length === 0) return null;
+  if (toasts.length === 0 || typeof document === "undefined") return null;
 
-  return (
-    <div className="toast-container" role="region" aria-label="Notifications">
+  const node = (
+    <div className="toast-container" role="region" aria-label="Notifications" style={{ zIndex: "var(--z-toast, 1100)" }}>
       {toasts.map((toast) => (
         <div key={toast.id} className="toast-item">
           {toast.type === "success" && <CheckCircle2 size={16} className="toast-icon-success" />}
@@ -34,4 +35,6 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
       ))}
     </div>
   );
+
+  return createPortal(node, document.body);
 }

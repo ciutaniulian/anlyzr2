@@ -1,58 +1,96 @@
-import { CheckCircle2, Edit3, Eye, FileText, MailCheck, MessageSquare, Plus, RefreshCw, Send, Sparkles } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Globe,
+  Mail,
+  MailCheck,
+  Plus,
+} from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
-import type { BusinessCategory } from "../../domain/demand";
-import type { ValidationLandingPage } from "../../domain/experiment";
+import type { BusinessCategory, IcpProfile, Prospect, ProspectState } from "../../domain/demand";
+import type { Experiment, ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
+import type { SubscriptionTier } from "../../domain/subscription";
 import type {
+  BulkUpdateProspectsPayload,
   CreateExperimentPayload,
   LandingMetricsPayload,
   RecordExperimentPayload,
   ReplyPayload,
+  SaveOutreachMessagePayload,
 } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 import { FilterBar } from "../../components/ui/FilterBar";
-import { InfoTooltip } from "../../components/ui/InfoTooltip";
 import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
 import { RecordLandingPageMetricsModal } from "./components/RecordLandingPageMetricsModal";
 import { CreateExperimentModal } from "./components/CreateExperimentModal";
 import { EditIcpModal } from "./components/EditIcpModal";
-import type { IcpProfile } from "../../domain/demand";
+import { OutreachMessageDrawer } from "./components/OutreachMessageDrawer";
 
 interface ValidationViewProps {
   project: BusinessProject;
   isWorking: boolean;
+  onNavigate?: (path: string) => void;
   onApproveCampaign: (projectId: string, campaignId: string) => Promise<BusinessProject>;
   onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;
   onUpdateLandingPage?: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) => Promise<BusinessProject>;
+  onPublishLandingPage?: (projectId: string, pageId: string) => Promise<BusinessProject>;
   onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
   onRecordExperimentResult?: (projectId: string, experimentId: string, payload: RecordExperimentPayload) => Promise<BusinessProject>;
   onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
+  onUpdateExperiment?: (projectId: string, experimentId: string, updates: Partial<Experiment>) => Promise<BusinessProject>;
+  onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
+  onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
+  onUpdateProspectState?: (
+    projectId: string,
+    prospectId: string,
+    state: ProspectState,
+    verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+  ) => Promise<BusinessProject>;
+  onBulkUpdateProspects?: (projectId: string, payload: BulkUpdateProspectsPayload) => Promise<BusinessProject>;
+  onSaveOutreachMessage?: (projectId: string, payload: SaveOutreachMessagePayload) => Promise<BusinessProject>;
+  onUpdateOutreachMessageState?: (
+    projectId: string,
+    messageId: string,
+    reviewState: "ready" | "needs_review" | "rejected" | "approved"
+  ) => Promise<BusinessProject>;
   onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onUpdateValidationCategory?: (projectId: string, category: BusinessCategory) => Promise<BusinessProject>;
+  onOpenUpgrade?: (tier: SubscriptionTier) => void;
   onNotice: (message: string) => void;
 }
 
-type ValidationTab = "all" | "prospects" | "outreach" | "replies" | "landing_pages" | "experiments";
+type ValidationTab = "plan" | "prospects" | "outreach" | "replies" | "landing_pages" | "experiments";
 
 export function ValidationView({
   project,
   isWorking,
+  onNavigate,
   onApproveCampaign,
   onRecordCampaignReplies,
-  onUpdateLandingPage,
+  onPublishLandingPage,
   onRecordLandingPageMetrics,
   onRecordExperimentResult,
   onCreateExperiment,
+  onUpdateExperimentStatus,
+  onDuplicateExperiment,
+  onUpdateProspectState,
+  onBulkUpdateProspects,
+  onSaveOutreachMessage,
   onUpdateIcp,
   onUpdateValidationCategory,
   onNotice,
 }: ValidationViewProps) {
-
-  const [activeTab, setActiveTab] = useState<ValidationTab>("all");
+  const [activeTab, setActiveTab] = useState<ValidationTab>("plan");
   const [selectedCategory, setSelectedCategory] = useState<BusinessCategory>(project.validationRoute.category);
   const [selectedProspectState, setSelectedProspectState] = useState<string>("all");
   const [prospectSearch, setProspectSearch] = useState("");
-  const [previewMessageModal, setPreviewMessageModal] = useState<{ open: boolean; subject: string; body: string; company: string } | null>(null);
+
+  // Multi-select state for prospects
+  const [selectedProspectIds, setSelectedProspectIds] = useState<string[]>([]);
+  const [activeDrawerProspect, setActiveDrawerProspect] = useState<Prospect | null>(null);
 
   // Modals state
   const [ingestReplyModal, setIngestReplyModal] = useState<{ campaignId: string } | null>(null);
@@ -60,14 +98,13 @@ export function ValidationView({
   const [replyQuoteText, setReplyQuoteText] = useState("");
 
   const [recordLpMetricsModal, setRecordLpMetricsModal] = useState<{ pageId: string } | null>(null);
-
   const [isCreateExpOpen, setIsCreateExpOpen] = useState(false);
   const [isEditIcpOpen, setIsEditIcpOpen] = useState(false);
 
   const [recordExpResultModal, setRecordExpResultModal] = useState<{ experimentId: string; hypothesis: string } | null>(null);
   const [expOutcomeInput, setExpOutcomeInput] = useState("");
   const [expInterpretationInput, setExpInterpretationInput] = useState("");
-
+  const [copiedSlug, setCopiedSlug] = useState(false);
 
   // Landing page editing state
   const firstPage = project.landingPages[0];
@@ -75,84 +112,12 @@ export function ValidationView({
   const defaultCta: ValidationLandingPage["cta"] = isB2B ? "Request pilot" : "Join waitlist";
   const defaultPricing = isB2B ? "$490/mo per team" : "$9.99/mo at launch";
 
-  const [editingHeadline, setEditingHeadline] = useState(
-    firstPage?.headline || `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`
-  );
-  const [editingSubheadline, setEditingSubheadline] = useState(
-    firstPage?.subheadline || `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`
-  );
-  const [editingAudience, setEditingAudience] = useState(firstPage?.audience || project.targetCustomer);
-  const [editingValueProp, setEditingValueProp] = useState(
-    firstPage?.valueProposition || "Eliminate manual overhead. Fast setup. Proven ROI for early adopters."
-  );
-  const [editingCta, setEditingCta] = useState<ValidationLandingPage["cta"]>(firstPage?.cta || defaultCta);
-  const [editingPricingSignal, setEditingPricingSignal] = useState(firstPage?.pricingSignal || defaultPricing);
-  const [editingTrustText, setEditingTrustText] = useState(
-    firstPage?.trustDisclaimerText || "Analyzr Concept Validation: Evaluating early market interest prior to release."
-  );
-  const [editingSuccessCriteria, setEditingSuccessCriteria] = useState(
-    firstPage?.successCriteria || "≥ 5.0% signup conversion rate from 100+ visitors"
-  );
-
-  // Builder Agent & Context Window Chat state
-  const [chatInput, setChatInput] = useState("");
-  const [isAgentReplying, setIsAgentReplying] = useState(false);
-  const [chatMessages, setChatMessages] = useState<Array<{ sender: "user" | "agent"; text: string }>>([
-    {
-      sender: "agent",
-      text: `Hi! I'm your Landing Page Builder Agent. I've loaded your context from hypothesis: "${project.currentHypothesis.statement}". Tell me what to build or refine!`,
-    },
-  ]);
-
-  async function handleSendChatMessage(customText?: string) {
-    const textToSend = (customText !== undefined ? customText : chatInput).trim();
-    if (!textToSend || isAgentReplying) return;
-
-    setChatMessages((prev) => [...prev, { sender: "user", text: textToSend }]);
-    setChatInput("");
-    setIsAgentReplying(true);
-
-    await new Promise((r) => setTimeout(r, 600));
-
-    const pLower = textToSend.toLowerCase();
-    const isB2B = project.validationRoute.category.startsWith("b2b");
-    let agentReply = "";
-
-    if (pLower.includes("enterprise") || pLower.includes("security") || pLower.includes("pilot")) {
-      setEditingHeadline(`Enterprise-Grade ${project.name} for ${editingAudience}`);
-      setEditingSubheadline(`SOC2 compliant, high-reliability platform for ${editingAudience}. ${project.currentHypothesis.statement}`);
-      setEditingCta("Request pilot");
-      setEditingPricingSignal("$990/mo billed annually");
-      setEditingValueProp("Guaranteed SLAs. Zero manual overhead. Dedicated onboarding & SAML SSO.");
-      agentReply = `Updated headline to Enterprise-Grade, CTA to 'Request pilot', and pricing signal to '$990/mo billed annually'. Live preview updated!`;
-    } else if (pLower.includes("developer") || pLower.includes("api") || pLower.includes("saas")) {
-      setEditingHeadline(`${project.name}: Developer-First Platform for ${editingAudience}`);
-      setEditingSubheadline(`Build, test, and validate with typed SDKs. ${project.currentHypothesis.statement}`);
-      setEditingCta("Get early access");
-      setEditingPricingSignal("Free during public beta / $29/mo after");
-      setEditingValueProp("1-line integration. Lightning fast setup. Built for modern developer stacks.");
-      agentReply = `Updated positioning to Developer-First SaaS with 1-line integration bullet points and 'Get early access' CTA.`;
-    } else if (pLower.includes("waitlist") || pLower.includes("consumer") || pLower.includes("b2c")) {
-      setEditingHeadline(`${project.name}: The Smart Way for ${editingAudience}`);
-      setEditingSubheadline(`Join early adopters transforming how ${editingAudience} work. ${project.currentHypothesis.statement}`);
-      setEditingCta("Join waitlist");
-      setEditingPricingSignal("$9.99/mo at launch");
-      setEditingValueProp("Save 5+ hours weekly. Instant access. Exclusive founder perks for waitlist members.");
-      agentReply = `Re-positioned landing page for consumer waitlist with '$9.99/mo at launch' pricing signal.`;
-    } else {
-      setEditingHeadline(`Validate ${project.name}: Painless Workflow for ${editingAudience}`);
-      setEditingSubheadline(`Designed specifically for ${editingAudience}. ${project.currentHypothesis.statement}`);
-      setEditingCta(isB2B ? "Request pilot" : "Join waitlist");
-      setEditingPricingSignal(isB2B ? "$490/mo per team" : "$9.99/mo at launch");
-      setEditingValueProp(`Refined headline & value proposition based on: "${textToSend}"`);
-      agentReply = `Applied your directive: "${textToSend}". Landing page preview updated!`;
-    }
-
-    setChatMessages((prev) => [...prev, { sender: "agent", text: agentReply }]);
-    setIsAgentReplying(false);
-    onNotice("Builder Agent updated landing page preview.");
-  }
-
+  const editingHeadline = firstPage?.headline || `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`;
+  const editingSubheadline = firstPage?.subheadline || `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`;
+  const editingAudience = firstPage?.audience || project.targetCustomer;
+  const editingValueProp = firstPage?.valueProposition || "Eliminate manual overhead. Fast setup. Proven ROI for early adopters.";
+  const editingCta = firstPage?.cta || defaultCta;
+  const editingPricingSignal = firstPage?.pricingSignal || defaultPricing;
 
   // Filter prospects
   const filteredProspects = project.prospects.filter((p) => {
@@ -164,6 +129,41 @@ export function ValidationView({
     return matchesState && matchesSearch;
   });
 
+  const allFilteredSelected =
+    filteredProspects.length > 0 && filteredProspects.every((p) => selectedProspectIds.includes(p.id));
+
+  function toggleSelectAll() {
+    if (allFilteredSelected) {
+      setSelectedProspectIds([]);
+    } else {
+      setSelectedProspectIds(filteredProspects.map((p) => p.id));
+    }
+  }
+
+  function toggleSelectProspect(id: string) {
+    setSelectedProspectIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  async function handleBulkAction(action: "approve" | "reject" | "needs_review" | "add_to_campaign") {
+    if (selectedProspectIds.length === 0 || !onBulkUpdateProspects) return;
+    const campaignId = project.campaigns[0]?.id;
+    await onBulkUpdateProspects(project.id, {
+      prospectIds: selectedProspectIds,
+      action,
+      campaignId: action === "add_to_campaign" ? campaignId : undefined,
+    });
+    setSelectedProspectIds([]);
+    onNotice(`Updated ${selectedProspectIds.length} prospects (${action.replaceAll("_", " ")}).`);
+  }
+
+  function handleCopyPublicUrl(slug: string) {
+    const fullUrl = `${window.location.origin}/v/${slug}`;
+    void navigator.clipboard.writeText(fullUrl);
+    setCopiedSlug(true);
+    setTimeout(() => setCopiedSlug(false), 2000);
+    onNotice("Copied public validation link to clipboard.");
+  }
+
   const categories: Array<{ id: BusinessCategory; label: string }> = [
     { id: "b2b_saas", label: "B2B SaaS" },
     { id: "b2b_service", label: "B2B Service" },
@@ -173,113 +173,102 @@ export function ValidationView({
     { id: "ecommerce", label: "E-Commerce" },
     { id: "developer_tool", label: "Developer Tool" },
     { id: "creator_product", label: "Creator Product" },
+    { id: "platform", label: "Platform" },
   ];
+
+  const matchedDrawerMessage = activeDrawerProspect
+    ? project.outreachMessages.find((m) => m.prospectId === activeDrawerProspect.id)
+    : undefined;
 
   return (
     <div className="workspace-stack">
       {/* Sub-navigation Filter Bar */}
-      <nav className="tab-bar" style={{ background: "var(--surface)", padding: "4px", borderRadius: "8px" }}>
+      <nav className="tab-nav" aria-label="Validation sub-tabs" style={{ marginBottom: "16px" }}>
         <button
           type="button"
-          className={activeTab === "all" ? "is-active" : ""}
-          onClick={() => setActiveTab("all")}
+          className={activeTab === "plan" ? "tab-nav-item is-active" : "tab-nav-item"}
+          onClick={() => setActiveTab("plan")}
         >
-          Overview
+          Validation Strategy
         </button>
+        {isB2B && (
+          <button
+            type="button"
+            className={activeTab === "prospects" ? "tab-nav-item is-active" : "tab-nav-item"}
+            onClick={() => setActiveTab("prospects")}
+          >
+            Prospects ({project.prospects.length})
+          </button>
+        )}
+        {isB2B && (
+          <button
+            type="button"
+            className={activeTab === "outreach" ? "tab-nav-item is-active" : "tab-nav-item"}
+            onClick={() => setActiveTab("outreach")}
+          >
+            Outreach Batches ({project.campaigns.length})
+          </button>
+        )}
+        {isB2B && (
+          <button
+            type="button"
+            className={activeTab === "replies" ? "tab-nav-item is-active" : "tab-nav-item"}
+            onClick={() => setActiveTab("replies")}
+          >
+            Replies & Sentiment ({project.replyInsights.length})
+          </button>
+        )}
         <button
           type="button"
-          className={activeTab === "prospects" ? "is-active" : ""}
-          onClick={() => setActiveTab("prospects")}
-        >
-          Prospects ({project.prospects.length})
-        </button>
-        <button
-          type="button"
-          className={activeTab === "outreach" ? "is-active" : ""}
-          onClick={() => setActiveTab("outreach")}
-        >
-          Outreach ({project.campaigns.length})
-        </button>
-        <button
-          type="button"
-          className={activeTab === "replies" ? "is-active" : ""}
-          onClick={() => setActiveTab("replies")}
-        >
-          Replies ({project.replyInsights.length})
-        </button>
-        <button
-          type="button"
-          className={activeTab === "landing_pages" ? "is-active" : ""}
+          className={activeTab === "landing_pages" ? "tab-nav-item is-active" : "tab-nav-item"}
           onClick={() => setActiveTab("landing_pages")}
         >
-          Pages ({project.landingPages.length})
+          Validation Landing Page {firstPage ? "(1)" : "(0)"}
         </button>
         <button
           type="button"
-          className={activeTab === "experiments" ? "is-active" : ""}
+          className={activeTab === "experiments" ? "tab-nav-item is-active" : "tab-nav-item"}
           onClick={() => setActiveTab("experiments")}
         >
           Experiments ({project.experiments.length})
         </button>
       </nav>
 
-      {/* 1. VALIDATION STRATEGY BAND */}
-      {(activeTab === "all" || activeTab === "prospects") && (
-        <section className="split-band">
-          <div>
-            <h2 style={{ display: "inline-flex", alignItems: "center" }}>
-              Strategy
-              <InfoTooltip title="Validation Strategy" content="Recommended validation strategy derived from business category, risk factors, and target audience fit." />
-            </h2>
-            <p>{project.validationRoute.strategy}</p>
-            <div className="chip-row" style={{ marginTop: "12px" }}>
-              {project.validationRoute.recommendedTests.map((test) => (
-                <span key={test} className="chip">{test}</span>
-              ))}
-            </div>
-          </div>
-          <span className="status status-promising">{project.validationRoute.label}</span>
-        </section>
-      )}
-
-      {/* CATEGORY SELECTOR */}
-      {activeTab === "all" && (
+      {/* 1. VALIDATION STRATEGY */}
+      {activeTab === "plan" && (
         <section className="panel">
           <header className="panel-header">
-            <h2>Business Category</h2>
-          <span>Based on category</span>
+            <div>
+              <h2>Validation Strategy</h2>
+              <span>Category recommendations</span>
+            </div>
+            <span className="status status-promising">{project.validationRoute.label}</span>
           </header>
           <div style={{ padding: "16px 20px" }}>
-            <div className="chip-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={selectedCategory === cat.id ? "chip is-active" : "chip"}
-                  onClick={() => {
-                    setSelectedCategory(cat.id);
-                    if (onUpdateValidationCategory) {
-                      void onUpdateValidationCategory(project.id, cat.id).then(() =>
-                        onNotice("Business category updated.")
-                      );
-                    }
-                  }}
-                  style={{
-                    padding: "6px 14px",
-                    borderRadius: "16px",
-                    fontSize: "13px",
-                    border: "1px solid var(--line)",
-                    background: selectedCategory === cat.id ? "var(--accent, #3b82f6)" : "transparent",
-                    color: selectedCategory === cat.id ? "#fff" : "var(--ink)",
-                    cursor: "pointer",
-                  }}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+            <label className="category-select">
+              <span>Validation category</span>
+              <select
+                value={selectedCategory}
+                onChange={(event) => {
+                  const nextCategory = event.target.value as BusinessCategory;
+                  setSelectedCategory(nextCategory);
+                  if (onUpdateValidationCategory) {
+                    void onUpdateValidationCategory(project.id, nextCategory).then(() =>
+                      onNotice("Business category updated.")
+                    );
+                  }
+                }}
+              >
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+              <small>Changing this updates the recommended tests below.</small>
+            </label>
 
-            <div className="summary-grid compact">
+            <div className="summary-grid compact" style={{ marginTop: "16px" }}>
               <div className="metric">
                 <span>Best test</span>
                 <strong>{selectedCategory.startsWith("b2b") ? "Outreach & Interview" : "Landing Page & Waitlist"}</strong>
@@ -301,15 +290,15 @@ export function ValidationView({
         </section>
       )}
 
-      {/* 2. PROSPECTS & ICP */}
-      {(activeTab === "all" || activeTab === "prospects") && (
+      {/* 2. PROSPECTS & ICP (B2B) */}
+      {activeTab === "prospects" && (
         <>
           {project.icp && (
             <section className="panel">
               <header className="panel-header">
                 <div>
-                  <h2>Target customer</h2>
-                  <span>ICP criteria</span>
+                  <h2>Target Customer (ICP)</h2>
+                  <span>Profile criteria</span>
                 </div>
                 {onUpdateIcp && (
                   <button
@@ -339,19 +328,20 @@ export function ValidationView({
                   <strong>{project.icp.revenueRange}</strong>
                 </div>
               </div>
-              <p className="panel-copy" style={{ padding: "0 20px 16px 20px" }}>
-                  <strong>Pain:</strong> {project.icp.likelyPain}
+              <p className="panel-copy" style={{ padding: "0 20px 16px 20px", margin: 0 }}>
+                <strong>Likely Pain:</strong> {project.icp.likelyPain}
               </p>
             </section>
           )}
 
           {project.prospects.length > 0 && (
             <section className="panel">
-              <header className="panel-header">
-                <h2>Prospects</h2>
-                <span>{project.prospects.length} total</span>
+              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <h2>Prospect Directory</h2>
+                  <span>{project.prospects.length} total prospects</span>
+                </div>
               </header>
-
 
               <div style={{ padding: "16px 20px 0 20px" }}>
                 <FilterBar
@@ -360,8 +350,8 @@ export function ValidationView({
                   activeFilter={selectedProspectState}
                   filterOptions={[
                     { id: "all", label: "All", count: project.prospects.length },
-                    { id: "needs_review", label: "Needs Review", count: project.prospects.filter((p) => p.state === "needs_review").length },
                     { id: "approved", label: "Approved", count: project.prospects.filter((p) => p.state === "approved").length },
+                    { id: "needs_review", label: "Needs Review", count: project.prospects.filter((p) => p.state === "needs_review").length },
                     { id: "rejected", label: "Rejected", count: project.prospects.filter((p) => p.state === "rejected").length },
                   ]}
                   onFilterChange={setSelectedProspectState}
@@ -369,46 +359,161 @@ export function ValidationView({
                 />
               </div>
 
-              <div className="project-table" style={{ padding: "0 20px 20px 20px" }}>
-                {filteredProspects.map((prospect) => (
-                  <div className="project-row static" key={prospect.id} style={{ display: "grid", gridTemplateColumns: "1fr auto auto auto", gap: "16px", alignItems: "center" }}>
-                    <div>
-                      <strong>{prospect.company}</strong>
-                      <span>{prospect.reasonForFit} · Buyer: {prospect.suggestedBuyer}</span>
-                    </div>
-                    <span className={`status status-${prospect.state === "rejected" ? "weak" : prospect.state === "needs_review" ? "unknown" : "promising"}`}>
-                      {prospect.state.replaceAll("_", " ")}
-                    </span>
-                    <span className="num">{prospect.fitScore} fit</span>
+              {/* Bulk Actions Bar */}
+              {selectedProspectIds.length > 0 && onBulkUpdateProspects && (
+                <div
+                  style={{
+                    margin: "12px 20px 0 20px",
+                    padding: "10px 16px",
+                    background: "var(--accent-soft, rgba(0, 113, 227, 0.08))",
+                    border: "1px solid var(--accent)",
+                    borderRadius: "10px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                  }}
+                >
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)" }}>
+                    {selectedProspectIds.length} selected
+                  </span>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                     <button
                       type="button"
-                      style={{ padding: "4px 8px", fontSize: "12px" }}
-                      onClick={() =>
-                        setPreviewMessageModal({
-                          open: true,
-                          company: prospect.company,
-                          subject: `Exploring ${project.name} validation for ${prospect.company}`,
-                          body: `Hi ${prospect.suggestedBuyer},\n\nWe are currently validating a new platform focused on "${project.currentHypothesis.statement}".\n\nWould you be open to a 10-minute feedback conversation on how ${prospect.company} handles this today?`,
-                        })
-                      }
+                      onClick={() => void handleBulkAction("approve")}
+                      disabled={isWorking}
+                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)" }}
                     >
-                      <Eye size={12} /> Message
+                      Approve Selected
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkAction("reject")}
+                      disabled={isWorking}
+                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)", color: "var(--bad)" }}
+                    >
+                      Reject Selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleBulkAction("needs_review")}
+                      disabled={isWorking}
+                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)" }}
+                    >
+                      Mark Needs Review
+                    </button>
+                    {project.campaigns[0] && (
+                      <button
+                        type="button"
+                        className="primary-action"
+                        onClick={() => void handleBulkAction("add_to_campaign")}
+                        disabled={isWorking}
+                        style={{ fontSize: "12px", padding: "4px 10px" }}
+                      >
+                        Add to Batch ({project.campaigns[0].name})
+                      </button>
+                    )}
                   </div>
-                ))}
+                </div>
+              )}
+
+              {/* Prospect Rows */}
+              <div className="project-table" style={{ padding: "16px 20px 20px 20px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingBottom: "10px", borderBottom: "1px solid var(--line)", fontSize: "12px", color: "var(--muted)" }}>
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAll}
+                    style={{ cursor: "pointer" }}
+                  />
+                  <span>Select all {filteredProspects.length} visible</span>
+                </div>
+
+                {filteredProspects.map((prospect) => {
+                  const isChecked = selectedProspectIds.includes(prospect.id);
+                  const prospectMsg = project.outreachMessages.find((m) => m.prospectId === prospect.id);
+
+                  return (
+                    <div
+                      className="project-row static"
+                      key={prospect.id}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "24px 1fr auto auto auto",
+                        gap: "14px",
+                        alignItems: "center",
+                        padding: "12px 0",
+                        borderBottom: "1px solid var(--line)",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectProspect(prospect.id)}
+                        style={{ cursor: "pointer" }}
+                      />
+
+                      <div>
+                        <strong style={{ fontSize: "14px" }}>{prospect.company}</strong>
+                        <span style={{ fontSize: "12px", color: "var(--muted)", display: "block" }}>
+                          {prospect.reasonForFit} · Buyer: <strong>{prospect.suggestedBuyer}</strong>
+                        </span>
+                      </div>
+
+                      {onUpdateProspectState ? (
+                        <select
+                          value={prospect.state}
+                          onChange={(e) =>
+                            void onUpdateProspectState(
+                              project.id,
+                              prospect.id,
+                              e.target.value as ProspectState
+                            ).then(() => onNotice(`Prospect state updated to ${e.target.value}.`))
+                          }
+                          style={{ fontSize: "11.5px", padding: "2px 6px", borderRadius: "4px" }}
+                        >
+                          <option value="approved">Approved</option>
+                          <option value="needs_review">Needs Review</option>
+                          <option value="rejected">Rejected</option>
+                          <option value="contacted">Contacted</option>
+                          <option value="interested">Interested</option>
+                        </select>
+                      ) : (
+                        <span
+                          className={`status status-${
+                            prospect.state === "rejected" ? "weak" : prospect.state === "needs_review" ? "unknown" : "promising"
+                          }`}
+                        >
+                          {prospect.state.replaceAll("_", " ")}
+                        </span>
+                      )}
+
+                      <span className="num">{prospect.fitScore} fit</span>
+
+                      <button
+                        type="button"
+                        style={{ padding: "4px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                        onClick={() => setActiveDrawerProspect(prospect)}
+                      >
+                        <Mail size={12} /> {prospectMsg ? "Edit message" : "Draft message"}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
         </>
       )}
 
-      {/* 3. OUTREACH WORKFLOW */}
-      {(activeTab === "all" || activeTab === "outreach") && (
+      {/* 3. OUTREACH WORKFLOW (B2B) */}
+      {activeTab === "outreach" && (
         <div className="workspace-stack">
           {project.campaigns.map((campaign) => (
             <section className="panel" key={campaign.id}>
               <header className="panel-header">
-                <h2>Outreach batch</h2>
+                <h2>Outreach Batch</h2>
                 <span className="status status-promising">{campaign.status}</span>
               </header>
               <div className="campaign-grid">
@@ -445,565 +550,324 @@ export function ValidationView({
                 >
                   <MailCheck size={16} /> {campaign.status === "approved" ? "Batch approved" : "Approve ready batch"}
                 </button>
-                {onRecordCampaignReplies && (
-                  <button
-                    type="button"
-                    disabled={isWorking}
-                    onClick={() => setIngestReplyModal({ campaignId: campaign.id })}
-                  >
-                    <MessageSquare size={16} /> Record replies
-                  </button>
-                )}
               </div>
             </section>
           ))}
         </div>
       )}
 
-      {/* 4. REPLY INSIGHTS */}
-      {(activeTab === "all" || activeTab === "replies") && (
-        <div className="workspace-stack">
-          <section className="panel">
-            <header className="panel-header">
-              <h2>Reply signals</h2>
-              <span>Responses</span>
-            </header>
-            <div className="summary-grid compact" style={{ padding: "16px 20px" }}>
-              {project.replyInsights.length === 0 && (
-                <p className="empty-inline">No replies yet. Approve outreach or record responses.</p>
-              )}
-              {project.replyInsights.map((reply) => (
-                <div key={reply.id} className="metric">
-                  <span style={{ textTransform: "capitalize" }}>{reply.label.replaceAll("_", " ")}</span>
-                  <strong>{reply.count}</strong>
-                </div>
-              ))}
+      {/* 4. REPLIES & SENTIMENT */}
+      {activeTab === "replies" && (
+        <section className="panel">
+          <header className="panel-header">
+            <div>
+              <h2>Outreach Replies & Insights</h2>
+              <span>Inbound validation signals</span>
             </div>
-          </section>
-        </div>
+            {onRecordCampaignReplies && project.campaigns[0] && (
+              <button
+                type="button"
+                className="primary-action"
+                style={{ fontSize: "12px", padding: "4px 10px" }}
+                onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0].id })}
+              >
+                <Plus size={14} /> Log reply signal
+              </button>
+            )}
+          </header>
+          <div className="panel-body">
+            {project.replyInsights.length === 0 ? (
+              <p className="empty-inline">No replies logged yet. Log inbound customer responses to test demand and willingness to pay.</p>
+            ) : (
+              <div className="summary-grid compact">
+                {project.replyInsights.map((insight) => (
+                  <div className="metric" key={insight.id}>
+                    <span>{insight.label.replaceAll("_", " ")}</span>
+                    <strong>{insight.count} mentions</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
-      {/* 5. LANDING PAGE VALIDATION EXPERIMENT */}
-      {(activeTab === "all" || activeTab === "landing_pages") && (() => {
-        const page: ValidationLandingPage = firstPage || {
-          id: `lp-${project.id}`,
-          projectId: project.id,
-          hypothesisId: project.currentHypothesis.id,
-          hypothesis: project.currentHypothesis.statement,
-          audience: editingAudience,
-          headline: editingHeadline,
-          subheadline: editingSubheadline,
-          valueProposition: editingValueProp,
-          cta: editingCta,
-          trustElements: ["Mock validation notice"],
-          trustDisclaimerText: editingTrustText,
-          pricingSignal: editingPricingSignal,
-          successCriteria: editingSuccessCriteria,
-          state: "preview",
-        };
-
-        const pageStateLabel =
-          page.state === "published_mock" ? "Ready / Published Mock" :
-          page.state === "complete" ? "Completed (Evidence Logged)" :
-          page.state === "draft" ? "Draft Spec" : "Editable Preview";
-
-        return (
-          <div className="workspace-stack">
+      {/* 5. LANDING PAGES */}
+      {activeTab === "landing_pages" && (
+        <div className="workspace-stack" style={{ gap: "20px" }}>
+          {firstPage ? (
             <section className="panel">
-              <header className="panel-header">
+              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <h2 style={{ display: "inline-flex", alignItems: "center" }}>
-                    Landing page test
-                    <InfoTooltip
-                      title="Landing page test"
-                      content="A validation channel experiment designed to present your hypothesis, collect market signals, and feed evidence into the ledger."
-                    />
-                  </h2>
-                  <span style={{ fontSize: "12px", color: "var(--muted)", display: "block", marginTop: "2px" }}>
-                    Hypothesis: "{project.currentHypothesis.statement}"
-                  </span>
-                </div>
-                <span className={`status status-${page.state === "complete" ? "strong" : page.state === "published_mock" ? "promising" : "unknown"}`}>
-                  {pageStateLabel}
-                </span>
-              </header>
-
-              <div style={{ padding: "16px 20px" }}>
-                {/* Linear Flow Lifecycle Progress Indicator */}
-                <div style={{ display: "flex", gap: "8px", marginBottom: "20px", background: "var(--surface-muted, rgba(255,255,255,0.02))", padding: "10px 14px", borderRadius: "8px", border: "1px solid var(--line)" }}>
-                  <span style={{ fontSize: "12px", fontWeight: page.state === "draft" ? 700 : 400, color: page.state === "draft" ? "var(--accent)" : "var(--muted)" }}>
-                    Spec
-                  </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
-                  <span style={{ fontSize: "12px", fontWeight: page.state === "preview" ? 700 : 400, color: page.state === "preview" ? "var(--accent)" : "var(--muted)" }}>
-                    Preview
-                  </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
-                  <span style={{ fontSize: "12px", fontWeight: page.state === "published_mock" ? 700 : 400, color: page.state === "published_mock" ? "var(--accent)" : "var(--muted)" }}>
-                    Ready
-                  </span>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>/</span>
-                  <span style={{ fontSize: "12px", fontWeight: page.state === "complete" ? 700 : 400, color: page.state === "complete" ? "var(--accent)" : "var(--muted)" }}>
-                    Results
+                  <h2>Validation Landing Page</h2>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                    State: <strong>{firstPage.state}</strong>
                   </span>
                 </div>
 
-                {/* Main Split View: Left Context Window + Chat, Right Live Interactive Preview */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: "20px" }}>
-                  {/* Left Column: Context Window Card & Chat Thread */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                    {/* Active Context Window Card */}
-                    <div
-                      style={{
-                        padding: "12px 16px",
-                        borderRadius: "12px",
-                        background: "var(--surface)",
-                        border: "1px solid var(--line)",
-                        fontSize: "12.5px",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
-                        <strong style={{ fontSize: "13px", color: "var(--ink)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <Sparkles size={14} style={{ color: "var(--accent)" }} /> Context Window
-                        </strong>
-                        <span className="chip" style={{ fontSize: "11px" }}>Active Project</span>
-                      </div>
-                      <p style={{ margin: "0 0 4px 0", color: "var(--muted)", fontStyle: "italic", fontSize: "12px" }}>
-                        "{project.currentHypothesis.statement}"
-                      </p>
-                      <div style={{ display: "flex", gap: "12px", fontSize: "11.5px", color: "var(--faint)", paddingTop: "4px" }}>
-                        <span>Target: <strong style={{ color: "var(--ink)" }}>{editingAudience}</strong></span>
-                        <span>CTA: <strong style={{ color: "var(--accent)" }}>{editingCta}</strong></span>
-                      </div>
-                    </div>
-
-                    {/* Agent Chat Container */}
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        height: "360px",
-                        background: "var(--surface)",
-                        borderRadius: "14px",
-                        border: "1px solid var(--line)",
-                        overflow: "hidden",
-                        boxShadow: "0 4px 16px rgba(0,0,0,0.03)",
-                      }}
-                    >
-                      {/* Chat Messages Area */}
-                      <div style={{ flex: 1, padding: "14px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px" }}>
-                        {chatMessages.map((msg, index) => (
-                          <div
-                            key={index}
-                            style={{
-                              display: "flex",
-                              justifyContent: msg.sender === "user" ? "flex-end" : "flex-start",
-                            }}
-                          >
-                            <div
-                              style={{
-                                maxWidth: "85%",
-                                padding: "8px 12px",
-                                borderRadius: "12px",
-                                fontSize: "12.5px",
-                                lineHeight: "1.45",
-                                background: msg.sender === "user" ? "#0071e3" : "var(--surface-subtle)",
-                                color: msg.sender === "user" ? "#ffffff" : "var(--ink)",
-                                border: msg.sender === "user" ? "none" : "1px solid var(--line)",
-                              }}
-                            >
-                              {msg.text}
-                            </div>
-                          </div>
-                        ))}
-
-                        {isAgentReplying && (
-                          <div style={{ display: "flex", justifyContent: "flex-start" }}>
-                            <div
-                              style={{
-                                padding: "6px 12px",
-                                borderRadius: "12px",
-                                background: "var(--surface-subtle)",
-                                fontSize: "12px",
-                                color: "var(--muted)",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "6px",
-                              }}
-                            >
-                              <RefreshCw size={12} className="spin" /> Agent building landing page...
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Chat Input Bar */}
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleSendChatMessage();
-                        }}
-                        style={{
-                          padding: "10px 12px",
-                          borderTop: "1px solid var(--line)",
-                          background: "var(--surface-solid)",
-                          display: "flex",
-                          gap: "8px",
-                        }}
-                      >
-                        <input
-                          type="text"
-                          placeholder="Chat with builder agent (e.g. 'Make it enterprise B2B', 'Focus on free tier')..."
-                          value={chatInput}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          disabled={isAgentReplying}
-                          style={{
-                            flex: 1,
-                            minHeight: "36px",
-                            padding: "0 12px",
-                            fontSize: "13px",
-                            borderRadius: "980px",
-                            border: "1px solid var(--line)",
-                          }}
-                        />
-                        <button
-                          type="submit"
-                          className="primary-action"
-                          disabled={isAgentReplying || !chatInput.trim()}
-                          style={{ minHeight: "36px", padding: "0 14px", borderRadius: "980px" }}
-                        >
-                          <Send size={13} />
-                        </button>
-                      </form>
-                    </div>
-
-                    {/* Action Bar */}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (onUpdateLandingPage && page.id) {
-                            await onUpdateLandingPage(project.id, page.id, {
-                              headline: editingHeadline,
-                              subheadline: editingSubheadline,
-                              audience: editingAudience,
-                              valueProposition: editingValueProp,
-                              cta: editingCta,
-                              pricingSignal: editingPricingSignal,
-                              trustDisclaimerText: editingTrustText,
-                              successCriteria: editingSuccessCriteria,
-                            });
-                          }
-                          onNotice("Saved landing page spec changes.");
-                        }}
-                      >
-                        <FileText size={14} style={{ marginRight: "4px" }} /> Save spec
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (onUpdateLandingPage && page.id) {
-                            await onUpdateLandingPage(project.id, page.id, {
-                              headline: editingHeadline,
-                              subheadline: editingSubheadline,
-                              audience: editingAudience,
-                              valueProposition: editingValueProp,
-                              cta: editingCta,
-                              pricingSignal: editingPricingSignal,
-                              trustDisclaimerText: editingTrustText,
-                              successCriteria: editingSuccessCriteria,
-                              state: "published_mock",
-                            });
-                          }
-                          void navigator.clipboard?.writeText(`https://validation.analyzr.app/mock/${project.id}/${page.id}`);
-                          onNotice("Marked ready! Mock campaign link copied to clipboard.");
-                        }}
-                      >
-                        <Send size={14} style={{ marginRight: "4px" }} /> Mark ready
-                      </button>
-
-                      <button
-                        type="button"
-                        className="primary-action"
-                        onClick={() => setRecordLpMetricsModal({ pageId: page.id })}
-                      >
-                        <Sparkles size={14} style={{ marginRight: "4px" }} /> Record results
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Interactive Live Preview Frame */}
-                  <div>
-                    <LandingPagePreviewFrame
-                      page={{
-                        ...page,
-                        headline: editingHeadline,
-                        subheadline: editingSubheadline,
-                        audience: editingAudience,
-                        valueProposition: editingValueProp,
-                        cta: editingCta,
-                        pricingSignal: editingPricingSignal,
-                        trustDisclaimerText: editingTrustText,
-                        successCriteria: editingSuccessCriteria,
-                      }}
-                      targetCustomer={project.targetCustomer}
-                    />
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        );
-      })()}
-
-
-      {/* 6. EXPERIMENTS WORKSPACE */}
-      {(activeTab === "all" || activeTab === "experiments") && (
-        <div className="workspace-stack">
-          <section className="panel">
-            <header className="panel-header">
-              <div>
-                <h2>Experiments</h2>
-                <span>{project.experiments.length} experiments</span>
-              </div>
-              {onCreateExperiment && (
-                <button
-                  type="button"
-                  className="primary-action"
-                  style={{ fontSize: "12px", padding: "6px 12px" }}
-                  onClick={() => setIsCreateExpOpen(true)}
-                >
-                  <Plus size={14} style={{ marginRight: "4px" }} /> New experiment
-                </button>
-              )}
-            </header>
-            <div className="card-list" style={{ padding: "16px 20px" }}>
-              {project.experiments.map((exp) => (
-                <article className="data-card" key={exp.id}>
-                  <div className="row-between">
-                    <strong>{exp.type.replaceAll("_", " ").toUpperCase()}</strong>
-                    <span className={`status status-${exp.status === "complete" ? "strong" : "promising"}`}>{exp.status}</span>
-                  </div>
-                  <p style={{ fontSize: "13px", margin: "6px 0" }}><strong>Hypothesis:</strong> {exp.hypothesis}</p>
-                  <p style={{ fontSize: "13px", margin: "4px 0", color: "var(--muted)" }}><strong>Method:</strong> {exp.method}</p>
-                  <div className="summary-grid compact" style={{ marginTop: "10px" }}>
-                    <div className="metric">
-                      <span>Target</span>
-                      <strong>{exp.expectedOutcome}</strong>
-                    </div>
-                    <div className="metric">
-                      <span>Status</span>
-                      <strong style={{ textTransform: "capitalize" }}>{exp.status}</strong>
-                    </div>
-                  </div>
-                  {exp.actualOutcome && (
-                    <p style={{ fontSize: "12px", color: "var(--ink)", margin: "8px 0 0 0" }}>
-                      <strong>Actual Result:</strong> {exp.actualOutcome}
-                    </p>
-                  )}
-                  {onRecordExperimentResult && exp.status !== "complete" && (
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  {onPublishLandingPage && firstPage.state !== "published_mock" && (
                     <button
                       type="button"
                       className="primary-action"
-                      style={{ marginTop: "12px", fontSize: "12px" }}
+                      style={{ fontSize: "12px", padding: "4px 10px" }}
                       onClick={() =>
-                        setRecordExpResultModal({
-                          experimentId: exp.id,
-                          hypothesis: exp.hypothesis,
-                        })
+                        void onPublishLandingPage(project.id, firstPage.id).then(() =>
+                          onNotice("Landing page published to public validation route.")
+                        )
                       }
                     >
-                      <CheckCircle2 size={14} /> Record outcome
+                      <Globe size={14} /> Publish Page
                     </button>
                   )}
-                </article>
-              ))}
-            </div>
-          </section>
+
+                  {onRecordLandingPageMetrics && (
+                    <button
+                      type="button"
+                      style={{ fontSize: "12px", padding: "4px 10px" }}
+                      onClick={() => setRecordLpMetricsModal({ pageId: firstPage.id })}
+                    >
+                      Record results
+                    </button>
+                  )}
+                </div>
+              </header>
+
+              {/* Public URL and Tracking Banner */}
+              <div
+                style={{
+                  background: "var(--surface-subtle)",
+                  padding: "14px 20px",
+                  borderBottom: "1px solid var(--line)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <Globe size={18} color="var(--accent)" />
+                  <div>
+                    <span style={{ fontSize: "11px", color: "var(--muted)", display: "block" }}>Hosted Public Route</span>
+                    <code style={{ fontSize: "13px", fontWeight: 700 }}>
+                      /v/{firstPage.slug || `validation-${project.id}`}
+                    </code>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    style={{ fontSize: "12px", padding: "4px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    onClick={() => handleCopyPublicUrl(firstPage.slug || `validation-${project.id}`)}
+                  >
+                    {copiedSlug ? <Check size={13} color="var(--good)" /> : <Copy size={13} />}
+                    {copiedSlug ? "Copied!" : "Copy Link"}
+                  </button>
+
+                  <button
+                    type="button"
+                    style={{ fontSize: "12px", padding: "4px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    onClick={() => onNavigate?.(`/v/${firstPage.slug || `validation-${project.id}`}`)}
+                  >
+                    <ExternalLink size={13} /> Open Page
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Metric Counters */}
+              <div className="summary-grid compact" style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)" }}>
+                <div className="metric">
+                  <span>Unique Visitors</span>
+                  <strong>{firstPage.visitorCount || 0}</strong>
+                </div>
+                <div className="metric">
+                  <span>CTA Clicks</span>
+                  <strong>{firstPage.ctaClickCount || 0}</strong>
+                </div>
+                <div className="metric">
+                  <span>Signups / Submissions</span>
+                  <strong>{firstPage.signupCount || 0}</strong>
+                </div>
+                <div className="metric">
+                  <span>Conversion Rate</span>
+                  <strong>
+                    {firstPage.visitorCount && firstPage.visitorCount > 0
+                      ? `${(((firstPage.signupCount || 0) / firstPage.visitorCount) * 100).toFixed(1)}%`
+                      : "0.0%"}
+                  </strong>
+                </div>
+              </div>
+
+              {/* Preview Frame */}
+              <div style={{ padding: "20px" }}>
+                <LandingPagePreviewFrame
+                  headline={editingHeadline}
+                  subheadline={editingSubheadline}
+                  audience={editingAudience}
+                  valueProposition={editingValueProp}
+                  cta={editingCta}
+                  pricingSignal={editingPricingSignal}
+                  trustElements={firstPage.trustElements}
+                />
+              </div>
+            </section>
+          ) : (
+            <p className="empty-inline">No landing page defined for this project.</p>
+          )}
         </div>
       )}
 
-      {/* Message Preview Modal */}
-      {previewMessageModal && (
-        <Modal
-          isOpen={previewMessageModal.open}
-          title={`Message preview - ${previewMessageModal.company}`}
-          onClose={() => setPreviewMessageModal(null)}
-        >
-          <div className="form-grid">
-            <label>
-              <span>Subject</span>
-              <input value={previewMessageModal.subject} onChange={(e) => setPreviewMessageModal({ ...previewMessageModal, subject: e.target.value })} />
-            </label>
-            <label>
-              <span>Message</span>
-              <textarea rows={6} value={previewMessageModal.body} onChange={(e) => setPreviewMessageModal({ ...previewMessageModal, body: e.target.value })} />
-            </label>
-            <p style={{ fontSize: "12px", color: "var(--muted)" }}>
-              States concept validation without implying product availability.
-            </p>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-              <button type="button" onClick={() => setPreviewMessageModal(null)}>Close</button>
-              <button type="button" className="primary-action" onClick={() => { setPreviewMessageModal(null); onNotice("Mock message saved."); }}>
-                Save draft
-              </button>
+      {/* 6. EXPERIMENTS LIFECYCLE */}
+      {activeTab === "experiments" && (
+        <div className="workspace-stack" style={{ gap: "16px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <h2 style={{ fontSize: "16px", margin: 0 }}>Active & Completed Experiments</h2>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.experiments.length} experiments tracked</span>
             </div>
-          </div>
-        </Modal>
-      )}
-      {/* Ingest Campaign Replies Modal */}
-      {ingestReplyModal && (
-        <Modal
-          isOpen={Boolean(ingestReplyModal)}
-          title="Record reply"
-          subtitle="Turn a response into evidence."
-          onClose={() => setIngestReplyModal(null)}
-        >
-          <div className="form-grid">
-            <label>
-              <span>Reply type</span>
-              <select
-                value={replyLabelSelect}
-                onChange={(e) => setReplyLabelSelect(e.target.value as ReplyPayload["label"])}
-              >
-                <option value="interview_accepted">Interview accepted</option>
-                <option value="pilot_interest">Pilot interest</option>
-                <option value="price_concern">Price concern</option>
-                <option value="objection">Objection / timing</option>
-                <option value="negative">Not interested</option>
-                <option value="wrong_person">Wrong person / referral</option>
-              </select>
-            </label>
-            <label>
-              <span>Quote or context</span>
-              <textarea
-                rows={3}
-                value={replyQuoteText}
-                onChange={(e) => setReplyQuoteText(e.target.value)}
-                placeholder="e.g. 'We lose 3 days every month-end close chasing sub invoices. Would love to pilot!'"
-              />
-            </label>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-              <button type="button" onClick={() => setIngestReplyModal(null)}>Cancel</button>
+            {onCreateExperiment && (
               <button
                 type="button"
                 className="primary-action"
-                disabled={isWorking}
-                onClick={async () => {
-                  if (onRecordCampaignReplies) {
-                    await onRecordCampaignReplies(project.id, ingestReplyModal.campaignId, [
-                      { label: replyLabelSelect, quote: replyQuoteText.trim() || undefined },
-                    ]);
-                  }
-                  setIngestReplyModal(null);
-                  setReplyQuoteText("");
-                  onNotice("Ingested outreach reply signal into evidence ledger and updated verdict.");
-                }}
+                style={{ fontSize: "12px", padding: "4px 12px", gap: "4px" }}
+                onClick={() => setIsCreateExpOpen(true)}
               >
-                Save to evidence
+                <Plus size={14} /> New experiment
               </button>
-            </div>
+            )}
           </div>
-        </Modal>
+
+          <div className="card-list">
+            {project.experiments.map((exp) => {
+              const isRunning = exp.status === "running";
+              const isComplete = exp.status === "complete";
+
+              return (
+                <article className="data-card" key={exp.id} style={{ padding: "16px 20px" }}>
+                  <div className="row-between">
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span className="chip" style={{ fontSize: "11px" }}>{exp.type.replaceAll("_", " ")}</span>
+                      <strong style={{ fontSize: "14px" }}>{exp.hypothesis}</strong>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      {onUpdateExperimentStatus ? (
+                        <select
+                          value={exp.status}
+                          onChange={(e) =>
+                            void onUpdateExperimentStatus(project.id, exp.id, e.target.value as ExperimentStatus).then(() =>
+                              onNotice(`Experiment moved to ${e.target.value}.`)
+                            )
+                          }
+                          style={{ fontSize: "11px", padding: "2px 6px", borderRadius: "4px" }}
+                        >
+                          <option value="draft">Draft</option>
+                          <option value="recommended">Recommended</option>
+                          <option value="running">Running</option>
+                          <option value="needs_review">Needs Review</option>
+                          <option value="paused">Paused</option>
+                          <option value="complete">Complete</option>
+                        </select>
+                      ) : (
+                        <span className={`status status-${isComplete ? "strong" : isRunning ? "promising" : "unknown"}`}>
+                          {exp.status.replaceAll("_", " ")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <p style={{ fontSize: "13px", color: "var(--muted)", margin: "8px 0 6px 0", lineHeight: 1.45 }}>
+                    <strong>Method:</strong> {exp.method} · <strong>Audience:</strong> {exp.audience}
+                  </p>
+
+                  <div style={{ background: "var(--surface-subtle)", padding: "10px 14px", borderRadius: "8px", border: "1px solid var(--line)", fontSize: "12.5px" }}>
+                    <span>Expected: <strong>{exp.expectedOutcome}</strong></span>
+                    {exp.actualOutcome && (
+                      <span style={{ display: "block", marginTop: "4px", color: "var(--ink)" }}>
+                        Outcome: <strong>{exp.actualOutcome}</strong> {exp.interpretation && `— ${exp.interpretation}`}
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "12px" }}>
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                      Generated Evidence: <strong>{exp.evidenceGenerated.length} items</strong>
+                    </span>
+
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      {onDuplicateExperiment && (
+                        <button
+                          type="button"
+                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                          onClick={() => void onDuplicateExperiment(project.id, exp.id).then(() => onNotice("Cloned experiment draft."))}
+                        >
+                          Duplicate
+                        </button>
+                      )}
+
+                      {onRecordExperimentResult && !isComplete && (
+                        <button
+                          type="button"
+                          className="primary-action"
+                          style={{ fontSize: "11.5px", padding: "3px 10px" }}
+                          onClick={() =>
+                            setRecordExpResultModal({
+                              experimentId: exp.id,
+                              hypothesis: exp.hypothesis,
+                            })
+                          }
+                        >
+                          Record Outcome
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
       )}
 
-      {/* Record Validation Landing Page Test Results Modal */}
-      {recordLpMetricsModal && (
-        <RecordLandingPageMetricsModal
-          isOpen={Boolean(recordLpMetricsModal)}
-          pageTitle={editingHeadline}
+      {/* MODALS */}
+      {activeDrawerProspect && (
+        <OutreachMessageDrawer
+          isOpen={Boolean(activeDrawerProspect)}
+          prospect={activeDrawerProspect}
+          message={matchedDrawerMessage}
+          projectName={project.name}
           hypothesisStatement={project.currentHypothesis.statement}
-          pricingSignal={editingPricingSignal}
           isWorking={isWorking}
-          onClose={() => setRecordLpMetricsModal(null)}
-          onSubmit={async (payload) => {
-            if (onRecordLandingPageMetrics) {
-              await onRecordLandingPageMetrics(project.id, recordLpMetricsModal.pageId, payload);
+          onClose={() => setActiveDrawerProspect(null)}
+          onSave={async (payload) => {
+            if (onSaveOutreachMessage) {
+              await onSaveOutreachMessage(project.id, payload);
             }
-            setRecordLpMetricsModal(null);
-            onNotice("Recorded landing page test result, created evidence item, and updated verdict.");
           }}
+          onNotice={onNotice}
         />
       )}
 
-
-      {/* Record Experiment Outcome Modal */}
-      {recordExpResultModal && (
-        <Modal
-          isOpen={Boolean(recordExpResultModal)}
-          title="Record outcome"
-          subtitle={`Hypothesis: ${recordExpResultModal.hypothesis}`}
-          onClose={() => setRecordExpResultModal(null)}
-        >
-          <div className="form-grid">
-            <label>
-              <span>Measured outcome</span>
-              <input
-                required
-                value={expOutcomeInput}
-                onChange={(e) => setExpOutcomeInput(e.target.value)}
-                placeholder="e.g. 5 qualified interviews completed; 2 expressed pilot commitment."
-              />
-            </label>
-            <label>
-              <span>Interpretation</span>
-              <textarea
-                required
-                rows={3}
-                value={expInterpretationInput}
-                onChange={(e) => setExpInterpretationInput(e.target.value)}
-                placeholder="Key takeaways, evidence strength, and recommended next step."
-              />
-            </label>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-              <button type="button" onClick={() => setRecordExpResultModal(null)}>Cancel</button>
-              <button
-                type="button"
-                className="primary-action"
-                disabled={isWorking || !expOutcomeInput.trim() || !expInterpretationInput.trim()}
-                onClick={async () => {
-                  if (onRecordExperimentResult) {
-                    await onRecordExperimentResult(project.id, recordExpResultModal.experimentId, {
-                      actualOutcome: expOutcomeInput.trim(),
-                      status: "complete",
-                      interpretation: expInterpretationInput.trim(),
-                      evidenceStrength: "strong",
-                    });
-                  }
-                  setRecordExpResultModal(null);
-                  setExpOutcomeInput("");
-                  setExpInterpretationInput("");
-                  onNotice("Experiment outcome recorded. Claim & evidence added to ledger.");
-                }}
-              >
-                Save outcome
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* Create Experiment Modal */}
       {isCreateExpOpen && onCreateExperiment && (
         <CreateExperimentModal
           isOpen={isCreateExpOpen}
           hypotheses={project.hypotheses ?? []}
           currentHypothesis={project.currentHypothesis}
           targetCustomer={project.targetCustomer}
-          isB2B={project.validationRoute.category.startsWith("b2b")}
+          isB2B={isB2B}
           isWorking={isWorking}
           onClose={() => setIsCreateExpOpen(false)}
           onSubmit={async (payload) => {
             await onCreateExperiment(project.id, payload);
             setIsCreateExpOpen(false);
-            onNotice(`Validation experiment launched: ${payload.type.replaceAll("_", " ")}.`);
+            onNotice("New validation experiment created.");
           }}
         />
       )}
 
-      {/* Edit ICP Modal */}
-      {isEditIcpOpen && onUpdateIcp && (
+      {isEditIcpOpen && onUpdateIcp && project.icp && (
         <EditIcpModal
           isOpen={isEditIcpOpen}
           icp={project.icp}
@@ -1012,9 +876,140 @@ export function ValidationView({
           onSubmit={async (updates) => {
             await onUpdateIcp(project.id, updates);
             setIsEditIcpOpen(false);
-            onNotice("Target customer profile (ICP) updated.");
+            onNotice("ICP profile updated.");
           }}
         />
+      )}
+
+      {recordLpMetricsModal && onRecordLandingPageMetrics && (
+        <RecordLandingPageMetricsModal
+          isOpen={Boolean(recordLpMetricsModal)}
+          pageTitle={firstPage?.headline || project.name}
+          hypothesisStatement={project.currentHypothesis.statement}
+          pricingSignal={firstPage?.pricingSignal || ""}
+          isWorking={isWorking}
+          onClose={() => setRecordLpMetricsModal(null)}
+          onSubmit={async (payload) => {
+            await onRecordLandingPageMetrics(project.id, recordLpMetricsModal.pageId, payload);
+            setRecordLpMetricsModal(null);
+            onNotice("Landing page metrics recorded to evidence ledger.");
+          }}
+        />
+      )}
+
+      {ingestReplyModal && onRecordCampaignReplies && (
+        <Modal
+          isOpen={Boolean(ingestReplyModal)}
+          title="Log outreach response signal"
+          subtitle="Record customer reply sentiment into evidence ledger."
+          onClose={() => setIngestReplyModal(null)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await onRecordCampaignReplies(project.id, ingestReplyModal.campaignId, [
+                {
+                  label: replyLabelSelect,
+                  quote: replyQuoteText.trim() || undefined,
+                },
+              ]);
+              setIngestReplyModal(null);
+              setReplyQuoteText("");
+              onNotice("Inbound reply signal logged and ingested.");
+            }}
+            className="form-grid"
+          >
+            <label>
+              <span>Response Classification</span>
+              <select
+                value={replyLabelSelect}
+                onChange={(e) => setReplyLabelSelect(e.target.value as ReplyPayload["label"])}
+              >
+                <option value="interview_accepted">Interview Accepted (High demand proof)</option>
+                <option value="pilot_interest">Pilot Interest (High WTP proof)</option>
+                <option value="price_concern">Price Concern (WTP friction / contradiction)</option>
+                <option value="positive">General Positive (Warm signal)</option>
+                <option value="negative">Negative / Not interested</option>
+                <option value="wrong_person">Wrong Person / Referral</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Prospect Quote (Optional)</span>
+              <textarea
+                rows={3}
+                value={replyQuoteText}
+                onChange={(e) => setReplyQuoteText(e.target.value)}
+                placeholder="e.g. 'We struggle with this during month-end close. Let's talk Tuesday.'"
+              />
+            </label>
+
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
+              <button type="button" onClick={() => setIngestReplyModal(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary-action" disabled={isWorking}>
+                Save Reply Signal
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {recordExpResultModal && onRecordExperimentResult && (
+        <Modal
+          isOpen={Boolean(recordExpResultModal)}
+          title="Record experiment outcome"
+          subtitle={`Hypothesis: "${recordExpResultModal.hypothesis}"`}
+          onClose={() => setRecordExpResultModal(null)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await onRecordExperimentResult(project.id, recordExpResultModal.experimentId, {
+                status: "complete",
+                actualOutcome: expOutcomeInput.trim(),
+                interpretation: expInterpretationInput.trim(),
+              });
+              setRecordExpResultModal(null);
+              setExpOutcomeInput("");
+              setExpInterpretationInput("");
+              onNotice("Experiment outcome recorded and verified evidence created.");
+            }}
+            className="form-grid"
+          >
+            <label>
+              <span>Actual Outcome</span>
+              <textarea
+                required
+                rows={2}
+                value={expOutcomeInput}
+                onChange={(e) => setExpOutcomeInput(e.target.value)}
+                placeholder="e.g. 5 out of 10 respondents agreed to a pilot trial."
+              />
+            </label>
+
+            <label>
+              <span>Interpretation</span>
+              <textarea
+                required
+                rows={2}
+                value={expInterpretationInput}
+                onChange={(e) => setExpInterpretationInput(e.target.value)}
+                placeholder="e.g. Strong demand verified; next step is pricing discovery."
+              />
+            </label>
+
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
+              <button type="button" onClick={() => setRecordExpResultModal(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary-action" disabled={isWorking}>
+                Save Outcome & Evidence
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

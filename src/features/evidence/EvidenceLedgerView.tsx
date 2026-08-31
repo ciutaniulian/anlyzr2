@@ -6,6 +6,7 @@ import type { AddEvidencePayload } from "../../services/contracts";
 import { Drawer } from "../../components/ui/Drawer";
 import { FilterBar } from "../../components/ui/FilterBar";
 import { Modal } from "../../components/ui/Modal";
+import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 
 interface EvidenceLedgerViewProps {
   project: BusinessProject;
@@ -32,6 +33,8 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
   const [summary, setSummary] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceType, setSourceType] = useState<AddEvidencePayload["sourceType"]>("interview");
+  const [sourcePublisher, setSourcePublisher] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [status, setStatus] = useState<EvidenceStatus>("verified");
   const [strength, setStrength] = useState<"weak" | "medium" | "strong">("strong");
   const [selectedHypothesisId, setSelectedHypothesisId] = useState<string>(project.hypotheses?.[0]?.id ?? "");
@@ -47,6 +50,8 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
         summary: summary.trim(),
         sourceTitle: sourceTitle.trim(),
         sourceType,
+        sourcePublisher: sourcePublisher.trim() || undefined,
+        sourceUrl: sourceUrl.trim() || undefined,
         status,
         strength,
         hypothesisId: selectedHypothesisId || undefined,
@@ -57,6 +62,8 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
       setClaimText("");
       setSummary("");
       setSourceTitle("");
+      setSourcePublisher("");
+      setSourceUrl("");
     } catch {
       // error handled in hook
     }
@@ -137,13 +144,7 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                   {claim.assumptionType.replaceAll("_", " ")} · {claim.confidence}% confidence score
                 </span>
               </div>
-              <span
-                className={`status status-${
-                  claim.status === "verified" ? "strong" : claim.status === "synthetic" ? "unknown" : "promising"
-                }`}
-              >
-                {claim.status.replaceAll("_", " ")}
-              </span>
+              <ProvenanceBadge state={claim.status} />
 
               <div className="evidence-nested">
                 {claim.evidenceIds.map((id) => {
@@ -170,8 +171,8 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                       >
                         <BookOpen size={14} />
                         <span>{evidenceItem.summary}</span>
-                        <small style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                          {sourceObj?.title ?? "Unknown source"} · {evidenceItem.status.replaceAll("_", " ")}
+                        <small style={{ display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                          {sourceObj?.title ?? "Unknown source"} · <ProvenanceBadge state={evidenceItem.status} />
                           {sourceObj && <ExternalLink size={10} />}
                         </small>
                       </button>
@@ -216,9 +217,7 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                   <strong>{source.title}</strong>
                   <span>{source.publisher} · {source.type.replaceAll("_", " ")}</span>
                 </div>
-                <span className={`status status-${source.status === "verified" ? "strong" : "unknown"}`}>
-                  {source.status}
-                </span>
+                <ProvenanceBadge state={source.status} />
               </button>
             ))}
           </div>
@@ -240,7 +239,7 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
             </div>
             <div className="metric">
               <span>Status</span>
-              <strong style={{ textTransform: "uppercase" }}>{selectedSource.status}</strong>
+              <strong><ProvenanceBadge state={selectedSource.status} /></strong>
             </div>
             <div className="metric">
               <span>Captured</span>
@@ -315,12 +314,33 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                 <span>Type</span>
                 <select value={sourceType} onChange={(e) => setSourceType(e.target.value as AddEvidencePayload["sourceType"])}>
                   <option value="interview">Interview</option>
-                  <option value="analytics">Analytics</option>
-                  <option value="survey">Survey</option>
-                  <option value="report">Report</option>
-                  <option value="experiment">Experiment</option>
-                  <option value="user_note">User Note</option>
+                  <option value="market_report">Market Report</option>
+                  <option value="website">Website</option>
+                  <option value="uploaded_document">Uploaded Document</option>
+                  <option value="outreach_reply">Outreach Reply</option>
+                  <option value="analytics_event">Analytics Event</option>
+                  <option value="user_observation">User Observation</option>
+                  <option value="dataset">Dataset</option>
                 </select>
+              </label>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <label>
+                <span>Publisher (optional)</span>
+                <input
+                  value={sourcePublisher}
+                  onChange={(e) => setSourcePublisher(e.target.value)}
+                  placeholder="e.g. Gartner, Internal Notes"
+                />
+              </label>
+              <label>
+                <span>Source URL (optional)</span>
+                <input
+                  type="url"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                  placeholder="https://..."
+                />
               </label>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -364,6 +384,9 @@ export function EvidenceLedgerView({ project, isWorking, onAddEvidence, onAttach
                 </label>
               </div>
             )}
+            <p className="evidence-preview-note">
+              Saving will recalculate this project's verdict from the selected provenance, evidence strength, and hypothesis relationship.
+            </p>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
               <button type="button" onClick={() => setIsAddModalOpen(false)}>
                 Cancel

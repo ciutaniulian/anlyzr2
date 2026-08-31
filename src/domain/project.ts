@@ -1,4 +1,4 @@
-import type { Campaign, IcpProfile, Prospect, ReplyInsight, ValidationRoute } from "./demand";
+import type { Campaign, IcpProfile, OutreachMessage, Prospect, ReplyInsight, ValidationRoute } from "./demand";
 import type { Claim, Evidence, EvidenceScore, Source } from "./evidence";
 import type { Experiment, ValidationLandingPage } from "./experiment";
 
@@ -17,6 +17,20 @@ export type DecisionState = "research_more" | "test_demand" | "build" | "pivot" 
 
 export type HypothesisCategory = "problem" | "demand" | "willingness_to_pay" | "acquisition" | "positioning";
 export type HypothesisStatus = "untested" | "weak" | "supported" | "contradicted" | "invalidated";
+export type AutonomousValidationGoal =
+  | "validate_current_idea"
+  | "find_strongest_positioning"
+  | "stress_test_business_model"
+  | "explore_pivot_options";
+export type AutonomousValidationStatus = "queued" | "running" | "completed" | "stopped";
+export type AutonomousValidationStage =
+  | "decomposition"
+  | "assumptions"
+  | "research"
+  | "stress_test"
+  | "adaptation"
+  | "feasibility"
+  | "decision";
 
 export interface BusinessHypothesis {
   id: string;
@@ -31,6 +45,8 @@ export interface BusinessHypothesis {
   relatedExperimentIds: string[];
   unresolvedQuestion: string;
   changedFromParent?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface DecisionProvenance {
@@ -106,9 +122,34 @@ export interface Branch {
   name: string;
   reason: string;
   assumptionsChanged: string[];
+  changedTargetCustomer?: string;
+  changedValueProposition?: string;
+  unresolvedQuestion?: string;
+  intendedExperiment?: string;
   verdict: DecisionState;
   status: "active" | "testing" | "promoted" | "rejected" | "paused";
   confidence: number;
+  createdAt?: string;
+}
+
+export interface AutonomousValidationRun {
+  id: string;
+  projectId: string;
+  status: AutonomousValidationStatus;
+  goal: AutonomousValidationGoal;
+  maxIterations: 1 | 3 | 5;
+  constraints?: string;
+  currentIteration: number;
+  currentStage: AutonomousValidationStage;
+  createdAt: string;
+  completedAt?: string;
+  branchIds: string[];
+  summary?: string;
+  unresolvedRisk?: string;
+  recommendedNextAction?: string;
+  recommendedDecision?: DecisionState;
+  recommendedNextExperiment?: string;
+  evidenceStatus: "mock_unverified";
 }
 
 export interface MarketingIteration {
@@ -138,7 +179,7 @@ export interface TimelineEvent {
   timestamp: string;
   label: string;
   detail: string;
-  type: "project" | "research" | "evidence" | "experiment" | "outreach" | "branch" | "decision" | "diagnosis";
+  type: "project" | "research" | "evidence" | "experiment" | "outreach" | "branch" | "decision" | "diagnosis" | "autonomous_validation";
 }
 
 export interface BusinessProject {
@@ -151,6 +192,10 @@ export interface BusinessProject {
   stage: ProjectStage;
   decision: DecisionState;
   decisionProvenance?: DecisionProvenance;
+  recommendedDecision?: DecisionState;
+  recommendedProvenance?: DecisionProvenance;
+  userDecision?: DecisionState;
+  userDecisionProvenance?: DecisionProvenance;
   confidence: number;
   evidenceStrength: EvidenceScore[];
   health: "unknown" | "weak" | "promising" | "strong";
@@ -167,13 +212,17 @@ export interface BusinessProject {
   landingPages: ValidationLandingPage[];
   icp?: IcpProfile;
   prospects: Prospect[];
+  outreachMessages: OutreachMessage[];
   campaigns: Campaign[];
   replyInsights: ReplyInsight[];
   branches: Branch[];
+  autonomousRuns?: AutonomousValidationRun[];
   marketingIterations: MarketingIteration[];
   metrics: BusinessMetric[];
   timeline: TimelineEvent[];
   updatedAt: string;
+  isArchived?: boolean;
+  archivedAt?: string;
   synthetic: true;
 }
 

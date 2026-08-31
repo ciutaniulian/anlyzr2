@@ -85,7 +85,7 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
 
         <span
           style={{
-            fontSize: "10.5px",
+            fontSize: "11.5px",
             fontWeight: 600,
             padding: "2px 7px",
             borderRadius: "12px",
@@ -113,5 +113,4 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
     </header>
   );
 }
-
 

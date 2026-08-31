@@ -1,19 +1,48 @@
 import { Laptop, Smartphone, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { ValidationLandingPage } from "../../../domain/experiment";
+import { Modal } from "../../../components/ui/Modal";
 
 interface LandingPagePreviewFrameProps {
-  page: ValidationLandingPage;
-  targetCustomer: string;
+  page?: ValidationLandingPage;
+  targetCustomer?: string;
+  headline?: string;
+  subheadline?: string;
+  audience?: string;
+  valueProposition?: string;
+  cta?: ValidationLandingPage["cta"];
+  pricingSignal?: string;
+  trustElements?: string[];
+  trustDisclaimerText?: string;
 }
 
-export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePreviewFrameProps) {
+export function LandingPagePreviewFrame({
+  page,
+  targetCustomer,
+  headline: propHeadline,
+  subheadline: propSubheadline,
+  audience: propAudience,
+  valueProposition: propValueProp,
+  cta: propCta,
+  pricingSignal: propPricing,
+  trustElements: propTrust,
+  trustDisclaimerText: propDisclaimer,
+}: LandingPagePreviewFrameProps) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [showCtaModal, setShowCtaModal] = useState(false);
 
-  const bullets = page.valuePropBullets && page.valuePropBullets.length > 0
+  const headline = propHeadline ?? page?.headline ?? "Enter page headline...";
+  const subheadline = propSubheadline ?? page?.subheadline ?? "Enter page subheadline...";
+  const audience = propAudience ?? page?.audience ?? targetCustomer ?? "Target audience";
+  const valueProposition = propValueProp ?? page?.valueProposition ?? "Clear value proposition for early adopters.";
+  const cta = propCta ?? page?.cta ?? "Join waitlist";
+  const pricingSignal = propPricing ?? page?.pricingSignal;
+  const trustElements = propTrust ?? page?.trustElements ?? [];
+  const trustDisclaimerText = propDisclaimer ?? page?.trustDisclaimerText;
+
+  const bullets = page?.valuePropBullets && page.valuePropBullets.length > 0
     ? page.valuePropBullets
-    : page.valueProposition.split(".").filter((b) => b.trim().length > 0);
+    : valueProposition.split(".").filter((b) => b.trim().length > 0);
 
   return (
     <div style={{ background: "var(--surface)", borderRadius: "12px", border: "1px solid var(--line)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
@@ -104,7 +133,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
               >
                 <Sparkles size={12} /> Concept test
               </span>
-              {page.pricingSignal && (
+              {pricingSignal && (
                 <span
                   style={{
                     background: "rgba(16, 185, 129, 0.12)",
@@ -116,7 +145,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
                     fontWeight: 500,
                   }}
                 >
-                  {page.pricingSignal}
+                  {pricingSignal}
                 </span>
               )}
             </div>
@@ -131,7 +160,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
                 marginBottom: "12px",
               }}
             >
-              {page.headline || "Enter page headline..."}
+              {headline}
             </h1>
 
             {/* Subheadline */}
@@ -143,7 +172,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
                 marginBottom: "24px",
               }}
             >
-              {page.subheadline || "Enter page subheadline..."}
+              {subheadline}
             </p>
 
             {/* Value Prop Bullets */}
@@ -157,7 +186,7 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
               }}
             >
               <h4 style={{ fontSize: "12px", textTransform: "uppercase", color: "#64748b", margin: "0 0 10px 0", letterSpacing: "0.5px" }}>
-                Targeting: {page.audience || targetCustomer}
+                Targeting: {audience}
               </h4>
               <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13px", color: "#cbd5e1" }}>
                 {bullets.map((bullet, idx) => (
@@ -191,13 +220,21 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
                   onClick={() => setShowCtaModal(true)}
                   style={{ padding: "10px 20px", fontSize: "14px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
                 >
-                  {page.cta || "Join waitlist"}
+                  {cta}
                 </button>
               </div>
 
-              {page.trustDisclaimerText ? (
+              {trustElements.length > 0 && (
+                <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", fontSize: "11.5px", color: "#94a3b8" }}>
+                  {trustElements.map((item, idx) => (
+                    <span key={idx}>✓ {item}</span>
+                  ))}
+                </div>
+              )}
+
+              {trustDisclaimerText ? (
                 <p style={{ fontSize: "11px", color: "#64748b", margin: "4px 0 0 0", textAlign: "center" }}>
-                  {page.trustDisclaimerText}
+                  {trustDisclaimerText}
                 </p>
               ) : (
                 <p style={{ fontSize: "11px", color: "#64748b", margin: "4px 0 0 0", textAlign: "center" }}>
@@ -211,41 +248,25 @@ export function LandingPagePreviewFrame({ page, targetCustomer }: LandingPagePre
 
       {/* CTA Trigger Preview Overlay Modal */}
       {showCtaModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.6)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "16px",
-          }}
+        <Modal
+          isOpen={showCtaModal}
+          title="CTA preview"
+          onClose={() => setShowCtaModal(false)}
+          maxWidth="420px"
         >
-          <div
-            style={{
-              background: "var(--surface, #1e293b)",
-              border: "1px solid var(--line, #334155)",
-              borderRadius: "12px",
-              padding: "24px",
-              maxWidth: "400px",
-              width: "100%",
-            }}
-          >
-            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 8px 0" }}>CTA preview</h3>
-            <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0" }}>
-              Clicking <strong>"{page.cta}"</strong> records a conversion signal.
-            </p>
-            <div style={{ background: "var(--surface-subtle)", padding: "12px", borderRadius: "6px", fontSize: "12px", margin: "0 0 16px 0" }}>
-              <strong>Pricing:</strong> {page.pricingSignal || "N/A"}<br />
-              <strong>CTA:</strong> {page.cta}
-            </div>
-            <button type="button" className="primary-action" style={{ width: "100%" }} onClick={() => setShowCtaModal(false)}>
-              Close
+          <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0" }}>
+            Clicking <strong>"{cta}"</strong> records a conversion signal.
+          </p>
+          <div style={{ background: "var(--surface-subtle)", padding: "12px", borderRadius: "8px", fontSize: "12px", margin: "0 0 16px 0", border: "1px solid var(--line)" }}>
+            <strong>Pricing:</strong> {pricingSignal || "N/A"}<br />
+            <strong>CTA:</strong> {cta}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button type="button" className="primary-action" onClick={() => setShowCtaModal(false)}>
+              Close preview
             </button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, Search } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
+import { useScrollLock } from "../../hooks/useScrollLock";
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -13,6 +15,8 @@ export function CommandPalette({ isOpen, projects, onClose, onNavigate }: Comman
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useScrollLock(isOpen);
 
   const actions = useMemo(
     () =>
@@ -31,7 +35,7 @@ export function CommandPalette({ isOpen, projects, onClose, onNavigate }: Comman
     if (!isOpen) return;
     setQuery("");
     setSelectedIndex(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
+    window.setTimeout(() => inputRef.current?.focus(), 10);
   }, [isOpen]);
 
   useEffect(() => {
@@ -55,15 +59,16 @@ export function CommandPalette({ isOpen, projects, onClose, onNavigate }: Comman
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [actions, isOpen, onClose, onNavigate, selectedIndex]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === "undefined") return null;
 
-  return (
+  const content = (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      style={{ alignItems: "flex-start", paddingTop: "12vh" }}
     >
       <div className="command-card">
         <div className="command-input">
@@ -73,6 +78,7 @@ export function CommandPalette({ isOpen, projects, onClose, onNavigate }: Comman
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search projects, routes, and validation steps..."
+            aria-label="Search projects, routes, and validation steps"
           />
           <kbd>Esc</kbd>
         </div>
@@ -97,4 +103,6 @@ export function CommandPalette({ isOpen, projects, onClose, onNavigate }: Comman
       </div>
     </div>
   );
+
+  return createPortal(content, document.body);
 }

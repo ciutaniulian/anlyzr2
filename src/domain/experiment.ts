@@ -40,6 +40,7 @@ export interface Experiment {
 export interface ValidationLandingPage {
   id: string;
   projectId: string;
+  slug?: string;
   hypothesisId?: string;
   hypothesis: string;
   audience: string;
@@ -53,5 +54,8 @@ export interface ValidationLandingPage {
   pricingSignal: string;
   successCriteria?: string;
   state: "draft" | "preview" | "published_mock" | "complete";
+  visitorCount?: number;
+  ctaClickCount?: number;
+  signupCount?: number;
+  publishedAt?: string;
 }
-

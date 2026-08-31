@@ -1,17 +1,46 @@
-import { GitBranch, Loader2 } from "lucide-react";
+import { Edit2, GitBranch, Pause, Play, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
-import type { BusinessProject } from "../../domain/project";
+import type { Branch, BusinessProject } from "../../domain/project";
+import type { CreateBranchPayload, UpdateBranchPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 
 interface BranchesViewProps {
   project: BusinessProject;
   isWorking: boolean;
-  onCreateBranch: (projectId: string) => Promise<BusinessProject>;
+  onCreateBranch: (projectId: string, payload?: CreateBranchPayload) => Promise<BusinessProject>;
+  onUpdateBranch?: (projectId: string, branchId: string, payload: UpdateBranchPayload) => Promise<BusinessProject>;
+  onUpdateBranchStatus?: (
+    projectId: string,
+    branchId: string,
+    status: "active" | "testing" | "promoted" | "rejected" | "paused"
+  ) => Promise<BusinessProject>;
+  onPromoteBranch?: (projectId: string, branchId: string) => Promise<BusinessProject>;
   onNotice: (message: string) => void;
 }
 
-export function BranchesView({ project, isWorking, onCreateBranch, onNotice }: BranchesViewProps) {
+export function BranchesView({
+  project,
+  isWorking,
+  onCreateBranch,
+  onUpdateBranch,
+  onUpdateBranchStatus,
+  onPromoteBranch,
+  onNotice,
+}: BranchesViewProps) {
   const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+
+  // Form State
+  const [branchName, setBranchName] = useState("");
+  const [parentBranchId, setParentBranchId] = useState<string>(project.branches[0]?.id ?? "");
+  const [pivotReason, setPivotReason] = useState("");
+  const [assumptionsChangedText, setAssumptionsChangedText] = useState("");
+  const [changedTargetCustomer, setChangedTargetCustomer] = useState("");
+  const [changedValueProp, setChangedValueProp] = useState("");
+  const [unresolvedQuestion, setUnresolvedQuestion] = useState("");
+  const [intendedExperiment, setIntendedExperiment] = useState("");
+
   const [leftBranchId, setLeftBranchId] = useState<string>(project.branches[0]?.id ?? "");
   const [rightBranchId, setRightBranchId] = useState<string>(
     project.branches.length > 1 ? project.branches[1].id : project.branches[0]?.id ?? ""
@@ -19,6 +48,69 @@ export function BranchesView({ project, isWorking, onCreateBranch, onNotice }: B
 
   const leftBranch = project.branches.find((b) => b.id === leftBranchId) ?? project.branches[0];
   const rightBranch = project.branches.find((b) => b.id === rightBranchId) ?? project.branches[project.branches.length - 1];
+
+  function openCreateModal() {
+    setEditingBranch(null);
+    setBranchName("");
+    setParentBranchId(project.branches[0]?.id ?? "");
+    setPivotReason("");
+    setAssumptionsChangedText("");
+    setChangedTargetCustomer("");
+    setChangedValueProp("");
+    setUnresolvedQuestion("");
+    setIntendedExperiment("");
+    setIsCreateOpen(true);
+  }
+
+  function openEditModal(branch: Branch) {
+    setEditingBranch(branch);
+    setBranchName(branch.name);
+    setParentBranchId(branch.parentBranchId ?? "");
+    setPivotReason(branch.reason);
+    setAssumptionsChangedText(branch.assumptionsChanged.join(", "));
+    setChangedTargetCustomer(branch.changedTargetCustomer ?? "");
+    setChangedValueProp(branch.changedValueProposition ?? "");
+    setUnresolvedQuestion(branch.unresolvedQuestion ?? "");
+    setIntendedExperiment(branch.intendedExperiment ?? "");
+    setIsCreateOpen(true);
+  }
+
+  async function handleBranchFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!branchName.trim() || !pivotReason.trim()) return;
+
+    const changes = assumptionsChangedText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (editingBranch && onUpdateBranch) {
+      await onUpdateBranch(project.id, editingBranch.id, {
+        name: branchName.trim(),
+        reason: pivotReason.trim(),
+        assumptionsChanged: changes.length > 0 ? changes : editingBranch.assumptionsChanged,
+        changedTargetCustomer: changedTargetCustomer.trim() || undefined,
+        changedValueProposition: changedValueProp.trim() || undefined,
+        unresolvedQuestion: unresolvedQuestion.trim() || undefined,
+        intendedExperiment: intendedExperiment.trim() || undefined,
+      });
+      onNotice("Branch details updated.");
+    } else {
+      await onCreateBranch(project.id, {
+        name: branchName.trim(),
+        parentBranchId: parentBranchId || undefined,
+        reason: pivotReason.trim(),
+        assumptionsChanged: changes.length > 0 ? changes : ["Target customer", "Positioning"],
+        changedTargetCustomer: changedTargetCustomer.trim() || undefined,
+        changedValueProposition: changedValueProp.trim() || undefined,
+        unresolvedQuestion: unresolvedQuestion.trim() || undefined,
+        intendedExperiment: intendedExperiment.trim() || undefined,
+      });
+      onNotice("New hypothesis branch created for comparison.");
+    }
+
+    setIsCreateOpen(false);
+  }
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
@@ -28,174 +120,386 @@ export function BranchesView({ project, isWorking, onCreateBranch, onNotice }: B
             <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>
               Hypothesis branches
             </h2>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.branches.length} active branches</span>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.branches.length} branches tracked</span>
           </div>
-          <button
-            type="button"
-            className="primary-action"
-            disabled={isWorking}
-            style={{ fontSize: "12px", gap: "6px" }}
-            onClick={() =>
-              void onCreateBranch(project.id).then(() => onNotice("New pivot branch created for comparison."))
-            }
-          >
-            {isWorking ? (
-              <>
-                <Loader2 className="spin" size={14} /> Creating...
-              </>
-            ) : (
-              <>
-                <GitBranch size={14} /> New branch
-              </>
+          <div style={{ display: "flex", gap: "8px" }}>
+            {project.branches.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setIsCompareOpen(true)}
+                style={{ fontSize: "12px", padding: "6px 12px" }}
+              >
+                Compare branches
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              className="primary-action"
+              disabled={isWorking}
+              style={{ fontSize: "12px", gap: "6px" }}
+              onClick={openCreateModal}
+            >
+              <GitBranch size={14} /> New branch
+            </button>
+          </div>
         </header>
 
-        <div className="branch-tree" style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: "12px" }}>
-          {project.branches.map((branch) => (
-            <article
-              className="branch-node"
-              key={branch.id}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "36px 1fr 140px",
-                alignItems: "center",
-                gap: "14px",
-                padding: "14px 16px",
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                borderRadius: "10px",
-              }}
-            >
-              <div
+        <div className="branch-tree" style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: "14px" }}>
+          {project.branches.length === 0 && (
+            <p className="empty-inline">No branches created yet. Create a branch to explore alternate ICPs or positioning.</p>
+          )}
+
+          {project.branches.map((branch) => {
+            const isPromoted = branch.status === "promoted";
+            const isRejected = branch.status === "rejected";
+            const isPaused = branch.status === "paused";
+            const parentBranch = project.branches.find((b) => b.id === branch.parentBranchId);
+
+            return (
+              <article
+                className="branch-node"
+                key={branch.id}
                 style={{
-                  width: "32px",
-                  height: "32px",
-                  borderRadius: "8px",
-                  background: "var(--accent-soft)",
-                  color: "var(--accent)",
-                  display: "grid",
-                  placeItems: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  padding: "16px 20px",
+                  background: isPromoted ? "var(--surface-subtle)" : "var(--surface)",
+                  border: isPromoted ? "1.5px solid var(--accent)" : "1px solid var(--line)",
+                  borderRadius: "12px",
                 }}
               >
-                <GitBranch size={16} />
-              </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "14px", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: 1, minWidth: "260px" }}>
+                    <div
+                      style={{
+                        width: "36px",
+                        height: "36px",
+                        borderRadius: "10px",
+                        background: isPromoted ? "var(--accent)" : "var(--accent-soft)",
+                        color: isPromoted ? "#ffffff" : "var(--accent)",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <GitBranch size={18} />
+                    </div>
 
-              <div>
-                <strong style={{ fontSize: "14px", display: "block", color: "var(--ink)" }}>{branch.name}</strong>
-                <p style={{ margin: "3px 0 4px 0", fontSize: "12px", color: "var(--muted)" }}>{branch.reason}</p>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "4px" }}>
-                  {branch.assumptionsChanged.map((change) => (
-                    <span key={change} className="chip" style={{ fontSize: "10px", padding: "2px 6px" }}>
-                      {change}
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: "15px", color: "var(--ink)" }}>{branch.name}</strong>
+                        {parentBranch && (
+                          <span style={{ fontSize: "11px", color: "var(--muted)" }}>
+                            (branched from {parentBranch.name})
+                          </span>
+                        )}
+                        <span
+                          className={`status status-${
+                            isRejected ? "weak" : isPromoted ? "strong" : isPaused ? "unknown" : "promising"
+                          }`}
+                          style={{ fontSize: "11px", padding: "2px 8px" }}
+                        >
+                          {branch.status}
+                        </span>
+                      </div>
+
+                      <p style={{ margin: "4px 0 6px 0", fontSize: "13px", color: "var(--muted)", lineHeight: 1.45 }}>
+                        <strong>Rationale:</strong> {branch.reason}
+                      </p>
+
+                      {branch.changedTargetCustomer && (
+                        <p style={{ margin: "2px 0", fontSize: "12.5px", color: "var(--ink)" }}>
+                          <strong>Target:</strong> {branch.changedTargetCustomer}
+                        </p>
+                      )}
+
+                      {branch.changedValueProposition && (
+                        <p style={{ margin: "2px 0", fontSize: "12.5px", color: "var(--ink)" }}>
+                          <strong>Value Prop:</strong> {branch.changedValueProposition}
+                        </p>
+                      )}
+
+                      {branch.unresolvedQuestion && (
+                        <p style={{ margin: "2px 0", fontSize: "12px", color: "var(--muted)" }}>
+                          <strong>Unknown:</strong> {branch.unresolvedQuestion}
+                        </p>
+                      )}
+
+                      {branch.intendedExperiment && (
+                        <p style={{ margin: "2px 0", fontSize: "12px", color: "var(--accent)" }}>
+                          <strong>Intended test:</strong> {branch.intendedExperiment}
+                        </p>
+                      )}
+
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                        {branch.assumptionsChanged.map((change) => (
+                          <span key={change} className="chip" style={{ fontSize: "10.5px", padding: "2px 7px" }}>
+                            {change}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Status & Actions Column */}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
+                    <span style={{ fontSize: "13px", color: "var(--accent)", fontWeight: 800 }}>
+                      {branch.confidence}% confidence
                     </span>
-                  ))}
+
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      {!isPromoted && onPromoteBranch && (
+                        <button
+                          type="button"
+                          className="primary-action"
+                          style={{ fontSize: "11px", padding: "3px 8px", gap: "4px" }}
+                          onClick={() => void onPromoteBranch(project.id, branch.id).then(() => onNotice(`Promoted "${branch.name}" to active direction.`))}
+                        >
+                          <Sparkles size={12} /> Promote
+                        </button>
+                      )}
+
+                      {onUpdateBranchStatus && (
+                        <>
+                          {isPaused ? (
+                            <button
+                              type="button"
+                              style={{ fontSize: "11px", padding: "3px 8px" }}
+                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "testing").then(() => onNotice("Branch resumed."))}
+                            >
+                              <Play size={11} /> Resume
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              style={{ fontSize: "11px", padding: "3px 8px" }}
+                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "paused").then(() => onNotice("Branch paused."))}
+                            >
+                              <Pause size={11} /> Pause
+                            </button>
+                          )}
+
+                          {!isRejected && (
+                            <button
+                              type="button"
+                              style={{ fontSize: "11px", padding: "3px 8px", color: "var(--bad)" }}
+                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "rejected").then(() => onNotice("Branch marked rejected (history preserved)."))}
+                            >
+                              <XCircle size={11} /> Reject
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        style={{ fontSize: "11px", padding: "3px 8px" }}
+                        onClick={() => openEditModal(branch)}
+                      >
+                        <Edit2 size={11} /> Edit
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <div style={{ textAlign: "right" }}>
-                <span
-                  className={`status status-${
-                    branch.status === "rejected" ? "weak" : branch.status === "promoted" ? "strong" : "promising"
-                  }`}
-                  style={{ fontSize: "11px", padding: "3px 8px" }}
-                >
-                  {branch.status}
-                </span>
-                <span className="num" style={{ display: "block", marginTop: "4px", fontSize: "12px", color: "var(--accent)", fontWeight: 700 }}>
-                  {branch.confidence}% confidence
-                </span>
-              </div>
-            </article>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 24px 20px 24px" }}>
-          <button
-            type="button"
-            onClick={() => setIsCompareOpen(true)}
-            style={{ fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-          >
-            Compare branches
-          </button>
+              </article>
+            );
+          })}
         </div>
       </section>
 
-      {/* Side-by-side comparison modal */}
-      <Modal
-        isOpen={isCompareOpen}
-        title="Compare branches"
-        subtitle="Select two branches to compare."
-        onClose={() => setIsCompareOpen(false)}
-        maxWidth="840px"
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 1fr", gap: "12px", marginBottom: "16px", alignItems: "center" }}>
-          <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)" }}>BRANCHES</span>
-          <select value={leftBranchId} onChange={(e) => setLeftBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
-            {project.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                Branch A: {b.name}
-              </option>
-            ))}
-          </select>
-          <select value={rightBranchId} onChange={(e) => setRightBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
-            {project.branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                Branch B: {b.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Create / Edit Branch Modal */}
+      {isCreateOpen && (
+        <Modal
+          isOpen={isCreateOpen}
+          title={editingBranch ? "Edit hypothesis branch" : "Create hypothesis branch"}
+          subtitle="Formulate a pivot, narrower ICP, or alternate angle to compare against baseline."
+          onClose={() => setIsCreateOpen(false)}
+          maxWidth="640px"
+        >
+          <form onSubmit={handleBranchFormSubmit} className="form-grid">
+            <label>
+              <span>Branch Name</span>
+              <input
+                required
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                placeholder="e.g. Mid-Market CFO Positioning"
+              />
+            </label>
 
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-            <thead>
-              <tr style={{ borderBottom: "2px solid var(--line)", textAlign: "left" }}>
-                <th style={{ padding: "12px 10px", width: "140px", color: "var(--muted)", textTransform: "uppercase", fontSize: "11px" }}>Dimension</th>
-                <th style={{ padding: "12px 10px", width: "300px", color: "var(--ink)", fontSize: "13px", fontWeight: 700 }}>{leftBranch?.name ?? "Branch A"}</th>
-                <th style={{ padding: "12px 10px", width: "300px", color: "var(--accent)", fontSize: "13px", fontWeight: 700 }}>{rightBranch?.name ?? "Branch B"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Reason</td>
-                <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.reason ?? "--"}</td>
-                <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.reason ?? "--"}</td>
-              </tr>
-              <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Customer</td>
-                <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{project.targetCustomer}</td>
-                <td style={{ padding: "12px 10px", fontWeight: 600 }}>{project.currentHypothesis.targetCustomer}</td>
-              </tr>
-              <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Changed</td>
-                <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.assumptionsChanged.join(", ") || "Baseline"}</td>
-                <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.assumptionsChanged.join(", ") || "None"}</td>
-              </tr>
-              <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Confidence</td>
-                <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.confidence ?? 20}%</td>
-                <td style={{ padding: "12px 10px", fontWeight: 600, color: "var(--accent)" }}>{rightBranch?.confidence ?? project.confidence}%</td>
-              </tr>
-              <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Status</td>
-                <td style={{ padding: "12px 10px" }}><span className="status status-promising">{leftBranch?.status ?? "testing"}</span></td>
-                <td style={{ padding: "12px 10px" }}><span className="status status-strong">{rightBranch?.status ?? "active"}</span></td>
-              </tr>
-              <tr>
-                <td style={{ padding: "12px 10px", fontWeight: 700 }}>Verdict</td>
-                <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.status === "promoted" ? "BUILD" : "TEST DEMAND"}</td>
-                <td style={{ padding: "12px 10px", fontWeight: 700, color: "var(--accent)" }}>{project.decision.replaceAll("_", " ").toUpperCase()}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
-          <button type="button" className="primary-action" onClick={() => setIsCompareOpen(false)}>
-            Close
-          </button>
-        </div>
-      </Modal>
+            {!editingBranch && (
+              <label>
+                <span>Parent Branch</span>
+                <select value={parentBranchId} onChange={(e) => setParentBranchId(e.target.value)}>
+                  {project.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.status})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label>
+              <span>Pivot Rationale / Reason</span>
+              <textarea
+                required
+                rows={2}
+                value={pivotReason}
+                onChange={(e) => setPivotReason(e.target.value)}
+                placeholder="Why test this new direction? e.g. Initial responses indicated stronger urgency among finance leads."
+              />
+            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <label>
+                <span>Changed Target Customer (optional)</span>
+                <input
+                  value={changedTargetCustomer}
+                  onChange={(e) => setChangedTargetCustomer(e.target.value)}
+                  placeholder="e.g. Construction CFOs"
+                />
+              </label>
+
+              <label>
+                <span>Changed Value Proposition (optional)</span>
+                <input
+                  value={changedValueProp}
+                  onChange={(e) => setChangedValueProp(e.target.value)}
+                  placeholder="e.g. Real-time lien waiver reconciliation"
+                />
+              </label>
+            </div>
+
+            <label>
+              <span>Assumptions Changed (comma separated)</span>
+              <input
+                value={assumptionsChangedText}
+                onChange={(e) => setAssumptionsChangedText(e.target.value)}
+                placeholder="Target customer, Pricing, Value proposition"
+              />
+            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <label>
+                <span>Unresolved Question (optional)</span>
+                <input
+                  value={unresolvedQuestion}
+                  onChange={(e) => setUnresolvedQuestion(e.target.value)}
+                  placeholder="e.g. Can this convert without ERP integration?"
+                />
+              </label>
+
+              <label>
+                <span>Intended Experiment (optional)</span>
+                <input
+                  value={intendedExperiment}
+                  onChange={(e) => setIntendedExperiment(e.target.value)}
+                  placeholder="e.g. 15-company batch outreach"
+                />
+              </label>
+            </div>
+
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
+              <button type="button" onClick={() => setIsCreateOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary-action" disabled={isWorking}>
+                {isWorking ? "Saving..." : editingBranch ? "Save changes" : "Create Branch"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Side-by-side comparison modal */}
+      {isCompareOpen && (
+        <Modal
+          isOpen={isCompareOpen}
+          title="Compare branches"
+          subtitle="Select two branches to compare strategic differences and validation scores."
+          onClose={() => setIsCompareOpen(false)}
+          maxWidth="880px"
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 1fr", gap: "12px", marginBottom: "16px", alignItems: "center" }}>
+            <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)" }}>BRANCHES</span>
+            <select value={leftBranchId} onChange={(e) => setLeftBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
+              {project.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  Branch A: {b.name}
+                </option>
+              ))}
+            </select>
+            <select value={rightBranchId} onChange={(e) => setRightBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
+              {project.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  Branch B: {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--line)", textAlign: "left" }}>
+                  <th style={{ padding: "12px 10px", width: "140px", color: "var(--muted)", textTransform: "uppercase", fontSize: "11px" }}>Dimension</th>
+                  <th style={{ padding: "12px 10px", width: "320px", color: "var(--ink)", fontSize: "13px", fontWeight: 700 }}>{leftBranch?.name ?? "Branch A"}</th>
+                  <th style={{ padding: "12px 10px", width: "320px", color: "var(--accent)", fontSize: "13px", fontWeight: 700 }}>{rightBranch?.name ?? "Branch B"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Reason</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.reason ?? "--"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.reason ?? "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Target Customer</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.changedTargetCustomer || project.targetCustomer}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.changedTargetCustomer || project.targetCustomer}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Value Proposition</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.changedValueProposition || "--"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.changedValueProposition || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Assumptions Changed</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.assumptionsChanged.join(", ") || "Baseline"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.assumptionsChanged.join(", ") || "None"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Unresolved Question</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.unresolvedQuestion || "--"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.unresolvedQuestion || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Intended Test</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.intendedExperiment || "--"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.intendedExperiment || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Confidence</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.confidence ?? project.confidence}%</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600, color: "var(--accent)" }}>{rightBranch?.confidence ?? project.confidence}%</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "12px 10px", fontWeight: 700 }}>Status</td>
+                  <td style={{ padding: "12px 10px" }}><span className="status status-promising">{leftBranch?.status ?? "testing"}</span></td>
+                  <td style={{ padding: "12px 10px" }}><span className="status status-strong">{rightBranch?.status ?? "testing"}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
+            <button type="button" className="primary-action" onClick={() => setIsCompareOpen(false)}>
+              Close
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

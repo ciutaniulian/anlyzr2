@@ -85,6 +85,7 @@ describe("Domain Engine: verdictEngine & projectIntegrity", () => {
     experiments: [],
     landingPages: [],
     prospects: [],
+    outreachMessages: [],
     campaigns: [],
     replyInsights: [],
     branches: [],

@@ -30,7 +30,18 @@ export function AppShell({
   const [isNavOpen, setIsNavOpen] = useState(false);
 
   return (
-    <div className="app-shell">
+    <>
+      <div className="ambient-background-canvas" aria-hidden="true">
+        <div className="ambient-orb orb-1" />
+        <div className="ambient-orb orb-2" />
+        <div className="ambient-orb orb-3" />
+        <div className="ambient-orb orb-4" />
+        <div className="ambient-orb orb-5" />
+        <div className="ambient-grid-pattern" />
+      </div>
+
+      <div className="app-shell">
+
       <Sidebar
         route={route}
         projects={projects}
@@ -62,8 +73,6 @@ export function AppShell({
           onNavigate={onNavigate}
         />
 
-
-
         {children}
       </main>
 
@@ -71,5 +80,6 @@ export function AppShell({
         <button type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setIsNavOpen(false)} />
       )}
     </div>
-  );
+  </>
+);
 }

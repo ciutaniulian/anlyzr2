@@ -2,7 +2,11 @@ export type Route =
   | { name: "home" }
   | { name: "projects" }
   | { name: "project"; projectId: string; tab: ProjectTab }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "login" }
+  | { name: "register" }
+  | { name: "forgot_password" }
+  | { name: "public_validation"; slug: string };
 
 export type ProjectTab = "overview" | "research" | "evidence" | "validate" | "branches" | "diagnosis" | "history";
 
@@ -16,10 +20,17 @@ export const projectTabs: Array<{ id: ProjectTab; label: string }> = [
   { id: "history", label: "History" },
 ];
 
-
 export function parseRoute(pathname: string): Route {
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length === 0) return { name: "home" };
+
+  if (segments[0] === "v" && segments[1]) {
+    return { name: "public_validation", slug: segments[1] };
+  }
+  if (segments[0] === "login") return { name: "login" };
+  if (segments[0] === "register") return { name: "register" };
+  if (segments[0] === "forgot-password") return { name: "forgot_password" };
+
   if (segments[0] === "projects" && segments[1]) {
     const tab = projectTabs.some((item) => item.id === segments[2]) ? (segments[2] as ProjectTab) : "overview";
     return { name: "project", projectId: segments[1], tab };

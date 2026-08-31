@@ -9,7 +9,7 @@ interface WorkspaceHomeViewProps {
   attentionCount?: number;
   onNavigate: (path: string) => void;
   onRunResearch?: (projectId: string) => Promise<BusinessProject>;
-  onCreateProject?: (draft: ProjectDraft) => Promise<void>;
+  onCreateProject?: (draft: ProjectDraft, destinationTabPath?: string) => Promise<void>;
 }
 
 export function WorkspaceHomeView({
@@ -60,16 +60,17 @@ export function WorkspaceHomeView({
       }
     }
 
+    const destinationPath = selectedAction === "validate" ? "/validate" : selectedAction === "research" ? "/research" : "/branches";
+
     if (targetProjectId) {
-      const tabPath = selectedAction === "validate" ? "/validate" : selectedAction === "research" ? "/research" : "/branches";
-      onNavigate(`/projects/${targetProjectId}${tabPath}`);
+      onNavigate(`/projects/${targetProjectId}${destinationPath}`);
       return;
     }
 
     setIsSubmitting(true);
     try {
       if (onCreateProject) {
-        await onCreateProject({ idea: ideaToSubmit, targetCustomer: customTarget || "Target audience" });
+        await onCreateProject({ idea: ideaToSubmit, targetCustomer: customTarget || "Target audience" }, destinationPath);
       } else {
         onNavigate("/projects");
       }
@@ -83,9 +84,10 @@ export function WorkspaceHomeView({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100%", margin: "-18px 0 -20px 0" }}>
+    <div className="workspace-home" style={{ display: "flex", flexDirection: "column", minHeight: "100%", margin: "-18px 0 -20px 0" }}>
       {/* Hero Section with Vibrant Gradient & Central Context Window */}
       <section
+        className="workspace-home-hero"
         style={{
           padding: "48px 24px 60px 24px",
           display: "flex",
@@ -132,7 +134,7 @@ export function WorkspaceHomeView({
             lineHeight: 1.2,
           }}
         >
-          What idea should we test?
+          What business idea are we validating?
         </h1>
 
         {/* Central Context Window / Input Box */}
@@ -191,7 +193,8 @@ export function WorkspaceHomeView({
                 color: "var(--muted)",
                 cursor: "pointer",
               }}
-              title="Select project scenario to attach evidence"
+              title="Create new business scenario"
+              aria-label="Create new business scenario"
               onClick={() => onNavigate("/projects")}
             >
               <Plus size={18} />
@@ -222,7 +225,7 @@ export function WorkspaceHomeView({
                 type="button"
                 className="primary-action"
                 style={{ height: "34px", padding: "0 14px", fontSize: "13px", borderRadius: "8px", gap: "6px" }}
-                disabled={!promptText.trim() && !isSubmitting}
+                disabled={!promptText.trim() || isSubmitting}
                 onClick={() => void handleAnalyzePrompt()}
               >
                 {isSubmitting ? "Analyzing..." : "Analyze"} <ArrowRight size={14} />
@@ -273,6 +276,7 @@ export function WorkspaceHomeView({
       >
         {/* Navigation & Filter Bar */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+          <h2 className="section-heading">Validation projects</h2>
           <div style={{ display: "flex", gap: "6px", background: "var(--surface-subtle)", padding: "4px", borderRadius: "10px" }}>
             <button
               type="button"

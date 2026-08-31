@@ -1,0 +1,71 @@
+import type { BusinessProject } from "../../domain/project";
+
+interface DecisionLoopRailProps {
+  project: BusinessProject;
+  onNavigate?: (path: string) => void;
+}
+
+export function DecisionLoopRail({ project, onNavigate }: DecisionLoopRailProps) {
+  const verifiedEvidenceCount = project.evidence.filter((item) =>
+    item.status === "verified" || item.status === "retrieved" || item.status === "user_supplied"
+  ).length;
+  const syntheticEvidenceCount = project.evidence.filter((item) =>
+    item.status === "synthetic" || item.status === "unverified" || item.status === "stale"
+  ).length;
+  const activeExperimentCount = project.experiments.filter((item) =>
+    item.status === "running" || item.status === "needs_review" || item.status === "draft"
+  ).length;
+  const resultCount =
+    project.experiments.filter((item) => item.status === "complete" || Boolean(item.actualOutcome)).length +
+    (project.replyInsights?.length ?? 0);
+  const contradictedHypothesesCount =
+    project.hypotheses?.filter((item) => item.status === "contradicted" || item.status === "invalidated").length ?? 0;
+
+  const stages = [
+    {
+      label: "Hypothesis",
+      value: `${project.hypotheses?.length ?? 1} tracked${contradictedHypothesesCount ? `, ${contradictedHypothesesCount} challenged` : ""}`,
+      path: `/projects/${project.id}`,
+    },
+    {
+      label: "Evidence",
+      value: `${verifiedEvidenceCount} verified, ${syntheticEvidenceCount} synthetic`,
+      path: `/projects/${project.id}/evidence`,
+    },
+    {
+      label: "Experiment",
+      value: activeExperimentCount ? `${activeExperimentCount} active` : `${project.experiments.length} logged`,
+      path: `/projects/${project.id}/validate`,
+    },
+    {
+      label: "Result",
+      value: resultCount ? `${resultCount} signals` : "Needs result",
+      path: `/projects/${project.id}/validate`,
+    },
+    {
+      label: "Decision",
+      value: `${project.decision.replaceAll("_", " ")} (${project.confidence}%)`,
+      path: `/projects/${project.id}/history`,
+    },
+  ];
+
+  return (
+    <nav className="decision-loop-rail" aria-label="Validation decision loop">
+      {stages.map((stage, index) => (
+        <button
+          key={stage.label}
+          type="button"
+          className="decision-loop-step"
+          onClick={() => onNavigate?.(stage.path)}
+          aria-label={`${stage.label}: ${stage.value}`}
+        >
+          <span className="decision-loop-index">{index + 1}</span>
+          <span className="decision-loop-copy">
+            <span>{stage.label}</span>
+            <strong>{stage.value}</strong>
+          </span>
+        </button>
+      ))}
+    </nav>
+  );
+}

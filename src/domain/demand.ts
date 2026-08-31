@@ -84,7 +84,9 @@ export interface Campaign {
 
 export interface OutreachMessage {
   id: string;
+  projectId?: string;
   prospectId: string;
+  campaignId?: string;
   subject: string;
   body: string;
   reviewState: "ready" | "needs_review" | "rejected" | "approved";
