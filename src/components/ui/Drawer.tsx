@@ -77,6 +77,8 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
     };
   }, [isOpen]);
 
+  const [settleDuration, setSettleDuration] = useState(240);
+
   function handlePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).closest("button, input, textarea, select, a")) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -114,6 +116,10 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
     if (dragOffset > 120 || projectedEndpoint > 180 || velocityRef.current > 0.4) {
       onClose();
     } else {
+      const distance = Math.abs(dragOffset);
+      const speed = Math.abs(velocityRef.current);
+      const dynamicDuration = Math.min(360, Math.max(140, Math.round(distance / Math.max(0.4, speed * 1.6))));
+      setSettleDuration(dynamicDuration);
       setDragOffset(0);
     }
   }
@@ -139,7 +145,7 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
         onPointerCancel={handlePointerUp}
         style={{
           width: "100%",
-          maxWidth: "480px",
+          maxWidth: "min(480px, 100vw)",
           height: "100vh",
           backgroundColor: "#ffffff",
           borderRadius: 0,
@@ -148,7 +154,7 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
           overflowY: "auto",
           boxShadow: "-8px 0 32px rgba(0,0,0,0.18)",
           transform: dragOffset > 0 || dragOffset < 0 ? `translate3d(${dragOffset}px, 0, 0)` : undefined,
-          transition: isDragging ? "none" : "transform 240ms cubic-bezier(0.16, 1, 0.3, 1)",
+          transition: isDragging ? "none" : `transform ${settleDuration}ms cubic-bezier(0.16, 1, 0.3, 1)`,
         }}
       >
         <header className="modal-dialog-header" style={{ userSelect: "none" }}>

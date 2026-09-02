@@ -1,6 +1,7 @@
 import { ChevronRight, Plus, Search } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
 import { projectTabs, type Route } from "../routes";
+import { isDemoMode } from "../../services/serviceFactory";
 
 interface TopStripProps {
   route: Route;
@@ -18,47 +19,47 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
 
   return (
     <header className="top-strip">
-      <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+      <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", flexWrap: "wrap", minWidth: 0 }}>
         <button
           type="button"
           onClick={() => onNavigate?.("/")}
-          style={{ background: "none", border: 0, padding: 0, color: "var(--muted)", fontWeight: 500, cursor: "pointer" }}
+          style={{ background: "none", border: 0, padding: 0, color: "var(--muted)", fontWeight: 500, cursor: "pointer", flexShrink: 0 }}
         >
           Workspace
         </button>
 
         {route.name === "home" && (
           <>
-            <ChevronRight size={13} style={{ color: "var(--faint)" }} />
+            <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <strong style={{ color: "var(--ink)", fontWeight: 600 }}>Home</strong>
           </>
         )}
 
         {route.name === "projects" && (
           <>
-            <ChevronRight size={13} style={{ color: "var(--faint)" }} />
+            <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <strong style={{ color: "var(--ink)", fontWeight: 600 }}>Business Scenarios</strong>
           </>
         )}
 
         {route.name === "settings" && (
           <>
-            <ChevronRight size={13} style={{ color: "var(--faint)" }} />
+            <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <strong style={{ color: "var(--ink)", fontWeight: 600 }}>Settings</strong>
           </>
         )}
 
         {route.name === "project" && (
           <>
-            <ChevronRight size={13} style={{ color: "var(--faint)" }} />
+            <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <button
               type="button"
               onClick={() => onNavigate?.("/projects")}
-              style={{ background: "none", border: 0, padding: 0, color: "var(--muted)", fontWeight: 500, cursor: "pointer" }}
+              style={{ background: "none", border: 0, padding: 0, color: "var(--muted)", fontWeight: 500, cursor: "pointer", flexShrink: 0 }}
             >
               Scenarios
             </button>
-            <ChevronRight size={13} style={{ color: "var(--faint)" }} />
+            <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <button
               type="button"
               onClick={() => project && onNavigate?.(`/projects/${project.id}`)}
@@ -69,6 +70,12 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
                 color: currentTabLabel ? "var(--muted)" : "var(--ink)",
                 fontWeight: currentTabLabel ? 500 : 600,
                 cursor: "pointer",
+                maxWidth: "min(200px, 32vw)",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                display: "inline-block",
+                verticalAlign: "bottom",
               }}
             >
               {project?.name ?? "Project"}
@@ -76,14 +83,14 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
 
             {currentTabLabel && (
               <>
-                <ChevronRight size={13} style={{ color: "var(--faint)" }} />
-                <strong style={{ color: "var(--ink)", fontWeight: 600 }}>{currentTabLabel}</strong>
+                <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
+                <strong style={{ color: "var(--ink)", fontWeight: 600, flexShrink: 0 }}>{currentTabLabel}</strong>
               </>
             )}
           </>
         )}
 
-        <span
+        {isDemoMode && <span
           style={{
             fontSize: "11.5px",
             fontWeight: 600,
@@ -97,7 +104,7 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
           title="Running in synthetic mode with mock services"
         >
           DEMO
-        </span>
+        </span>}
       </nav>
 
       <div className="top-actions">
@@ -113,4 +120,3 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
     </header>
   );
 }
-

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Branch, BusinessProject } from "../../domain/project";
 import type { CreateBranchPayload, UpdateBranchPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
+import { Button } from "../../components/ui/Button";
 
 interface BranchesViewProps {
   project: BusinessProject;
@@ -124,23 +125,25 @@ export function BranchesView({
           </div>
           <div style={{ display: "flex", gap: "8px" }}>
             {project.branches.length > 1 && (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
                 onClick={() => setIsCompareOpen(true)}
                 style={{ fontSize: "12px", padding: "6px 12px" }}
               >
                 Compare branches
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
-              className="primary-action"
+              variant="primary"
               disabled={isWorking}
-              style={{ fontSize: "12px", gap: "6px" }}
+              icon={<GitBranch size={14} />}
+              style={{ fontSize: "12px" }}
               onClick={openCreateModal}
             >
-              <GitBranch size={14} /> New branch
-            </button>
+              New branch
+            </Button>
           </div>
         </header>
 
@@ -244,61 +247,81 @@ export function BranchesView({
 
                   {/* Right Status & Actions Column */}
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
-                    <span style={{ fontSize: "13px", color: "var(--accent)", fontWeight: 800 }}>
+                    <span
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        background: "rgba(0, 113, 227, 0.08)",
+                        color: "var(--accent)",
+                        border: "1px solid rgba(0, 113, 227, 0.18)",
+                        padding: "3px 10px",
+                        borderRadius: "980px",
+                        letterSpacing: "0.01em",
+                      }}
+                    >
                       {branch.confidence}% confidence
                     </span>
 
-                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
                       {!isPromoted && onPromoteBranch && (
-                        <button
+                        <Button
                           type="button"
-                          className="primary-action"
-                          style={{ fontSize: "11px", padding: "3px 8px", gap: "4px" }}
+                          variant="primary"
+                          icon={<Sparkles size={13} />}
+                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                           onClick={() => void onPromoteBranch(project.id, branch.id).then(() => onNotice(`Promoted "${branch.name}" to active direction.`))}
                         >
-                          <Sparkles size={12} /> Promote
-                        </button>
+                          Promote
+                        </Button>
                       )}
 
                       {onUpdateBranchStatus && (
                         <>
                           {isPaused ? (
-                            <button
+                            <Button
                               type="button"
-                              style={{ fontSize: "11px", padding: "3px 8px" }}
+                              variant="secondary"
+                              icon={<Play size={12} />}
+                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() => void onUpdateBranchStatus(project.id, branch.id, "testing").then(() => onNotice("Branch resumed."))}
                             >
-                              <Play size={11} /> Resume
-                            </button>
+                              Resume
+                            </Button>
                           ) : (
-                            <button
+                            <Button
                               type="button"
-                              style={{ fontSize: "11px", padding: "3px 8px" }}
+                              variant="secondary"
+                              icon={<Pause size={12} />}
+                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() => void onUpdateBranchStatus(project.id, branch.id, "paused").then(() => onNotice("Branch paused."))}
                             >
-                              <Pause size={11} /> Pause
-                            </button>
+                              Pause
+                            </Button>
                           )}
 
                           {!isRejected && (
-                            <button
+                            <Button
                               type="button"
-                              style={{ fontSize: "11px", padding: "3px 8px", color: "var(--bad)" }}
+                              variant="danger"
+                              icon={<XCircle size={12} />}
+                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() => void onUpdateBranchStatus(project.id, branch.id, "rejected").then(() => onNotice("Branch marked rejected (history preserved)."))}
                             >
-                              <XCircle size={11} /> Reject
-                            </button>
+                              Reject
+                            </Button>
                           )}
                         </>
                       )}
 
-                      <button
+                      <Button
                         type="button"
-                        style={{ fontSize: "11px", padding: "3px 8px" }}
+                        variant="secondary"
+                        icon={<Edit2 size={12} />}
+                        style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                         onClick={() => openEditModal(branch)}
                       >
-                        <Edit2 size={11} /> Edit
-                      </button>
+                        Edit
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -402,12 +425,12 @@ export function BranchesView({
             </div>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-              <button type="button" onClick={() => setIsCreateOpen(false)}>
+              <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="primary-action" disabled={isWorking}>
+              </Button>
+              <Button type="submit" variant="primary" disabled={isWorking}>
                 {isWorking ? "Saving..." : editingBranch ? "Save changes" : "Create Branch"}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -494,9 +517,9 @@ export function BranchesView({
             </table>
           </div>
           <div style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
-            <button type="button" className="primary-action" onClick={() => setIsCompareOpen(false)}>
+            <Button type="button" variant="primary" onClick={() => setIsCompareOpen(false)}>
               Close
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

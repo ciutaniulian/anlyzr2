@@ -1,0 +1,8 @@
+dev\analyzr\validation\scoring\ValidationScorerTest.class
+dev\analyzr\BusinessInvariantsTest.class
+dev\analyzr\controlplane\ControlPlanePersistenceIntegrationTest.class
+dev\analyzr\api\project\ProjectServiceTest.class
+dev\analyzr\api\auth\AuthSecurityIntegrationTest.class
+dev\analyzr\PostgresCompatibilityTest.class
+dev\analyzr\config\JwtPropertiesTest.class
+dev\analyzr\controlplane\ControlPlaneServiceTest.class

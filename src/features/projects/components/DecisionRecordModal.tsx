@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { BusinessProject, DecisionState } from "../../../domain/project";
 import type { RecordDecisionPayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
+import { Button } from "../../../components/ui/Button";
+import { RotateCcw } from "lucide-react";
 
 interface DecisionRecordModalProps {
   isOpen: boolean;
@@ -27,6 +29,15 @@ export function DecisionRecordModal({
   const [strongestContradiction, setStrongestContradiction] = useState(provenance?.strongestContradiction ?? "");
   const [biggestUnknown, setBiggestUnknown] = useState(provenance?.biggestUnknown ?? "");
   const [nextAction, setNextAction] = useState(provenance?.nextRecommendedAction ?? "");
+
+  const isOverrideActive = decision !== recommendedDecision;
+
+  function handleResetToEngine() {
+    setDecision(recommendedDecision);
+    if (provenance?.verdictReason) {
+      setReason(provenance.verdictReason);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -61,18 +72,34 @@ export function DecisionRecordModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
             fontSize: "12.5px",
           }}
         >
-          <span>
-            System Recommended Verdict:{" "}
-            <strong style={{ textTransform: "uppercase", color: "var(--accent)" }}>
-              {recommendedDecision.replaceAll("_", " ")}
-            </strong>
-          </span>
-          <span style={{ color: "var(--muted)", fontSize: "11.5px" }}>
-            Confidence: <strong>{project.confidence}%</strong>
-          </span>
+          <div>
+            <span>
+              System Recommended Verdict:{" "}
+              <strong style={{ textTransform: "uppercase", color: "var(--accent)" }}>
+                {recommendedDecision.replaceAll("_", " ")}
+              </strong>
+            </span>
+            <span style={{ color: "var(--muted)", fontSize: "11.5px", marginLeft: "8px" }}>
+              (Confidence: <strong>{project.confidence}%</strong>)
+            </span>
+          </div>
+
+          {isOverrideActive && (
+            <Button
+              type="button"
+              variant="ghost"
+              icon={<RotateCcw size={12} />}
+              style={{ fontSize: "11.5px", padding: "2px 8px" }}
+              onClick={handleResetToEngine}
+            >
+              Reset to Engine Recommendation
+            </Button>
+          )}
         </div>
 
         <label>
@@ -141,12 +168,12 @@ export function DecisionRecordModal({
         </div>
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "14px" }}>
-          <button type="button" onClick={onClose} disabled={isWorking}>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isWorking}>
             Cancel
-          </button>
-          <button type="submit" className="primary-action" disabled={isWorking || !reason.trim()}>
+          </Button>
+          <Button type="submit" variant="primary" disabled={isWorking || !reason.trim()}>
             {isWorking ? "Saving decision..." : "Confirm & Record Decision"}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

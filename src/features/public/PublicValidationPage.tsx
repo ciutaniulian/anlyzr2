@@ -1,18 +1,20 @@
 import { ArrowRight, CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { IPublicValidationService, PublicCtaSubmissionPayload, PublicValidationPageDto } from "../../services/contracts";
-import { mockPublicValidationService } from "../../services/mock/publicValidationService";
+import { activePublicValidationService } from "../../services/serviceFactory";
 import { Modal } from "../../components/ui/Modal";
 
 interface PublicValidationPageProps {
   slug: string;
   service?: IPublicValidationService;
+  isPreview?: boolean;
   onNavigate: (path: string) => void;
 }
 
 export function PublicValidationPage({
   slug,
-  service = mockPublicValidationService,
+  service = activePublicValidationService,
+  isPreview,
   onNavigate,
 }: PublicValidationPageProps) {
   const [data, setData] = useState<PublicValidationPageDto | null>(null);
@@ -23,6 +25,9 @@ export function PublicValidationPage({
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isPreviewMode =
+    isPreview ?? (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "true");
 
   useEffect(() => {
     let isCancelled = false;
@@ -154,46 +159,48 @@ export function PublicValidationPage({
         flexDirection: "column",
       }}
     >
-      {/* Top Banner indicating public validation preview & switch back to private workspace */}
-      <div
-        style={{
-          background: "#1d1d1f",
-          color: "rgba(255, 255, 255, 0.8)",
-          padding: "8px 20px",
-          fontSize: "12px",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "10px",
-        }}
-      >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-          <Sparkles size={13} color="#0071e3" />
-          <strong>Analyzr Public Validation Preview</strong> · Live visitor simulation active
-        </span>
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <span style={{ opacity: 0.7 }}>
-            Visitors: <strong>{matchedPage.visitorCount || 1}</strong> · Signups: <strong>{matchedPage.signupCount || 0}</strong>
+      {/* Top Banner indicating public validation preview (rendered ONLY in preview mode) */}
+      {isPreviewMode && (
+        <div
+          style={{
+            background: "#1d1d1f",
+            color: "rgba(255, 255, 255, 0.8)",
+            padding: "8px 20px",
+            fontSize: "12px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <Sparkles size={13} color="#0071e3" />
+            <strong>Analyzr Public Validation Preview</strong> · Live visitor simulation active
           </span>
-          <button
-            type="button"
-            onClick={() => onNavigate("/projects")}
-            style={{
-              background: "rgba(255, 255, 255, 0.15)",
-              color: "#ffffff",
-              border: "none",
-              padding: "3px 10px",
-              borderRadius: "4px",
-              fontSize: "11px",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Open in Workspace &rarr;
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <span style={{ opacity: 0.7 }}>
+              Visitors: <strong>{matchedPage.visitorCount || 1}</strong> · Signups: <strong>{matchedPage.signupCount || 0}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate("/projects")}
+              style={{
+                background: "rgba(255, 255, 255, 0.15)",
+                color: "#ffffff",
+                border: "none",
+                padding: "3px 10px",
+                borderRadius: "4px",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Open in Workspace &rarr;
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Hero Section */}
       <main style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "64px 24px 80px 24px" }}>

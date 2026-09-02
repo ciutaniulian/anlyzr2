@@ -316,8 +316,8 @@ export interface IProjectService {
 }
 
 export interface IAuthService {
-  login(email: string, password?: string): Promise<AuthSession>;
-  register(name: string, email: string, password?: string): Promise<AuthSession>;
+  login(email: string, password: string): Promise<AuthSession>;
+  register(name: string, email: string, password: string): Promise<AuthSession>;
   logout(): Promise<void>;
   getSession(): Promise<AuthSession | null>;
 }

@@ -1,5 +1,8 @@
 export type Route =
   | { name: "home" }
+  | { name: "landing" }
+  | { name: "pricing" }
+  | { name: "onboarding" }
   | { name: "projects" }
   | { name: "project"; projectId: string; tab: ProjectTab }
   | { name: "settings" }
@@ -21,7 +24,9 @@ export const projectTabs: Array<{ id: ProjectTab; label: string }> = [
 ];
 
 export function parseRoute(pathname: string): Route {
-  const segments = pathname.split("/").filter(Boolean);
+  // Strip query strings or hash if present in pathname argument
+  const cleanPath = pathname.split("?")[0].split("#")[0];
+  const segments = cleanPath.split("/").filter(Boolean);
   if (segments.length === 0) return { name: "home" };
 
   if (segments[0] === "v" && segments[1]) {
@@ -30,6 +35,10 @@ export function parseRoute(pathname: string): Route {
   if (segments[0] === "login") return { name: "login" };
   if (segments[0] === "register") return { name: "register" };
   if (segments[0] === "forgot-password") return { name: "forgot_password" };
+  if (segments[0] === "pricing") return { name: "pricing" };
+  if (segments[0] === "onboarding") return { name: "onboarding" };
+  if (segments[0] === "landing") return { name: "landing" };
+  if (segments[0] === "workspace") return { name: "home" };
 
   if (segments[0] === "projects" && segments[1]) {
     const tab = projectTabs.some((item) => item.id === segments[2]) ? (segments[2] as ProjectTab) : "overview";

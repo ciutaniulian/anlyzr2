@@ -104,7 +104,7 @@ export function Modal({
   if (!shouldRender || typeof document === "undefined") return null;
 
   const styleObj: CSSProperties & { [key: string]: string | number } = {
-    maxWidth,
+    maxWidth: `min(${maxWidth}, calc(100vw - 24px))`,
     width: "100%",
     margin: "auto",
     "--origin-x": computedOrigin.x,

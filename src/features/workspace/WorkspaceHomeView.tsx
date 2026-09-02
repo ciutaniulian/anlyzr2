@@ -1,7 +1,14 @@
-import { ArrowRight, ChevronRight, Lightbulb, Plus, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronRight,
+  Lightbulb,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
 import { Tooltip } from "../../components/ui/Tooltip";
+import { EmptyState } from "../../components/ui/EmptyState";
 
 interface WorkspaceHomeViewProps {
   projects: BusinessProject[];
@@ -12,84 +19,71 @@ interface WorkspaceHomeViewProps {
   onCreateProject?: (draft: ProjectDraft, destinationTabPath?: string) => Promise<void>;
 }
 
+type ActionMode = "research" | "validate" | "explore";
+
 export function WorkspaceHomeView({
   projects,
   onNavigate,
   onCreateProject,
 }: WorkspaceHomeViewProps) {
   const [promptText, setPromptText] = useState("");
-  const [selectedAction, setSelectedAction] = useState<"validate" | "research" | "pivot">("validate");
-  const [activeTab, setActiveTab] = useState<"all" | "my" | "recent" | "templates">("all");
+  const [actionMode, setActionMode] = useState<ActionMode>("validate");
+  const [isContextExpanded, setIsContextExpanded] = useState(false);
+  const [targetAudience, setTargetAudience] = useState("");
+  const [marketGeography, setMarketGeography] = useState("");
+  const [activeTab, setActiveTab] = useState<"all" | "active" | "recent">("all");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const suggestions = [
-    { label: "AI invoice reconciliation", target: "Construction sub-contractors" },
-    { label: "Campus roommate finder", target: "University students" },
-    { label: "Local handyman marketplace", target: "Suburban homeowners" },
-    { label: "Home fitness for busy parents", target: "Parents with young children" },
+    { label: "AI invoice reconciliation", target: "Construction sub-contractors", geo: "US regional firms", mode: "validate" as const },
+    { label: "Campus roommate finder", target: "University students", geo: "North America campuses", mode: "research" as const },
+    { label: "Local handyman marketplace", target: "Suburban homeowners", geo: "Suburban metros", mode: "explore" as const },
+    { label: "Home fitness for busy parents", target: "Parents with young children", geo: "Global remote", mode: "validate" as const },
   ];
 
   const filteredProjects = projects.filter((p) => {
-    if (activeTab === "my") return p.stage === "validation" || p.stage === "building" || p.stage === "demand_testing";
+    if (activeTab === "active") return p.stage === "validation" || p.stage === "building" || p.stage === "demand_testing";
     if (activeTab === "recent") return true;
     return true;
-  }).slice(0, activeTab === "recent" ? 3 : projects.length);
+  }).slice(0, activeTab === "recent" ? 4 : projects.length);
 
-  async function handleAnalyzePrompt(customIdea?: string, customTarget?: string) {
-    const ideaToSubmit = (customIdea || promptText).trim();
+  async function handleAnalyzePrompt() {
+    const ideaToSubmit = promptText.trim();
     if (!ideaToSubmit || isSubmitting) return;
 
-    let targetProjectId = "";
-
-    const ideaLower = ideaToSubmit.toLowerCase();
-    if (ideaLower.includes("invoice reconciliation")) {
-      const b2b = projects.find((p) => p.id === "proj-b2b");
-      if (b2b) {
-        targetProjectId = b2b.id;
-      }
-    }
-
-    if (!targetProjectId) {
-      const existingMatch = projects.find(
-        (p) =>
-          p.name.toLowerCase().includes(ideaLower) ||
-          ideaLower.includes(p.name.toLowerCase())
-      );
-      if (existingMatch) {
-        targetProjectId = existingMatch.id;
-      }
-    }
-
-    const destinationPath = selectedAction === "validate" ? "/validate" : selectedAction === "research" ? "/research" : "/branches";
-
-    if (targetProjectId) {
-      onNavigate(`/projects/${targetProjectId}${destinationPath}`);
-      return;
-    }
-
+    setErrorMessage(null);
     setIsSubmitting(true);
+
+    const destinationPath =
+      actionMode === "validate"
+        ? "/validate"
+        : actionMode === "research"
+        ? "/research"
+        : "/branches";
+
+    const combinedTarget = [targetAudience.trim(), marketGeography.trim()].filter(Boolean).join(" · ") || "Target audience";
+
     try {
       if (onCreateProject) {
-        await onCreateProject({ idea: ideaToSubmit, targetCustomer: customTarget || "Target audience" }, destinationPath);
+        await onCreateProject({ idea: ideaToSubmit, targetCustomer: combinedTarget }, destinationPath);
       } else {
         onNavigate("/projects");
       }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to analyze idea. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  function stageLabel(stage: string) {
-    return stage.replaceAll("_", " ");
-  }
-
   return (
-    <div className="workspace-home" style={{ display: "flex", flexDirection: "column", minHeight: "100%", margin: "-18px 0 -20px 0" }}>
-      {/* Hero Section with Vibrant Gradient & Central Context Window */}
+    <div className="workspace-home" style={{ display: "flex", flexDirection: "column", minHeight: "100%", gap: "24px" }}>
+      {/* 1. HERO COMPOSER LAUNCHPAD */}
       <section
         className="workspace-home-hero"
         style={{
-          padding: "48px 24px 60px 24px",
+          padding: "36px 20px 24px 20px",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -97,66 +91,64 @@ export function WorkspaceHomeView({
           position: "relative",
         }}
       >
-        {/* Top Connector Badge */}
-        <button
-          type="button"
+        {/* Subtle Tagline */}
+        <div
           style={{
             display: "inline-flex",
             alignItems: "center",
             gap: "8px",
-            padding: "6px 16px",
+            padding: "4px 12px",
             borderRadius: "999px",
-            background: "rgba(255, 255, 255, 0.85)",
-            backdropFilter: "blur(12px)",
-            border: "1px solid rgba(255, 255, 255, 0.6)",
+            background: "var(--surface)",
+            border: "1px solid var(--line)",
             fontSize: "12px",
             fontWeight: 600,
-            color: "var(--ink)",
-            marginBottom: "28px",
-            cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.04)",
+            color: "var(--muted)",
+            marginBottom: "16px",
           }}
-          onClick={() => onNavigate("/settings")}
         >
-          <Sparkles size={14} style={{ color: "var(--accent)" }} />
-          <span>Demo integrations</span>
-          <ArrowRight size={12} style={{ opacity: 0.6 }} />
-        </button>
+          <Sparkles size={13} style={{ color: "var(--accent)" }} />
+          <span>Decision workspace for founders & product teams</span>
+        </div>
 
         {/* Hero Title */}
         <h1
           style={{
-            fontSize: "36px",
+            fontSize: "32px",
             fontWeight: 800,
-            letterSpacing: 0,
-            margin: "0 0 28px 0",
+            letterSpacing: "-0.02em",
+            margin: "0 0 8px 0",
             color: "var(--ink)",
-            lineHeight: 1.2,
+            lineHeight: 1.25,
           }}
         >
           What business idea are we validating?
         </h1>
 
-        {/* Central Context Window / Input Box */}
+        <p style={{ fontSize: "14.5px", color: "var(--muted)", margin: "0 0 24px 0", maxWidth: "560px", lineHeight: 1.5 }}>
+          What do you want to understand? Test market demand, unpick customer pain, challenge assumptions, and decide whether to Build, Pivot, or Stop.
+        </p>
+
+        {/* Central Context Window / Composer Box */}
         <div
           style={{
             width: "100%",
-            maxWidth: "680px",
-            background: "rgba(255, 255, 255, 0.95)",
-            backdropFilter: "blur(20px)",
-            border: "1px solid rgba(255, 255, 255, 0.8)",
+            maxWidth: "700px",
+            background: "var(--surface-solid, #ffffff)",
+            border: "1.5px solid var(--line-strong, rgba(0,0,0,0.14))",
             borderRadius: "16px",
             padding: "16px 20px",
-            boxShadow: "0 20px 40px rgba(31, 94, 255, 0.08), 0 1px 3px rgba(0,0,0,0.05)",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04)",
             display: "flex",
             flexDirection: "column",
             gap: "12px",
+            textAlign: "left",
             transition: "box-shadow 0.2s ease, border-color 0.2s ease",
           }}
         >
           <textarea
             aria-label="Ask Analyzr prompt input"
-            rows={2}
+            rows={3}
             value={promptText}
             onChange={(e) => setPromptText(e.target.value)}
             onKeyDown={(e) => {
@@ -175,56 +167,182 @@ export function WorkspaceHomeView({
               color: "var(--ink)",
               resize: "none",
               lineHeight: 1.5,
+              padding: 0,
             }}
           />
 
-          {/* Context Window Bottom Toolbar */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "8px", borderTop: "1px solid var(--surface-subtle)" }}>
+          {/* Progressive Context Drawer */}
+          {isContextExpanded && (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "12px",
+                paddingTop: "12px",
+                borderTop: "1px dashed var(--line)",
+              }}
+            >
+              <div>
+                <label style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: "4px" }}>
+                  <span>Target Audience / ICP</span>
+                  <input
+                    type="text"
+                    value={targetAudience}
+                    onChange={(e) => setTargetAudience(e.target.value)}
+                    placeholder="e.g. Construction project controllers"
+                    style={{
+                      fontSize: "13px",
+                      padding: "6px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--line)",
+                      background: "var(--surface)",
+                      width: "100%",
+                      marginTop: "4px",
+                    }}
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: "4px" }}>
+                  <span>Geography / Market Context</span>
+                  <input
+                    type="text"
+                    value={marketGeography}
+                    onChange={(e) => setMarketGeography(e.target.value)}
+                    placeholder="e.g. US regional subcontractors"
+                    style={{
+                      fontSize: "13px",
+                      padding: "6px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--line)",
+                      background: "var(--surface)",
+                      width: "100%",
+                      marginTop: "4px",
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Toolbar: Context Toggle + Action Selector + Analyze CTA */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingTop: "10px",
+              borderTop: "1px solid var(--line)",
+              flexWrap: "wrap",
+              gap: "10px",
+            }}
+          >
             <button
               type="button"
+              onClick={() => setIsContextExpanded((prev) => !prev)}
               style={{
-                background: "var(--surface-subtle)",
+                background: "none",
                 border: "none",
-                width: "32px",
-                height: "32px",
-                borderRadius: "8px",
-                display: "grid",
-                placeItems: "center",
+                padding: "4px 8px",
+                fontSize: "12.5px",
+                fontWeight: 600,
                 color: "var(--muted)",
                 cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
               }}
-              title="Create new business scenario"
-              aria-label="Create new business scenario"
-              onClick={() => onNavigate("/projects")}
             >
-              <Plus size={18} />
+              <Plus size={14} style={{ transform: isContextExpanded ? "rotate(45deg)" : "none", transition: "transform 0.2s ease" }} />
+              <span>{isContextExpanded ? "Hide extra context" : "Add target customer context"}</span>
             </button>
 
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <select
-                aria-label="Select validation action"
-                value={selectedAction}
-                onChange={(e) => setSelectedAction(e.target.value as "validate" | "research" | "pivot")}
+              {/* Action Mode Pills */}
+              <div
                 style={{
+                  display: "flex",
+                  gap: "2px",
                   background: "var(--surface-subtle)",
-                  border: "none",
+                  padding: "3px",
                   borderRadius: "8px",
-                  padding: "6px 12px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "var(--ink)",
-                  cursor: "pointer",
                 }}
               >
-                <option value="validate">Validate</option>
-                <option value="research">Research</option>
-                <option value="pivot">Pivot</option>
-              </select>
+                <Tooltip
+                  title="Market Research"
+                  content="Understand the market size, competitors, customer pains, and existing alternatives."
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActionMode("research")}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "6px",
+                      border: "none",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      background: actionMode === "research" ? "var(--surface-solid, #ffffff)" : "transparent",
+                      color: actionMode === "research" ? "var(--accent, #0071e3)" : "var(--muted)",
+                      boxShadow: actionMode === "research" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Research
+                  </button>
+                </Tooltip>
+
+                <Tooltip
+                  title="Validate Assumptions"
+                  content="Test whether an assumption is supported by evidence, customer interviews, and outreach."
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActionMode("validate")}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "6px",
+                      border: "none",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      background: actionMode === "validate" ? "var(--surface-solid, #ffffff)" : "transparent",
+                      color: actionMode === "validate" ? "var(--accent, #0071e3)" : "var(--muted)",
+                      boxShadow: actionMode === "validate" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Validate
+                  </button>
+                </Tooltip>
+
+                <Tooltip
+                  title="Explore Alternatives"
+                  content="Find stronger positioning, higher-urgency customer segments, or business model pivots."
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActionMode("explore")}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "6px",
+                      border: "none",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      background: actionMode === "explore" ? "var(--surface-solid, #ffffff)" : "transparent",
+                      color: actionMode === "explore" ? "var(--accent, #0071e3)" : "var(--muted)",
+                      boxShadow: actionMode === "explore" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Alternatives
+                  </button>
+                </Tooltip>
+              </div>
 
               <button
                 type="button"
                 className="primary-action"
-                style={{ height: "34px", padding: "0 14px", fontSize: "13px", borderRadius: "8px", gap: "6px" }}
+                style={{ height: "36px", padding: "0 16px", fontSize: "13px", gap: "6px" }}
                 disabled={!promptText.trim() || isSubmitting}
                 onClick={() => void handleAnalyzePrompt()}
               >
@@ -234,173 +352,210 @@ export function WorkspaceHomeView({
           </div>
         </div>
 
-        {/* Text Suggestion Pills */}
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", maxWidth: "680px", marginTop: "20px" }}>
+        {/* Error message */}
+        {errorMessage && (
+          <div
+            role="alert"
+            style={{
+              marginTop: "12px",
+              padding: "10px 16px",
+              borderRadius: "10px",
+              background: "var(--bad-soft, rgba(255, 59, 48, 0.12))",
+              color: "var(--bad, #ff3b30)",
+              fontSize: "13px",
+              fontWeight: 500,
+              maxWidth: "700px",
+              textAlign: "left",
+            }}
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        {/* Suggestion Chips — DO NOT IMMEDIATELY EXECUTE! Populates prompt for inspection */}
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", maxWidth: "700px", marginTop: "16px" }}>
+          <span style={{ fontSize: "12px", color: "var(--muted)", alignSelf: "center", marginRight: "2px" }}>
+            Try an idea:
+          </span>
           {suggestions.map((item) => (
             <button
               key={item.label}
               type="button"
+              disabled={isSubmitting}
               style={{
-                background: "rgba(255, 255, 255, 0.75)",
-                backdropFilter: "blur(8px)",
+                background: "var(--surface)",
                 border: "1px solid var(--line)",
                 borderRadius: "999px",
-                padding: "6px 14px",
+                padding: "5px 12px",
                 fontSize: "12px",
                 color: "var(--ink)",
-                cursor: "pointer",
+                cursor: isSubmitting ? "not-allowed" : "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
                 transition: "all 0.15s ease",
               }}
               onClick={() => {
                 setPromptText(item.label);
-                void handleAnalyzePrompt(item.label, item.target);
+                setTargetAudience(item.target);
+                setMarketGeography(item.geo);
+                setActionMode(item.mode);
+                setIsContextExpanded(true);
+                setErrorMessage(null);
               }}
             >
-              <Lightbulb size={13} /> {item.label}
+              <Lightbulb size={12} style={{ color: "var(--accent)" }} /> {item.label}
             </button>
           ))}
         </div>
       </section>
 
-      {/* Bottom Curved Surface Panel (Rising Panel Layout) */}
+      {/* 2. RECENT SCENARIOS / PROJECT LIBRARY OVERVIEW */}
       <section
+        className="panel"
         style={{
-          marginTop: "auto",
+          borderRadius: "16px",
+          padding: "24px",
           background: "var(--surface)",
-          borderTopLeftRadius: "24px",
-          borderTopRightRadius: "24px",
-          borderTop: "1px solid var(--line)",
-          padding: "24px 28px 40px 28px",
-          boxShadow: "0 -10px 30px rgba(0, 0, 0, 0.03)",
+          border: "1px solid var(--line)",
         }}
       >
-        {/* Navigation & Filter Bar */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
-          <h2 className="section-heading">Validation projects</h2>
-          <div style={{ display: "flex", gap: "6px", background: "var(--surface-subtle)", padding: "4px", borderRadius: "10px" }}>
-            <button
-              type="button"
-              style={{
-                padding: "6px 14px",
-                borderRadius: "7px",
-                border: "none",
-                fontSize: "13px",
-                fontWeight: 600,
-                background: activeTab === "all" ? "var(--surface)" : "transparent",
-                color: activeTab === "all" ? "var(--ink)" : "var(--muted)",
-                boxShadow: activeTab === "all" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                cursor: "pointer",
-              }}
-              onClick={() => setActiveTab("all")}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              style={{
-                padding: "6px 14px",
-                borderRadius: "7px",
-                border: "none",
-                fontSize: "13px",
-                fontWeight: 600,
-                background: activeTab === "my" ? "var(--surface)" : "transparent",
-                color: activeTab === "my" ? "var(--ink)" : "var(--muted)",
-                boxShadow: activeTab === "my" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                cursor: "pointer",
-              }}
-              onClick={() => setActiveTab("my")}
-            >
-              Active
-            </button>
-            <button
-              type="button"
-              style={{
-                padding: "6px 14px",
-                borderRadius: "7px",
-                border: "none",
-                fontSize: "13px",
-                fontWeight: 600,
-                background: activeTab === "recent" ? "var(--surface)" : "transparent",
-                color: activeTab === "recent" ? "var(--ink)" : "var(--muted)",
-                boxShadow: activeTab === "recent" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                cursor: "pointer",
-              }}
-              onClick={() => setActiveTab("recent")}
-            >
-              Recent
-            </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
+          <div>
+            <h2 style={{ fontSize: "17px", margin: 0, fontWeight: 700 }}>Your Business Scenarios</h2>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{projects.length} tracked projects</span>
           </div>
 
-          <button
-            type="button"
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--accent)",
-              fontSize: "13px",
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-            }}
-            onClick={() => onNavigate("/projects")}
-          >
-            Browse all <ChevronRight size={14} />
-          </button>
-        </div>
+          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: "2px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setActiveTab("all")}
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: "6px",
+                  border: "none",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  background: activeTab === "all" ? "var(--surface-solid, #ffffff)" : "transparent",
+                  color: activeTab === "all" ? "var(--ink)" : "var(--muted)",
+                  cursor: "pointer",
+                }}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("active")}
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: "6px",
+                  border: "none",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  background: activeTab === "active" ? "var(--surface-solid, #ffffff)" : "transparent",
+                  color: activeTab === "active" ? "var(--ink)" : "var(--muted)",
+                  cursor: "pointer",
+                }}
+              >
+                Active
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("recent")}
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: "6px",
+                  border: "none",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  background: activeTab === "recent" ? "var(--surface-solid, #ffffff)" : "transparent",
+                  color: activeTab === "recent" ? "var(--ink)" : "var(--muted)",
+                  cursor: "pointer",
+                }}
+              >
+                Recent
+              </button>
+            </div>
 
-        {/* Project Cards Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
-          {filteredProjects.map((project) => (
             <button
-              key={project.id}
               type="button"
+              onClick={() => onNavigate("/projects")}
               style={{
-                border: "1px solid var(--line)",
-                borderRadius: "12px",
-                background: "var(--surface)",
-                padding: "16px",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                height: "160px",
+                background: "none",
+                border: "none",
+                color: "var(--accent)",
+                fontSize: "12.5px",
+                fontWeight: 600,
                 cursor: "pointer",
-                transition: "all 0.18s ease",
-                boxShadow: "0 2px 6px rgba(0, 0, 0, 0.02)",
-                textAlign: "left",
-                width: "100%",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                marginLeft: "8px",
               }}
-              onClick={() => onNavigate(`/projects/${project.id}`)}
             >
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
-                  <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
-                    {stageLabel(project.stage)}
-                  </span>
-                  <Tooltip content="Confidence score (0-100%) represents validated evidence strength against customer & market risk.">
-                    <strong style={{ fontSize: "12px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
-                  </Tooltip>
-                </div>
-                <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {project.name}
-                </h3>
-                <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.4 }}>
-                  {project.currentHypothesis.statement}
-                </p>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--surface-subtle)" }}>
-                <Tooltip content="Structured decision verdict: Build (proceed), Test More (collect data), Pivot (change hypothesis), or Stop.">
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}><strong>{project.decision.replaceAll("_", " ").toUpperCase()}</strong></span>
-                </Tooltip>
-                <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
-                  Inspect <ChevronRight size={12} />
-                </span>
-              </div>
+              Browse all <ChevronRight size={14} />
             </button>
-          ))}
+          </div>
         </div>
+
+        {filteredProjects.length === 0 ? (
+          <EmptyState
+            title="No business scenarios yet"
+            description="Describe an idea above or create a project to start gathering evidence and testing customer willingness to pay."
+            actionLabel="Start a new scenario"
+            onAction={() => onNavigate("/onboarding")}
+          />
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "16px" }}>
+            {filteredProjects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => onNavigate(`/projects/${project.id}`)}
+                style={{
+                  border: "1px solid var(--line)",
+                  borderRadius: "12px",
+                  background: "var(--surface)",
+                  padding: "16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  minHeight: "160px",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  transition: "all 0.16s ease",
+                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.02)",
+                  width: "100%",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                    <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
+                      {project.stage.replaceAll("_", " ")}
+                    </span>
+                    <strong style={{ fontSize: "12.5px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+                  </div>
+                  <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {project.name}
+                  </h3>
+                  <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.45 }}>
+                    {project.currentHypothesis.statement}
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
+                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                    Verdict: <strong style={{ color: "var(--ink)" }}>{project.decision.replaceAll("_", " ").toUpperCase()}</strong>
+                  </span>
+                  <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                    Open <ChevronRight size={12} />
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

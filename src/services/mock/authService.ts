@@ -41,8 +41,8 @@ let currentSession: AuthSession | null = getStoredSession() ?? {
   expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
 };
 
-export async function login(email: string, password?: string): Promise<AuthSession> {
-  void password;
+export async function login(email: string, password: string): Promise<AuthSession> {
+  if (!password.trim()) throw new Error("Password is required.");
   await mockDelay(220);
   const namePart = email.split("@")[0] || "User";
   const formattedName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
@@ -63,8 +63,8 @@ export async function login(email: string, password?: string): Promise<AuthSessi
   return session;
 }
 
-export async function register(name: string, email: string, password?: string): Promise<AuthSession> {
-  void password;
+export async function register(name: string, email: string, password: string): Promise<AuthSession> {
+  if (!password.trim()) throw new Error("Password is required.");
   await mockDelay(280);
   const user: AuthUser = {
     id: `usr-${Date.now()}`,

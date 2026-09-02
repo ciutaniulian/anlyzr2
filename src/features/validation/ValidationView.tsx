@@ -1,5 +1,7 @@
 import {
+  Beaker,
   Check,
+  Compass,
   Copy,
   Edit2,
   Edit3,
@@ -7,7 +9,9 @@ import {
   Globe,
   Mail,
   MailCheck,
+  MessageSquare,
   Plus,
+  Users,
 } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
@@ -25,6 +29,7 @@ import type {
   UpdateExperimentPayload,
 } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
+import { Button } from "../../components/ui/Button";
 import { FilterBar } from "../../components/ui/FilterBar";
 import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
 import { RecordLandingPageMetricsModal } from "./components/RecordLandingPageMetricsModal";
@@ -109,6 +114,7 @@ export function ValidationView({
   const [isEditIcpOpen, setIsEditIcpOpen] = useState(false);
 
   const [recordExpResultModal, setRecordExpResultModal] = useState<{ experimentId: string; hypothesis: string } | null>(null);
+  const [confirmApproveBatchId, setConfirmApproveBatchId] = useState<string | null>(null);
   const [expOutcomeInput, setExpOutcomeInput] = useState("");
   const [expInterpretationInput, setExpInterpretationInput] = useState("");
   const [copiedSlug, setCopiedSlug] = useState(false);
@@ -194,54 +200,149 @@ export function ValidationView({
   return (
     <div className="workspace-stack">
       {/* Sub-navigation Filter Bar */}
-      <nav className="tab-nav" aria-label="Validation sub-tabs" style={{ marginBottom: "16px" }}>
+      <nav
+        className="tab-bar validation-sub-tabs"
+        aria-label="Validation sub-tabs"
+        style={{
+          padding: "4px",
+          background: "var(--surface)",
+          borderRadius: "12px",
+          border: "1px solid var(--line)",
+          display: "flex",
+          gap: "4px",
+          overflowX: "auto",
+          marginBottom: "18px",
+        }}
+      >
         <button
           type="button"
-          className={activeTab === "plan" ? "tab-nav-item is-active" : "tab-nav-item"}
+          className={`press-spring ${activeTab === "plan" ? "is-active" : ""}`}
           onClick={() => setActiveTab("plan")}
+          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
-          Validation Strategy
+          <Compass size={14} style={{ opacity: activeTab === "plan" ? 1 : 0.7 }} />
+          <span>Validation Strategy</span>
         </button>
+
         {isProspectWorkflow && (
           <button
             type="button"
-            className={activeTab === "prospects" ? "tab-nav-item is-active" : "tab-nav-item"}
+            className={`press-spring ${activeTab === "prospects" ? "is-active" : ""}`}
             onClick={() => setActiveTab("prospects")}
+            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
-            Prospects ({project.prospects.length})
+            <Users size={14} style={{ opacity: activeTab === "prospects" ? 1 : 0.7 }} />
+            <span>Prospects</span>
+            <span
+              style={{
+                fontSize: "11px",
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: activeTab === "prospects" ? "var(--accent-soft, rgba(0,113,227,0.12))" : "var(--surface-subtle)",
+                color: activeTab === "prospects" ? "var(--accent, #0071e3)" : "var(--muted)",
+                fontWeight: 700,
+                marginLeft: "2px",
+              }}
+            >
+              {project.prospects.length}
+            </span>
           </button>
         )}
+
         {isProspectWorkflow && (
           <button
             type="button"
-            className={activeTab === "outreach" ? "tab-nav-item is-active" : "tab-nav-item"}
+            className={`press-spring ${activeTab === "outreach" ? "is-active" : ""}`}
             onClick={() => setActiveTab("outreach")}
+            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
-            Outreach Batches ({project.campaigns.length})
+            <Mail size={14} style={{ opacity: activeTab === "outreach" ? 1 : 0.7 }} />
+            <span>Outreach Batches</span>
+            <span
+              style={{
+                fontSize: "11px",
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: activeTab === "outreach" ? "var(--accent-soft, rgba(0,113,227,0.12))" : "var(--surface-subtle)",
+                color: activeTab === "outreach" ? "var(--accent, #0071e3)" : "var(--muted)",
+                fontWeight: 700,
+                marginLeft: "2px",
+              }}
+            >
+              {project.campaigns.length}
+            </span>
           </button>
         )}
+
         {isProspectWorkflow && (
           <button
             type="button"
-            className={activeTab === "replies" ? "tab-nav-item is-active" : "tab-nav-item"}
+            className={`press-spring ${activeTab === "replies" ? "is-active" : ""}`}
             onClick={() => setActiveTab("replies")}
+            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
-            Replies & Sentiment ({project.replyInsights.length})
+            <MessageSquare size={14} style={{ opacity: activeTab === "replies" ? 1 : 0.7 }} />
+            <span>Replies & Signals</span>
+            <span
+              style={{
+                fontSize: "11px",
+                padding: "1px 6px",
+                borderRadius: "999px",
+                background: activeTab === "replies" ? "var(--accent-soft, rgba(0,113,227,0.12))" : "var(--surface-subtle)",
+                color: activeTab === "replies" ? "var(--accent, #0071e3)" : "var(--muted)",
+                fontWeight: 700,
+                marginLeft: "2px",
+              }}
+            >
+              {project.replyInsights.length}
+            </span>
           </button>
         )}
+
         <button
           type="button"
-          className={activeTab === "landing_pages" ? "tab-nav-item is-active" : "tab-nav-item"}
+          className={`press-spring ${activeTab === "landing_pages" ? "is-active" : ""}`}
           onClick={() => setActiveTab("landing_pages")}
+          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
-          Validation Landing Page {firstPage ? "(1)" : "(0)"}
+          <Globe size={14} style={{ opacity: activeTab === "landing_pages" ? 1 : 0.7 }} />
+          <span>Validation Landing Page</span>
+          <span
+            style={{
+              fontSize: "11px",
+              padding: "1px 6px",
+              borderRadius: "999px",
+              background: activeTab === "landing_pages" ? "var(--accent-soft, rgba(0,113,227,0.12))" : "var(--surface-subtle)",
+              color: activeTab === "landing_pages" ? "var(--accent, #0071e3)" : "var(--muted)",
+              fontWeight: 700,
+              marginLeft: "2px",
+            }}
+          >
+            {firstPage ? "1" : "0"}
+          </span>
         </button>
+
         <button
           type="button"
-          className={activeTab === "experiments" ? "tab-nav-item is-active" : "tab-nav-item"}
+          className={`press-spring ${activeTab === "experiments" ? "is-active" : ""}`}
           onClick={() => setActiveTab("experiments")}
+          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
-          Experiments ({project.experiments.length})
+          <Beaker size={14} style={{ opacity: activeTab === "experiments" ? 1 : 0.7 }} />
+          <span>Experiments</span>
+          <span
+            style={{
+              fontSize: "11px",
+              padding: "1px 6px",
+              borderRadius: "999px",
+              background: activeTab === "experiments" ? "var(--accent-soft, rgba(0,113,227,0.12))" : "var(--surface-subtle)",
+              color: activeTab === "experiments" ? "var(--accent, #0071e3)" : "var(--muted)",
+              fontWeight: 700,
+              marginLeft: "2px",
+            }}
+          >
+            {project.experiments.length}
+          </span>
         </button>
       </nav>
 
@@ -312,13 +413,15 @@ export function ValidationView({
                   <span>Profile criteria</span>
                 </div>
                 {onUpdateIcp && (
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    icon={<Edit3 size={12} />}
                     style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => setIsEditIcpOpen(true)}
                   >
-                    <Edit3 size={12} style={{ marginRight: "4px" }} /> Edit ICP
-                  </button>
+                    Edit ICP
+                  </Button>
                 )}
               </header>
               <div className="icp-grid">
@@ -390,40 +493,43 @@ export function ValidationView({
                     {selectedProspectIds.length} selected
                   </span>
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
                       onClick={() => void handleBulkAction("approve")}
                       disabled={isWorking}
-                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)" }}
+                      style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Approve Selected
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="danger"
                       onClick={() => void handleBulkAction("reject")}
                       disabled={isWorking}
-                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)", color: "var(--bad)" }}
+                      style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Reject Selected
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="secondary"
                       onClick={() => void handleBulkAction("needs_review")}
                       disabled={isWorking}
-                      style={{ fontSize: "12px", padding: "4px 10px", background: "var(--surface)" }}
+                      style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Mark Needs Review
-                    </button>
+                    </Button>
                     {project.campaigns[0] && (
-                      <button
+                      <Button
                         type="button"
-                        className="primary-action"
+                        variant="primary"
                         onClick={() => void handleBulkAction("add_to_campaign")}
                         disabled={isWorking}
                         style={{ fontSize: "12px", padding: "4px 10px" }}
                       >
                         Add to Batch ({project.campaigns[0].name})
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -521,13 +627,15 @@ export function ValidationView({
 
                       <span className="num">{prospect.fitScore} fit</span>
 
-                      <button
+                      <Button
                         type="button"
-                        style={{ padding: "4px 10px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                        variant="secondary"
+                        icon={<Mail size={12} />}
+                        style={{ padding: "4px 10px", fontSize: "12px" }}
                         onClick={() => setActiveDrawerProspect(prospect)}
                       >
-                        <Mail size={12} /> {prospectMsg ? "Edit message" : "Draft message"}
-                      </button>
+                        {prospectMsg ? "Edit message" : "Draft message"}
+                      </Button>
                     </div>
                   );
                 })}
@@ -573,18 +681,15 @@ export function ValidationView({
                 </div>
               </div>
               <div style={{ display: "flex", gap: "12px", marginTop: "16px", flexWrap: "wrap", alignItems: "center" }}>
-                <button
+                <Button
                   type="button"
-                  className="primary-action"
+                  variant="primary"
+                  icon={<MailCheck size={16} />}
                   disabled={isWorking || campaign.status === "approved" || campaign.readyProspectIds.length === 0}
-                  onClick={() =>
-                    void onApproveCampaign(project.id, campaign.id).then(() =>
-                      onNotice("Outreach batch approved. Ready prospects transitioned to contacted.")
-                    )
-                  }
+                  onClick={() => setConfirmApproveBatchId(campaign.id)}
                 >
-                  <MailCheck size={16} /> {campaign.status === "approved" ? "Batch approved & dispatched" : `Approve ready batch (${campaign.readyProspectIds.length})`}
-                </button>
+                  {campaign.status === "approved" ? "Batch approved & dispatched" : `Approve ready batch (${campaign.readyProspectIds.length})`}
+                </Button>
                 {campaign.readyProspectIds.length === 0 && campaign.status !== "approved" && (
                   <span style={{ fontSize: "12px", color: "var(--warn)" }}>
                     Approve prospect messages before batch dispatch.
@@ -665,19 +770,21 @@ export function ValidationView({
 
                         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                           {prospect && (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              icon={<Edit2 size={11} />}
                               style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() => setActiveDrawerProspect(prospect)}
                             >
-                              <Edit2 size={11} style={{ marginRight: "3px" }} /> Edit
-                            </button>
+                              Edit
+                            </Button>
                           )}
 
                           {onUpdateOutreachMessageState && !isApproved && (
-                            <button
+                            <Button
                               type="button"
-                              className="primary-action"
+                              variant="primary"
                               style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "approved").then(() =>
@@ -686,12 +793,13 @@ export function ValidationView({
                               }
                             >
                               Approve
-                            </button>
+                            </Button>
                           )}
 
                           {onUpdateOutreachMessageState && !isReview && !isApproved && (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
                               style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "needs_review").then(() =>
@@ -700,19 +808,14 @@ export function ValidationView({
                               }
                             >
                               To Review
-                            </button>
+                            </Button>
                           )}
 
                           {onUpdateOutreachMessageState && !isRejected && (
-                            <button
+                            <Button
                               type="button"
-                              style={{
-                                fontSize: "11.5px",
-                                padding: "3px 8px",
-                                background: "var(--bad-soft)",
-                                color: "var(--bad)",
-                                border: "1px solid rgba(255,59,48,0.2)",
-                              }}
+                              variant="danger"
+                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "rejected").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} rejected.`)
@@ -720,7 +823,7 @@ export function ValidationView({
                               }
                             >
                               Reject
-                            </button>
+                            </Button>
                           )}
                         </div>
                       </div>
@@ -742,14 +845,15 @@ export function ValidationView({
               <span>Inbound validation signals</span>
             </div>
             {onRecordCampaignReplies && project.campaigns[0] && (
-              <button
+              <Button
                 type="button"
-                className="primary-action"
+                variant="primary"
+                icon={<Plus size={14} />}
                 style={{ fontSize: "12px", padding: "4px 10px" }}
                 onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0].id })}
               >
-                <Plus size={14} /> Log reply signal
-              </button>
+                Log reply signal
+              </Button>
             )}
           </header>
           <div className="panel-body">
@@ -784,9 +888,10 @@ export function ValidationView({
 
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                   {onPublishLandingPage && firstPage.state !== "published_mock" && (
-                    <button
+                    <Button
                       type="button"
-                      className="primary-action"
+                      variant="primary"
+                      icon={<Globe size={14} />}
                       style={{ fontSize: "12px", padding: "4px 10px" }}
                       onClick={() =>
                         void onPublishLandingPage(project.id, firstPage.id).then(() =>
@@ -794,18 +899,19 @@ export function ValidationView({
                         )
                       }
                     >
-                      <Globe size={14} /> Publish Page
-                    </button>
+                      Publish Page
+                    </Button>
                   )}
 
                   {onRecordLandingPageMetrics && (
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
                       style={{ fontSize: "12px", padding: "4px 10px" }}
                       onClick={() => setRecordLpMetricsModal({ pageId: firstPage.id })}
                     >
                       Record results
-                    </button>
+                    </Button>
                   )}
                 </div>
               </header>
@@ -834,22 +940,25 @@ export function ValidationView({
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <button
+                  <Button
                     type="button"
-                    style={{ fontSize: "12px", padding: "4px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    variant="secondary"
+                    icon={copiedSlug ? <Check size={13} color="var(--good)" /> : <Copy size={13} />}
+                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => handleCopyPublicUrl(firstPage.slug || `validation-${project.id}`)}
                   >
-                    {copiedSlug ? <Check size={13} color="var(--good)" /> : <Copy size={13} />}
                     {copiedSlug ? "Copied!" : "Copy Link"}
-                  </button>
+                  </Button>
 
-                  <button
+                  <Button
                     type="button"
-                    style={{ fontSize: "12px", padding: "4px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                    variant="secondary"
+                    icon={<ExternalLink size={13} />}
+                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => onNavigate?.(`/v/${firstPage.slug || `validation-${project.id}`}`)}
                   >
-                    <ExternalLink size={13} /> Open Page
-                  </button>
+                    Open Page
+                  </Button>
                 </div>
               </div>
 
@@ -905,14 +1014,15 @@ export function ValidationView({
               <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.experiments.length} experiments tracked</span>
             </div>
             {onCreateExperiment && (
-              <button
+              <Button
                 type="button"
-                className="primary-action"
-                style={{ fontSize: "12px", padding: "4px 12px", gap: "4px" }}
+                variant="primary"
+                icon={<Plus size={14} />}
+                style={{ fontSize: "12px", padding: "4px 12px" }}
                 onClick={() => setIsCreateExpOpen(true)}
               >
-                <Plus size={14} /> New experiment
-              </button>
+                New experiment
+              </Button>
             )}
           </div>
 
@@ -978,29 +1088,32 @@ export function ValidationView({
 
                     <div style={{ display: "flex", gap: "8px" }}>
                       {onUpdateExperiment && !isComplete && (
-                        <button
+                        <Button
                           type="button"
+                          variant="secondary"
+                          icon={<Edit2 size={11} />}
                           style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           onClick={() => setEditingExperiment(exp)}
                         >
-                          <Edit2 size={11} style={{ marginRight: "3px" }} /> Edit
-                        </button>
+                          Edit
+                        </Button>
                       )}
 
                       {onDuplicateExperiment && (
-                        <button
+                        <Button
                           type="button"
+                          variant="secondary"
                           style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           onClick={() => void onDuplicateExperiment(project.id, exp.id).then(() => onNotice("Cloned experiment draft."))}
                         >
                           Duplicate
-                        </button>
+                        </Button>
                       )}
 
                       {onRecordExperimentResult && !isComplete && (
-                        <button
+                        <Button
                           type="button"
-                          className="primary-action"
+                          variant="primary"
                           style={{ fontSize: "11.5px", padding: "3px 10px" }}
                           onClick={() =>
                             setRecordExpResultModal({
@@ -1010,7 +1123,7 @@ export function ValidationView({
                           }
                         >
                           Record Outcome
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -1149,12 +1262,12 @@ export function ValidationView({
             </label>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-              <button type="button" onClick={() => setIngestReplyModal(null)}>
+              <Button type="button" variant="secondary" onClick={() => setIngestReplyModal(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="primary-action" disabled={isWorking}>
+              </Button>
+              <Button type="submit" variant="primary" disabled={isWorking}>
                 Save Reply Signal
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -1205,14 +1318,49 @@ export function ValidationView({
             </label>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-              <button type="button" onClick={() => setRecordExpResultModal(null)}>
+              <Button type="button" variant="secondary" onClick={() => setRecordExpResultModal(null)}>
                 Cancel
-              </button>
-              <button type="submit" className="primary-action" disabled={isWorking}>
+              </Button>
+              <Button type="submit" variant="primary" disabled={isWorking}>
                 Save Outcome & Evidence
-              </button>
+              </Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {confirmApproveBatchId && (
+        <Modal
+          isOpen={Boolean(confirmApproveBatchId)}
+          title="Confirm Outreach Batch Dispatch"
+          subtitle="Are you sure you want to approve and dispatch this campaign batch?"
+          onClose={() => setConfirmApproveBatchId(null)}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            <p style={{ margin: 0, fontSize: "13.5px", color: "var(--ink)", lineHeight: 1.5 }}>
+              This will transition all <strong>approved & ready prospects</strong> in this batch to the <strong>contacted</strong> state and begin tracking response sentiment.
+            </p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
+              <Button type="button" variant="secondary" onClick={() => setConfirmApproveBatchId(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={isWorking}
+                onClick={async () => {
+                  const targetId = confirmApproveBatchId;
+                  setConfirmApproveBatchId(null);
+                  if (targetId) {
+                    await onApproveCampaign(project.id, targetId);
+                    onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
+                  }
+                }}
+              >
+                Confirm & Dispatch Batch
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

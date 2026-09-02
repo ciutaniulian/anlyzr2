@@ -8,5 +8,8 @@ export default defineConfig({
     exclude: ["tests/e2e/**", "node_modules/**", "dist/**"],
     globals: true,
     setupFiles: "./src/test/setup.ts",
+    env: {
+      VITE_APP_MODE: "test",
+    },
   },
 });

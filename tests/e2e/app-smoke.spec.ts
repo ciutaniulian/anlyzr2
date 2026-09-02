@@ -1,19 +1,27 @@
 import { expect, test } from "@playwright/test";
 
-test("complete MVP flow: idea creation -> research -> evidence -> validation -> decision", async ({ page }) => {
-  // 1. Create Idea
-  await page.goto("/projects");
-  await page.locator(".project-list-header").getByRole("button", { name: /New idea/i }).click({ force: true });
-  await expect(page.getByRole("heading", { name: /Analyze an idea/i })).toBeVisible();
-  
-  await page.getByLabel(/Business idea/i).fill("AI invoice reconciliation software for construction sub-contractors");
-  await page.getByLabel(/Target customer/i).fill("Commercial construction controllers");
-  await page.getByRole("button", { name: /Analyze this idea/i }).click({ force: true });
+test("complete MVP flow: idea creation -> initial preview -> project -> next best action", async ({ page }) => {
+  // 1. Create Idea from root product entry
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /What business idea do you want to validate\?/i })).toBeVisible();
 
-  // 2. Project Overview & Decision Center
+  await page.getByLabel(/Describe the business idea/i).fill("AI invoice reconciliation software for construction sub-contractors");
+  await page.getByLabel(/Target Customer/i).fill("Commercial construction controllers");
+  await page.getByRole("button", { name: /Start validation/i }).click({ force: true });
+
+  // 2. Initial Temporary Validation Preview
+  await expect(page.getByText(/Inferred \/ Synthetic Analysis/i)).toBeVisible();
+  await expect(page.getByText(/Primary Hypothesis/i)).toBeVisible();
+
+  await page.getByRole("button", { name: /Continue validation/i }).click({ force: true });
+  await expect(page).toHaveURL(/\/register/);
+
+  await page.getByRole("button", { name: /Create account/i }).click({ force: true });
+
+  // 3. Project Overview & NEXT BEST ACTION
   await expect(page).toHaveURL(/\/projects\/proj-/);
-  await expect(page.getByText(/VERDICT:/i)).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Hypothesis/i })).toBeVisible();
+  await expect(page.getByText(/NEXT BEST ACTION/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Active Hypothesis/i })).toBeVisible();
 
   // 3. P0 Data Isolation check: Must not contain roommate finder risks or landing pages
   await expect(page.getByText(/profile completion/i)).toBeHidden();

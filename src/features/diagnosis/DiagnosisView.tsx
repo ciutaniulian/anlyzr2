@@ -4,6 +4,7 @@ import type { BusinessMetric, BusinessProject } from "../../domain/project";
 import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { CreateMarketingIterationPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
+import { Button } from "../../components/ui/Button";
 
 interface DiagnosisViewProps {
   project: BusinessProject;
@@ -105,14 +106,14 @@ export function DiagnosisView({
             <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>Telemetry & Funnel Metrics</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>{allMetrics.length} metrics tracked</span>
           </div>
-          <button
-            type="button"
-            className="primary-action"
-            style={{ fontSize: "12px", padding: "6px 12px", gap: "4px" }}
+          <Button
+            variant="primary"
+            icon={<Plus size={14} />}
+            style={{ fontSize: "12px", padding: "6px 12px" }}
             onClick={() => setIsRecordMetricOpen(true)}
           >
-            <Plus size={14} /> Record Metric
-          </button>
+            Record Metric
+          </Button>
         </header>
 
         <div className="summary-grid compact" style={{ padding: "0 24px 20px 24px", gap: "12px" }}>
@@ -139,14 +140,13 @@ export function DiagnosisView({
                   {metric.label}
                 </span>
                 {onDeleteMetric && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    icon={<Trash2 size={12} />}
                     onClick={() => void onDeleteMetric(project.id, metric.label).then(() => onNotice(`Deleted metric: ${metric.label}`))}
-                    style={{ background: "none", border: "none", padding: "2px", color: "var(--muted)", cursor: "pointer" }}
                     title="Delete metric"
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                    style={{ padding: "2px", minHeight: "auto" }}
+                  />
                 )}
               </div>
               <strong
@@ -197,15 +197,15 @@ export function DiagnosisView({
             <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>Positioning Iterations</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.marketingIterations.length} tests</span>
           </div>
-          <button
-            type="button"
-            className="primary-action"
+          <Button
+            variant="primary"
             disabled={isWorking}
-            style={{ fontSize: "12px", padding: "6px 12px", gap: "6px" }}
+            icon={<Plus size={14} />}
+            style={{ fontSize: "12px", padding: "6px 12px" }}
             onClick={() => setIsPositioningModalOpen(true)}
           >
-            <Plus size={14} /> New Positioning Test
-          </button>
+            New Positioning Test
+          </Button>
         </header>
 
         <div className="card-list" style={{ padding: "0 24px 20px 24px", gap: "12px" }}>
@@ -267,12 +267,12 @@ export function DiagnosisView({
               </select>
             </label>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-              <button type="button" onClick={() => setIsRecordMetricOpen(false)}>
+              <Button type="button" variant="secondary" onClick={() => setIsRecordMetricOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="primary-action">
+              </Button>
+              <Button type="submit" variant="primary">
                 Save metric
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>
@@ -360,12 +360,12 @@ export function DiagnosisView({
             </div>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-              <button type="button" onClick={() => setIsPositioningModalOpen(false)}>
+              <Button type="button" variant="secondary" onClick={() => setIsPositioningModalOpen(false)}>
                 Cancel
-              </button>
-              <button type="submit" className="primary-action" disabled={isWorking}>
-                <Beaker size={14} style={{ marginRight: "4px" }} /> Launch Positioning Experiment
-              </button>
+              </Button>
+              <Button type="submit" variant="primary" disabled={isWorking} icon={<Beaker size={14} />}>
+                Launch Positioning Experiment
+              </Button>
             </div>
           </form>
         </Modal>

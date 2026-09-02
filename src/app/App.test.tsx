@@ -19,7 +19,7 @@ describe("App", () => {
     expect(window.location.pathname).toBe("/projects/proj-b2b");
   });
 
-  it("creates a mock project from the workspace home", async () => {
+  it("creates a project from the workspace home", async () => {
     render(<App />);
     expect(await screen.findByText(/What business idea are we validating/i)).toBeInTheDocument();
 
@@ -29,7 +29,7 @@ describe("App", () => {
 
     await waitFor(() => {
       expect(window.location.pathname).toMatch(/^\/projects\/proj-/);
-      expect(screen.getByText(/Mock project created/i)).toBeInTheDocument();
+      expect(screen.getByText(/^Project created\.$/i)).toBeInTheDocument();
     });
   });
 

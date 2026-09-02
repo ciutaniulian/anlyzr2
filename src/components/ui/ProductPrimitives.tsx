@@ -38,7 +38,7 @@ export function EmptyState({ title, text, action, onAction }: { title: string; t
       <ClipboardCheck size={24} />
       <h2>{title}</h2>
       <p>{text}</p>
-      <button type="button" onClick={onAction}>{action}</button>
+      <button type="button" className="primary-action" onClick={onAction}>{action}</button>
     </section>
   );
 }

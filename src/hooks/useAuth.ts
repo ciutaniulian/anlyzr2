@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AuthSession } from "../domain/auth";
-import { mockAuthService } from "../services/mock/authService";
+import { activeAuthService } from "../services/serviceFactory";
 
 export function useAuth() {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -9,8 +9,10 @@ export function useAuth() {
   const initAuth = useCallback(async () => {
     setIsLoading(true);
     try {
-      const active = await mockAuthService.getSession();
+      const active = await activeAuthService.getSession();
       setSession(active);
+    } catch {
+      setSession(null);
     } finally {
       setIsLoading(false);
     }
@@ -20,10 +22,11 @@ export function useAuth() {
     void initAuth();
   }, [initAuth]);
 
-  async function login(email: string, password?: string) {
+  async function login(email: string, password: string) {
+    if (!password.trim()) throw new Error("Password is required.");
     setIsLoading(true);
     try {
-      const s = await mockAuthService.login(email, password);
+      const s = await activeAuthService.login(email, password);
       setSession(s);
       return s;
     } finally {
@@ -31,10 +34,11 @@ export function useAuth() {
     }
   }
 
-  async function register(name: string, email: string, password?: string) {
+  async function register(name: string, email: string, password: string) {
+    if (!password.trim()) throw new Error("Password is required.");
     setIsLoading(true);
     try {
-      const s = await mockAuthService.register(name, email, password);
+      const s = await activeAuthService.register(name, email, password);
       setSession(s);
       return s;
     } finally {
@@ -45,7 +49,7 @@ export function useAuth() {
   async function logout() {
     setIsLoading(true);
     try {
-      await mockAuthService.logout();
+      await activeAuthService.logout();
       setSession(null);
     } finally {
       setIsLoading(false);

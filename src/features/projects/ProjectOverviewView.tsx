@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Beaker,
   CheckCircle2,
   Edit2,
@@ -20,9 +21,13 @@ import type {
   BusinessProject,
   HypothesisStatus,
 } from "../../domain/project";
-import { InfoTooltip } from "../../components/ui/InfoTooltip";
+import type { Evidence, Source } from "../../domain/evidence";
 import { Modal } from "../../components/ui/Modal";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { Button } from "../../components/ui/Button";
+import { ConfidenceExplainer } from "../../components/ui/ConfidenceExplainer";
+import { EvidenceSourceDrawer } from "../../components/ui/EvidenceSourceDrawer";
+import { AiProgressDialog, type AiProgressStage } from "../../components/ui/AiProgressDialog";
 import type {
   CreateHypothesisPayload,
   RecordDecisionPayload,
@@ -52,12 +57,12 @@ interface ProjectOverviewViewProps {
   onNotice: (message: string) => void;
 }
 
-const autonomousStages = [
-  "Decompose concept",
-  "Identify risky assumptions",
-  "Stress-test current hypothesis",
-  "Explore adaptation",
-  "Recommend next experiment",
+const autonomousStages: AiProgressStage[] = [
+  { id: "decompose", label: "Decomposing concept and value proposition" },
+  { id: "risks", label: "Isolating critical unvalidated assumptions" },
+  { id: "stress", label: "Stress-testing hypothesis against market signals" },
+  { id: "branch", label: "Exploring adaptation and positioning branches" },
+  { id: "recommend", label: "Synthesizing next recommended experiment" },
 ];
 
 const goalLabels: Record<AutonomousValidationGoal, string> = {
@@ -84,38 +89,45 @@ export function ProjectOverviewView({
   onStartAutonomousValidation,
   onNotice,
 }: ProjectOverviewViewProps) {
+  // Autonomous workflow state
   const [isAutonomousOpen, setIsAutonomousOpen] = useState(false);
+  const [isAutonomousRunning, setIsAutonomousRunning] = useState(false);
+  const [autonomousStageIdx, setAutonomousStageIdx] = useState(0);
   const [autonomousGoal, setAutonomousGoal] = useState<AutonomousValidationGoal>("validate_current_idea");
   const [maxIterations, setMaxIterations] = useState<1 | 3 | 5>(3);
   const [constraints, setConstraints] = useState("");
 
-  // Modals state
+  // Modals & Drawers state
   const [isHypothesisModalOpen, setIsHypothesisModalOpen] = useState(false);
   const [editingHypothesis, setEditingHypothesis] = useState<BusinessHypothesis | undefined>(undefined);
   const [isDecisionModalOpen, setIsDecisionModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [selectedDrawerEvidence, setSelectedDrawerEvidence] = useState<Evidence | null>(null);
+  const [selectedDrawerSource, setSelectedDrawerSource] = useState<Source | null>(null);
 
   function verdictBadge(decision: string) {
-    if (decision === "build") return { label: "BUILD", color: "var(--good)" };
-    if (decision === "pivot") return { label: "PIVOT", color: "var(--warn)" };
-    if (decision === "stop") return { label: "STOP", color: "var(--bad)" };
-    if (decision === "pause") return { label: "PAUSE", color: "var(--muted)" };
-    if (decision === "research_more") return { label: "RESEARCH MORE", color: "var(--accent)" };
-    return { label: "TEST DEMAND", color: "var(--accent)" };
+    if (decision === "build") return { label: "BUILD", color: "var(--good, #34c759)", tone: "strong" as const };
+    if (decision === "pivot") return { label: "PIVOT", color: "var(--warn, #ff9500)", tone: "promising" as const };
+    if (decision === "stop") return { label: "STOP", color: "var(--bad, #ff3b30)", tone: "weak" as const };
+    if (decision === "pause") return { label: "PAUSE", color: "var(--muted, #6e6e73)", tone: "unknown" as const };
+    if (decision === "research_more") return { label: "RESEARCH MORE", color: "var(--accent, #0071e3)", tone: "promising" as const };
+    return { label: "TEST DEMAND", color: "var(--accent, #0071e3)", tone: "promising" as const };
   }
 
   function resolvePrimaryCta(p: BusinessProject) {
     if (p.decision === "research_more" || p.evidence.length === 0) {
       return {
-        label: "Run research",
-        action: () => void onRunResearch(p.id).then(() => onNotice("Mock research run complete.")),
+        label: "Start market research",
+        headline: "Gather initial market and competitor proof",
+        action: () => void onRunResearch(p.id).then(() => onNotice("Market research run completed.")),
         icon: Sparkles,
         isAsync: true,
       };
     }
     if (p.decision === "test_demand") {
       return {
-        label: "Run demand test",
+        label: "Launch validation test",
+        headline: `Validate ${p.currentHypothesis.category.replaceAll("_", " ")} assumption`,
         action: () => onNavigate?.(`/projects/${p.id}/validate`),
         icon: Beaker,
         isAsync: false,
@@ -123,7 +135,8 @@ export function ProjectOverviewView({
     }
     if (p.decision === "pivot") {
       return {
-        label: "Review branches",
+        label: "Review alternative branches",
+        headline: "Explore alternative target customer or positioning",
         action: () => onNavigate?.(`/projects/${p.id}/branches`),
         icon: GitBranch,
         isAsync: false,
@@ -131,7 +144,8 @@ export function ProjectOverviewView({
     }
     if (p.decision === "build") {
       return {
-        label: "Review evidence",
+        label: "Review evidence ledger",
+        headline: "Proceed to product commitment with verified demand",
         action: () => onNavigate?.(`/projects/${p.id}/evidence`),
         icon: CheckCircle2,
         isAsync: false,
@@ -140,13 +154,15 @@ export function ProjectOverviewView({
     if (p.decision === "pause") {
       return {
         label: "Review missing evidence",
+        headline: "Unresolved blocker requires additional validation",
         action: () => onNavigate?.(`/projects/${p.id}/evidence`),
         icon: FileText,
         isAsync: false,
       };
     }
     return {
-      label: "Review contradictions",
+      label: "Review risk contradictions",
+      headline: "Address conflicting evidence signals",
       action: () => onNavigate?.(`/projects/${p.id}/evidence`),
       icon: ShieldAlert,
       isAsync: false,
@@ -161,186 +177,399 @@ export function ProjectOverviewView({
   const CtaIcon = cta.icon;
 
   const activeExp = project.experiments.find((e) => e.status === "running" || e.status === "needs_review") ?? project.experiments[0];
-  const strongestEv = project.evidence.length > 0 ? project.evidence[0] : null;
-  const topRisk = project.risks.length > 0 ? project.risks[0] : null;
+  const topRisks = project.risks.slice(0, 3);
   const biggestUnknown =
     provenance?.biggestUnknown ??
     project.market.unresolvedQuestions[0] ??
     project.evidenceStrength[0]?.unresolvedQuestion ??
-    "Unverified willingness to pay signal.";
-  const nextActionText = provenance?.nextRecommendedAction ?? "Resolve the biggest remaining unknown before committing resources.";
+    "Willingness to pay remains unvalidated.";
+  const nextActionText = provenance?.nextRecommendedAction ?? "Run 5 customer discovery interviews to test pricing and urgency.";
 
-  const latestAutonomousRun = project.autonomousRuns?.[0];
-  const latestAutonomousBranch = latestAutonomousRun?.branchIds[0]
-    ? project.branches.find((branch) => branch.id === latestAutonomousRun.branchIds[0])
-    : undefined;
+  // Top supporting evidence items (up to 3)
+  const topSupportingEvidence = project.evidence
+    .filter((e) => e.status !== "contradictory")
+    .slice(0, 3);
 
-  const matchedSupportEv = provenance?.strongestSupport
-    ? project.evidence.find(
-        (e) =>
-          e.summary.toLowerCase().includes(provenance.strongestSupport.toLowerCase()) ||
-          provenance.strongestSupport.toLowerCase().includes(e.summary.toLowerCase())
-      ) ?? strongestEv
-    : strongestEv;
+  function handleOpenEvidenceDetail(ev: Evidence) {
+    const src = project.sources.find((s) => s.id === ev.sourceId) ?? null;
+    setSelectedDrawerEvidence(ev);
+    setSelectedDrawerSource(src);
+  }
+
+  async function handleExecuteAutonomousWorkflow(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onStartAutonomousValidation) return;
+
+    setIsAutonomousOpen(false);
+    setIsAutonomousRunning(true);
+    setAutonomousStageIdx(0);
+
+    const stepInterval = window.setInterval(() => {
+      setAutonomousStageIdx((prev) => {
+        if (prev < autonomousStages.length - 1) return prev + 1;
+        window.clearInterval(stepInterval);
+        return prev;
+      });
+    }, 600);
+
+    try {
+      await onStartAutonomousValidation(project.id, {
+        goal: autonomousGoal,
+        maxIterations,
+        constraints: constraints.trim() || undefined,
+      });
+      window.clearInterval(stepInterval);
+      setAutonomousStageIdx(autonomousStages.length - 1);
+      onNotice("Autonomous validation pass complete. Branch and recommendations saved.");
+    } catch {
+      window.clearInterval(stepInterval);
+    } finally {
+      setIsAutonomousRunning(false);
+    }
+  }
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
-      {/* Primary Decision Banner */}
-      <section className="panel" style={{ padding: "20px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap" }}>
-          <div style={{ flex: 1, minWidth: "280px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px", flexWrap: "wrap" }}>
-              {/* Confirmed Decision or Recommended Badge */}
-              <span
-                style={{
-                  background: activeVerdict.color,
-                  color: "var(--ink-inverted, #ffffff)",
-                  fontWeight: 700,
-                  fontSize: "12px",
-                  padding: "3px 10px",
-                  borderRadius: "4px",
-                  letterSpacing: "0.5px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                }}
-              >
-                {hasExplicitUserDecision ? `Verdict: ${activeVerdict.label} (Confirmed)` : `Verdict: ${recommendedVerdict.label}`}
-              </span>
+      {/* 1. PRIMARY DECISION DASHBOARD (Where am I & What do we know) */}
+      <section
+        className="panel decision-hero-panel"
+        style={{
+          padding: "24px",
+          borderRadius: "16px",
+          border: "1px solid var(--line)",
+          background: "var(--surface)",
+        }}
+      >
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(300px, 1fr)", gap: "24px", alignItems: "stretch" }}>
+          {/* Left Column: Context & Verdict */}
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "16px" }}>
+            <div>
+              {/* Verdict & Provenance Tag Header */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      background: activeVerdict.color,
+                      color: "#ffffff",
+                      fontWeight: 800,
+                      fontSize: "12px",
+                      padding: "4px 10px",
+                      borderRadius: "980px",
+                      letterSpacing: "0.5px",
+                      textTransform: "uppercase",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                    }}
+                  >
+                    {hasExplicitUserDecision ? `Verdict: ${activeVerdict.label} (Confirmed)` : `Verdict: ${recommendedVerdict.label}`}
+                  </span>
 
-              {hasExplicitUserDecision && (
-                <span
-                  style={{
-                    fontSize: "11px",
-                    background: "var(--surface-subtle)",
-                    border: "1px solid var(--line)",
-                    padding: "2px 8px",
-                    borderRadius: "4px",
-                    color: "var(--muted)",
-                  }}
-                >
-                  Engine Recommendation: {recommendedVerdict.label}
-                </span>
-              )}
+                  <span className={`status status-${project.health}`} style={{ fontSize: "11.5px", padding: "3px 10px", borderRadius: "980px" }}>
+                    {project.stage.replaceAll("_", " ").toUpperCase()}
+                  </span>
 
-              <InfoTooltip
-                title="Automated Recommendation vs User Decision"
-                content="The engine calculates an automated verdict recommendation from logged evidence and experiment data. Builders can explicitly confirm or override this with a recorded decision."
-              />
+                  <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+                </div>
 
-              <span style={{ fontSize: "13px", color: "var(--muted)", fontWeight: 600, display: "inline-flex", alignItems: "center" }}>
-                {project.confidence}% confidence
-                <InfoTooltip title="Confidence Score" content="Aggregated score based on logged evidence quality, experiment responses, and market signal." />
-              </span>
-              <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  {hasExplicitUserDecision && (
+                    <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                      AI Signal: <strong style={{ color: "var(--ink)" }}>{recommendedVerdict.label}</strong>
+                    </span>
+                  )}
 
-              {onUpdateProject && (
-                <button
-                  type="button"
-                  onClick={() => setIsSettingsModalOpen(true)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    padding: "2px 6px",
-                    color: "var(--muted)",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
-                    fontSize: "11.5px",
-                  }}
-                  title="Project settings & lifecycle"
-                >
-                  <Settings size={13} /> Settings
-                </button>
-              )}
+                  {onUpdateProject && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      icon={<Settings size={13} />}
+                      style={{ fontSize: "12px", padding: "4px 8px" }}
+                      onClick={() => setIsSettingsModalOpen(true)}
+                      title="Project settings"
+                    >
+                      Settings
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Active Hypothesis Heading */}
+              <div style={{ marginBottom: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Active Hypothesis ({project.currentHypothesis.category.replaceAll("_", " ")})
+                  </span>
+                </div>
+                <h2 style={{ fontSize: "18px", fontWeight: 700, margin: "0 0 6px 0", color: "var(--ink)", lineHeight: 1.4 }}>
+                  &ldquo;{project.currentHypothesis.statement}&rdquo;
+                </h2>
+                {provenance?.verdictReason && (
+                  <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: 1.45 }}>
+                    <strong>Verdict Rationale:</strong> {provenance.verdictReason}
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div style={{ display: "flex", alignItems: "baseline", gap: "8px", margin: "0 0 6px 0" }}>
-              <h2 style={{ fontSize: "16px", margin: 0 }}>Active Hypothesis</h2>
-              <span className="chip" style={{ fontSize: "10px" }}>{project.currentHypothesis.category.replaceAll("_", " ")}</span>
-            </div>
-            <p style={{ fontSize: "14px", color: "var(--ink)", margin: "0 0 10px 0", lineHeight: 1.5 }}>
-              &ldquo;{project.currentHypothesis.statement}&rdquo;
-            </p>
-            {provenance?.verdictReason && (
-              <p style={{ fontSize: "12px", color: "var(--muted)", margin: 0, fontStyle: "italic" }}>
-                <strong>Rationale:</strong> {provenance.verdictReason}
-              </p>
-            )}
-
-            {/* Record Decision Action Link */}
+            {/* Decision Confirmation Controls */}
             {onRecordDecision && (
-              <div style={{ marginTop: "12px" }}>
-                <button
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
+                <Button
                   type="button"
+                  variant="secondary"
+                  icon={<CheckCircle2 size={13} color="var(--accent)" />}
+                  style={{ fontSize: "12px", padding: "6px 12px" }}
                   onClick={() => setIsDecisionModalOpen(true)}
-                  style={{
-                    background: "var(--surface-subtle)",
-                    border: "1px solid var(--line)",
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
                 >
-                  <CheckCircle2 size={13} color="var(--accent)" />
-                  {hasExplicitUserDecision ? "Update recorded decision" : "Record / confirm decision"}
-                </button>
+                  Record / confirm decision
+                </Button>
+                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                  {hasExplicitUserDecision ? "Manual decision override is active." : "Engine verdict is automatically calculated."}
+                </span>
               </div>
             )}
           </div>
 
-          <div style={{ background: "var(--surface)", padding: "14px 18px", borderRadius: "8px", border: "1px solid var(--line)", minWidth: "240px" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block", marginBottom: "4px" }}>
-              Next step
-            </span>
-            <strong style={{ fontSize: "13px", display: "block", marginBottom: "10px" }}>
-              {nextActionText}
-            </strong>
-            <button
+          {/* Right Column: RECOMMENDED NEXT BEST ACTION (Most Prominent UI Element) */}
+          <div
+            style={{
+              background: "linear-gradient(145deg, rgba(0, 113, 227, 0.08) 0%, rgba(175, 82, 222, 0.05) 100%)",
+              padding: "20px",
+              borderRadius: "14px",
+              border: "1.5px solid var(--accent, #0071e3)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              boxShadow: "0 8px 24px rgba(0, 113, 227, 0.08)",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 800,
+                  letterSpacing: "1px",
+                  textTransform: "uppercase",
+                  color: "var(--accent)",
+                  marginBottom: "8px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                <Sparkles size={13} /> RECOMMENDED NEXT ACTION
+              </div>
+
+              <strong style={{ fontSize: "15px", fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: "8px", lineHeight: 1.35 }}>
+                {cta.headline}
+              </strong>
+
+              <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0", lineHeight: 1.5 }}>
+                {nextActionText}
+              </p>
+            </div>
+
+            <Button
               type="button"
-              className="primary-action"
-              style={{ width: "100%", justifyContent: "center", fontSize: "12px", gap: "6px" }}
+              variant="primary"
+              icon={isWorking && cta.isAsync ? <Loader2 className="spin" size={15} /> : <CtaIcon size={15} />}
+              style={{ width: "100%", justifyContent: "center", fontSize: "13.5px", padding: "10px 16px", borderRadius: "10px" }}
               disabled={isWorking}
               onClick={cta.action}
             >
-              {isWorking && cta.isAsync ? <Loader2 className="spin" size={14} /> : <CtaIcon size={14} />} {cta.label}
-            </button>
+              {cta.label} <ArrowRight size={14} />
+            </Button>
           </div>
         </div>
       </section>
 
-      {/* Multi-Hypothesis Management Section */}
-      <section className="panel">
-        <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <h2>Hypotheses</h2>
-            <span>{project.hypotheses?.length ?? 0} tracked assumptions</span>
-          </div>
-          {onCreateHypothesis && (
+      {/* 2. CONFIDENCE EXPLAINABILITY BAR */}
+      <ConfidenceExplainer project={project} defaultExpanded={false} />
+
+      {/* 3. DECISION INTELLIGENCE GRID (What we know & What we don't know) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "20px" }}>
+        {/* Left: Strongest Evidence Proof Points */}
+        <section className="panel" style={{ borderRadius: "14px" }}>
+          <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
+            <div>
+              <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                <CheckCircle2 size={16} color="var(--good, #34c759)" /> Strongest Evidence
+              </h2>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.evidence.length} total signals</span>
+            </div>
             <button
               type="button"
-              className="primary-action"
-              style={{ fontSize: "12px", padding: "4px 10px", gap: "4px" }}
+              onClick={() => onNavigate?.(`/projects/${project.id}/evidence`)}
+              style={{ background: "none", border: "none", color: "var(--accent)", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
+            >
+              View ledger &rarr;
+            </button>
+          </header>
+
+          <div className="card-list" style={{ padding: "0 20px 20px 20px", display: "grid", gap: "10px" }}>
+            {topSupportingEvidence.length === 0 ? (
+              <p className="empty-inline" style={{ padding: "16px 0" }}>
+                No verified evidence logged yet. Start market research or add customer interview notes.
+              </p>
+            ) : (
+              topSupportingEvidence.map((ev, idx) => {
+                const src = project.sources.find((s) => s.id === ev.sourceId);
+                return (
+                  <button
+                    type="button"
+                    key={ev.id}
+                    onClick={() => handleOpenEvidenceDetail(ev)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "12px 14px",
+                      borderRadius: "10px",
+                      background: "var(--surface)",
+                      border: "1px solid var(--line)",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                      transition: "all 0.15s ease",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--accent)" }}>
+                        [{idx + 1}] {src?.title ?? "Customer Signal"}
+                      </span>
+                      <ProvenanceBadge state={ev.status} />
+                    </div>
+                    <strong style={{ fontSize: "13px", color: "var(--ink)", lineHeight: 1.4 }}>
+                      {ev.summary}
+                    </strong>
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                      {src?.publisher ?? "Direct"} · Strength: <strong>{ev.strength}</strong>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* Right: Open Risks & Top Unknowns */}
+        <section className="panel" style={{ borderRadius: "14px" }}>
+          <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
+            <div>
+              <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                <HelpCircle size={16} color="var(--warn, #ff9500)" /> Biggest Unknown & Risks
+              </h2>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.risks.length} tracked risks</span>
+            </div>
+          </header>
+
+          <div style={{ padding: "0 20px 20px 20px", display: "grid", gap: "12px" }}>
+            {/* Primary Blocker Card */}
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                background: "var(--warn-soft, rgba(255, 149, 0, 0.08))",
+                border: "1px solid rgba(255, 149, 0, 0.25)",
+              }}
+            >
+              <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--warn, #b25e00)", textTransform: "uppercase", display: "block", marginBottom: "4px" }}>
+                Primary Validation Blocker
+              </span>
+              <strong style={{ fontSize: "13.5px", color: "var(--ink)", display: "block", lineHeight: 1.4 }}>
+                {biggestUnknown}
+              </strong>
+            </div>
+
+            {/* Top Risks */}
+            {topRisks.map((risk) => (
+              <div
+                key={risk.id}
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  background: "var(--surface)",
+                  border: "1px solid var(--line)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                  <strong style={{ fontSize: "13px", color: "var(--ink)" }}>{risk.title}</strong>
+                  <span className={`status status-${risk.severity === "critical" || risk.severity === "high" ? "weak" : "unknown"}`} style={{ fontSize: "10.5px" }}>
+                    {risk.severity}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)", lineHeight: 1.4 }}>
+                  Mitigation: {risk.mitigation}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* 4. ACTIVE EXPERIMENT SNAPSHOT */}
+      {activeExp && (
+        <section className="panel" style={{ borderRadius: "14px" }}>
+          <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
+            <div>
+              <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                <Beaker size={16} color="var(--accent)" /> Active Validation Experiment
+              </h2>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Method: {activeExp.method}</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span className="status status-promising">{activeExp.status.replaceAll("_", " ")}</span>
+              <button
+                type="button"
+                onClick={() => onNavigate?.(`/projects/${project.id}/validate`)}
+                style={{ background: "none", border: "none", color: "var(--accent)", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
+              >
+                Open experiments &rarr;
+              </button>
+            </div>
+          </header>
+
+          <div style={{ padding: "0 20px 20px 20px" }}>
+            <strong style={{ fontSize: "14px", display: "block", marginBottom: "6px" }}>
+              {activeExp.type.replaceAll("_", " ")}: {activeExp.hypothesis}
+            </strong>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "10px" }}>
+              <div style={{ padding: "10px 12px", background: "var(--surface-subtle)", borderRadius: "8px", fontSize: "12.5px" }}>
+                <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", display: "block" }}>Expected Outcome</span>
+                <strong style={{ color: "var(--ink)" }}>{activeExp.expectedOutcome}</strong>
+              </div>
+              <div style={{ padding: "10px 12px", background: "var(--surface-subtle)", borderRadius: "8px", fontSize: "12.5px" }}>
+                <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", display: "block" }}>Target Audience</span>
+                <strong style={{ color: "var(--ink)" }}>{activeExp.audience}</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 5. MULTI-HYPOTHESIS MANAGEMENT SECTION */}
+      <section className="panel" style={{ borderRadius: "14px" }}>
+        <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
+          <div>
+            <h2 style={{ fontSize: "15px", margin: 0 }}>Hypotheses & Assumptions</h2>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.hypotheses?.length ?? 0} tracked assumptions</span>
+          </div>
+          {onCreateHypothesis && (
+            <Button
+              type="button"
+              variant="primary"
+              icon={<Plus size={14} />}
+              style={{ fontSize: "12px", padding: "4px 10px" }}
               onClick={() => {
                 setEditingHypothesis(undefined);
                 setIsHypothesisModalOpen(true);
               }}
             >
-              <Plus size={14} /> New hypothesis
-            </button>
+              New hypothesis
+            </Button>
           )}
         </header>
 
-        <div className="card-list" style={{ padding: "16px 20px" }}>
-          {project.hypotheses && project.hypotheses.length === 0 && (
-            <p className="empty-inline">No hypotheses defined yet. Create your first hypothesis.</p>
-          )}
-
+        <div className="card-list" style={{ padding: "0 20px 20px 20px", display: "grid", gap: "10px" }}>
           {project.hypotheses?.map((hyp) => {
             const isCurrent = hyp.id === project.currentHypothesis.id;
 
@@ -351,9 +580,11 @@ export function ProjectOverviewView({
                 style={{
                   border: isCurrent ? "1.5px solid var(--accent)" : "1px solid var(--line)",
                   background: isCurrent ? "var(--surface-subtle)" : "var(--surface)",
+                  borderRadius: "10px",
+                  padding: "14px 16px",
                 }}
               >
-                <div className="row-between">
+                <div className="row-between" style={{ marginBottom: "6px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                     <span className="chip" style={{ fontSize: "11px" }}>{hyp.category.replaceAll("_", " ")}</span>
                     {isCurrent && (
@@ -409,7 +640,7 @@ export function ProjectOverviewView({
                   </div>
                 </div>
 
-                <strong style={{ fontSize: "14px", display: "block", margin: "8px 0 4px 0" }}>{hyp.statement}</strong>
+                <strong style={{ fontSize: "14px", display: "block", margin: "4px 0" }}>{hyp.statement}</strong>
                 <p style={{ fontSize: "12px", color: "var(--muted)", margin: "0 0 6px 0" }}>
                   <strong>Target:</strong> {hyp.targetCustomer} · <strong>Unknown:</strong> {hyp.unresolvedQuestion}
                 </p>
@@ -445,159 +676,37 @@ export function ProjectOverviewView({
         </div>
       </section>
 
-      {/* Autonomous Validation Preview */}
-      <section className="panel">
-        <header className="panel-header">
+      {/* 6. AUTONOMOUS VALIDATION TRIGGER */}
+      <section className="panel" style={{ borderRadius: "14px" }}>
+        <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
           <div>
-            <h2><PlayCircle size={16} color="var(--accent)" /> Autonomous Validation Preview</h2>
-            <span>Frontend-only mock workflow</span>
+            <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+              <PlayCircle size={16} color="var(--accent)" /> Autonomous Validation Pass
+            </h2>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>Iterate through candidate branches and experiments</span>
           </div>
           {onStartAutonomousValidation && (
-            <button
+            <Button
               type="button"
-              onClick={() => setIsAutonomousOpen(true)}
-              disabled={isWorking}
+              variant="secondary"
+              icon={<PlayCircle size={14} />}
               style={{ fontSize: "12px", padding: "6px 12px" }}
+              disabled={isWorking || isAutonomousRunning}
+              onClick={() => setIsAutonomousOpen(true)}
             >
-              <PlayCircle size={14} style={{ marginRight: "4px" }} /> Run autonomous validation
-            </button>
+              Configure mock pass
+            </Button>
           )}
         </header>
-        <div className="panel-body">
-          <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0 }}>
-            Mock validation passes can adapt the concept through branches, assumptions, and recommended experiments. They do not perform external research, create verified evidence, or change the project decision.
+
+        <div style={{ padding: "0 20px 20px 20px" }}>
+          <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 12px 0", lineHeight: 1.5 }}>
+            Automated passes stress-test the concept, isolate risky assumptions, and create candidate branches. All steps are logged transparently in history.
           </p>
-          {latestAutonomousRun ? (
-            <div className="data-card" aria-label="Latest autonomous run">
-              <div className="row-between">
-                <strong>Latest mock run</strong>
-                <span className="status status-promising">Mock analysis</span>
-              </div>
-              <p><strong>Recommended direction:</strong> {latestAutonomousRun.summary}</p>
-              <p><strong>Biggest unresolved risk:</strong> {latestAutonomousRun.unresolvedRisk}</p>
-              <p><strong>Next experiment:</strong> {latestAutonomousRun.recommendedNextExperiment}</p>
-              <div className="chip-row">
-                <span>Decision recommendation: {latestAutonomousRun.recommendedDecision?.replaceAll("_", " ").toUpperCase()}</span>
-                <span>Evidence status: unverified mock analysis</span>
-                {latestAutonomousBranch && <span>Suggested branch: {latestAutonomousBranch.name}</span>}
-              </div>
-              {latestAutonomousBranch && (
-                <button
-                  type="button"
-                  className="primary-action"
-                  style={{ width: "fit-content", fontSize: "12px" }}
-                  onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
-                >
-                  <GitBranch size={14} /> Inspect suggested branch
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="summary-grid compact">
-              {autonomousStages.map((stage, index) => (
-                <div className="metric" key={stage}>
-                  <span>Step {index + 1}</span>
-                  <strong>{stage}</strong>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </section>
 
-      {/* Decision Intelligence Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "20px" }}>
-        {/* Left Column: What We Know */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <section className="panel">
-            <header className="panel-header">
-              <h2><CheckCircle2 size={16} color="var(--good)" /> Strongest evidence</h2>
-              <span>{project.evidence.length} items</span>
-            </header>
-            <div className="panel-body">
-              {provenance?.strongestSupport ? (
-                <div>
-                  <strong style={{ fontSize: "14px", display: "block", marginBottom: "4px", lineHeight: "1.4" }}>{provenance.strongestSupport}</strong>
-                  <div style={{ display: "flex", gap: "10px", fontSize: "12px", color: "var(--muted)", marginTop: "8px" }}>
-                    <span>Status: <ProvenanceBadge state={matchedSupportEv?.status ?? "verified"} /></span>
-                    <span>Strength: <strong>{matchedSupportEv?.strength ?? "strong"}</strong></span>
-                  </div>
-                </div>
-              ) : strongestEv ? (
-                <div>
-                  <strong style={{ fontSize: "14px", display: "block", marginBottom: "4px", lineHeight: "1.4" }}>{strongestEv.summary}</strong>
-                  <div style={{ display: "flex", gap: "10px", fontSize: "12px", color: "var(--muted)", marginTop: "8px" }}>
-                    <span>Status: <ProvenanceBadge state={strongestEv.status} /></span>
-                    <span>Strength: <strong>{strongestEv.strength}</strong></span>
-                  </div>
-                </div>
-              ) : (
-                <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0 }}>
-                  No direct evidence yet. Run a test to collect proof.
-                </p>
-              )}
-            </div>
-          </section>
-
-          {activeExp && (
-            <section className="panel">
-              <header className="panel-header">
-                <h2><Beaker size={16} color="var(--accent)" /> Active experiment</h2>
-                <span className="status status-promising">{activeExp.status.replaceAll("_", " ")}</span>
-              </header>
-              <div className="panel-body">
-                <strong style={{ fontSize: "14px", display: "block", marginBottom: "6px", lineHeight: "1.4" }}>
-                  {activeExp.type.replaceAll("_", " ")}: {activeExp.hypothesis}
-                </strong>
-                <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 10px 0", lineHeight: "1.45" }}>
-                  Method: {activeExp.method}
-                </p>
-                <div style={{ background: "rgba(255, 255, 255, 0.7)", border: "1px solid var(--line)", padding: "12px 14px", borderRadius: "10px", fontSize: "12.5px" }}>
-                  <span>Expected: <strong>{activeExp.expectedOutcome}</strong></span>
-                  {activeExp.actualOutcome && (
-                    <span style={{ display: "block", marginTop: "4px" }}>Result: <strong>{activeExp.actualOutcome}</strong></span>
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
-
-        {/* Right Column: What We Don't Know & Top Risk */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <section className="panel">
-            <header className="panel-header">
-              <h2><HelpCircle size={16} color="var(--warn)" /> Biggest unknown</h2>
-              <span>Unresolved</span>
-            </header>
-            <div className="panel-body">
-              <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--ink)", margin: 0, lineHeight: "1.45" }}>
-                {biggestUnknown}
-              </p>
-              <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0 }}>
-                Test this before increasing investment.
-              </p>
-            </div>
-          </section>
-
-          {topRisk && (
-            <section className="panel">
-              <header className="panel-header">
-                <h2><ShieldAlert size={16} color="var(--bad)" /> Top risk</h2>
-                <span className={`status status-${topRisk.severity === "high" || topRisk.severity === "critical" ? "weak" : "unknown"}`}>
-                  {topRisk.severity} severity
-                </span>
-              </header>
-              <div className="panel-body">
-                <strong style={{ fontSize: "14px", display: "block", marginBottom: "4px", lineHeight: "1.4" }}>{topRisk.title}</strong>
-                <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: "1.45" }}>Mitigation: {topRisk.mitigation}</p>
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-
-      {/* Modals */}
+      {/* MODALS & DRAWERS */}
       {isHypothesisModalOpen && (
         <HypothesisModal
           isOpen={isHypothesisModalOpen}
@@ -627,7 +736,7 @@ export function ProjectOverviewView({
           onSubmit={async (payload) => {
             await onRecordDecision(project.id, payload);
             setIsDecisionModalOpen(false);
-            onNotice(`Recorded final decision: ${payload.decision.toUpperCase().replaceAll("_", " ")}`);
+            onNotice(`Recorded decision: ${payload.decision.toUpperCase().replaceAll("_", " ")}`);
           }}
         />
       )}
@@ -655,77 +764,77 @@ export function ProjectOverviewView({
         />
       )}
 
-      {isAutonomousOpen && onStartAutonomousValidation && (
+      {/* Autonomous Pass Configuration Modal */}
+      {isAutonomousOpen && (
         <Modal
           isOpen={isAutonomousOpen}
-          title="Autonomous validation preview"
-          subtitle="Deterministic mock run. No external research or AI backend is active."
+          title="Configure autonomous validation pass"
+          subtitle="Select goals and constraints for the automated decomposition pass."
           onClose={() => setIsAutonomousOpen(false)}
-          maxWidth="760px"
+          maxWidth="640px"
         >
-          <form
-            className="form-grid"
-            style={{ padding: 0 }}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              await onStartAutonomousValidation(project.id, {
-                goal: autonomousGoal,
-                maxIterations,
-                constraints: constraints.trim() || undefined,
-              });
-              setIsAutonomousOpen(false);
-              onNotice("Mock autonomous validation completed. Suggested branch and run history were saved.");
-            }}
-          >
-            <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>
-              Analyzr can iterate on this business concept through structured validation passes while preserving evidence, assumptions, branches, and decisions. In this preview, confidence cannot increase from synthetic analysis alone.
-            </p>
+          <form onSubmit={handleExecuteAutonomousWorkflow} className="form-grid">
             <label>
               <span>Goal</span>
-              <select value={autonomousGoal} onChange={(event) => setAutonomousGoal(event.target.value as AutonomousValidationGoal)}>
+              <select value={autonomousGoal} onChange={(e) => setAutonomousGoal(e.target.value as AutonomousValidationGoal)}>
                 {(Object.keys(goalLabels) as AutonomousValidationGoal[]).map((goal) => (
                   <option key={goal} value={goal}>{goalLabels[goal]}</option>
                 ))}
               </select>
             </label>
+
             <label>
               <span>Maximum iterations</span>
-              <select value={maxIterations} onChange={(event) => setMaxIterations(Number(event.target.value) as 1 | 3 | 5)}>
-                <option value={1}>1</option>
-                <option value={3}>3</option>
-                <option value={5}>5</option>
+              <select value={maxIterations} onChange={(e) => setMaxIterations(Number(e.target.value) as 1 | 3 | 5)}>
+                <option value={1}>1 iteration</option>
+                <option value={3}>3 iterations</option>
+                <option value={5}>5 iterations</option>
               </select>
             </label>
+
             <label>
-              <span>Constraints</span>
+              <span>Constraints (optional)</span>
               <textarea
-                rows={3}
+                rows={2}
                 value={constraints}
-                onChange={(event) => setConstraints(event.target.value)}
-                placeholder="Europe first; B2B only; MVP must be buildable by a small team"
+                onChange={(e) => setConstraints(e.target.value)}
+                placeholder="e.g. B2B only; SMB focus; low upfront CAC required"
               />
             </label>
-            <div className="data-card">
-              <div className="row-between">
-                <strong>Mock run timeline</strong>
-                <span className="status status-unknown">Preview</span>
-              </div>
-              {autonomousStages.map((stage, index) => (
-                <p key={stage}>{index + 1}. {stage}</p>
-              ))}
-              <p><strong>Mock analysis:</strong> Weakest assumption identified: willingness to pay.</p>
-              <p><strong>Mock analysis:</strong> Candidate branch created: narrower ICP.</p>
-              <p><strong>Mock analysis:</strong> Next required evidence: demand test.</p>
-            </div>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button type="button" onClick={() => setIsAutonomousOpen(false)}>Cancel</button>
-              <button type="submit" className="primary-action" disabled={isWorking}>
-                {isWorking ? "Saving mock run..." : "Start mock run"}
-              </button>
+
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
+              <Button type="button" variant="secondary" onClick={() => setIsAutonomousOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" icon={<Sparkles size={14} />}>
+                Start autonomous pass
+              </Button>
             </div>
           </form>
         </Modal>
       )}
+
+      {/* Live Semantic AI Progress Dialog */}
+      <AiProgressDialog
+        isOpen={isAutonomousRunning}
+        title="Running Autonomous Validation Pass"
+        subtitle={`Goal: ${goalLabels[autonomousGoal]}`}
+        stages={autonomousStages}
+        currentStageIndex={autonomousStageIdx}
+        detailMessage="Analyzing assumption sensitivity and market signal strength..."
+        isComplete={false}
+      />
+
+      {/* Evidence Source Detail Drawer */}
+      <EvidenceSourceDrawer
+        isOpen={Boolean(selectedDrawerEvidence || selectedDrawerSource)}
+        evidence={selectedDrawerEvidence}
+        source={selectedDrawerSource}
+        onClose={() => {
+          setSelectedDrawerEvidence(null);
+          setSelectedDrawerSource(null);
+        }}
+      />
     </div>
   );
 }

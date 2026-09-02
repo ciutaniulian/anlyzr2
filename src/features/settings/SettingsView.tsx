@@ -189,18 +189,7 @@ export function SettingsView({ tier, user, onSetTier, onBeginCheckout, onReset, 
           {onLogout && (
             <button
               type="button"
-              style={{
-                background: "var(--surface-subtle)",
-                color: "var(--ink)",
-                border: "1px solid var(--line)",
-                padding: "8px 16px",
-                borderRadius: "6px",
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-              }}
+              className="btn-secondary"
               onClick={() => void onLogout().then(() => onNotice?.("Logged out of session."))}
             >
               <LogOut size={14} /> Log out
@@ -224,15 +213,7 @@ export function SettingsView({ tier, user, onSetTier, onBeginCheckout, onReset, 
           </div>
           <button
             type="button"
-            style={{
-              background: "var(--bad-soft)",
-              color: "var(--bad)",
-              border: "1px solid rgba(255, 59, 48, 0.3)",
-              padding: "8px 16px",
-              borderRadius: "6px",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
+            className="btn-subtle-danger"
             onClick={() => setShowConfirmModal(true)}
           >
             Reset demo

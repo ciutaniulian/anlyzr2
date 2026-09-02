@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Subscription, SubscriptionTier } from "../domain/subscription";
 import { FeatureKey, hasFeatureAccess } from "../domain/entitlements";
-import { beginCheckout as apiBeginCheckout, getSubscription, updateSubscription } from "../services/mock/projectService";
+import { activeSubscriptionService } from "../services/serviceFactory";
 
 export function useSubscription() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -10,7 +10,9 @@ export function useSubscription() {
   const refresh = useCallback(async () => {
     setIsLoading(true);
     try {
-      setSubscription(await getSubscription());
+      setSubscription(await activeSubscriptionService.getSubscription());
+    } catch {
+      setSubscription(null);
     } finally {
       setIsLoading(false);
     }
@@ -21,13 +23,13 @@ export function useSubscription() {
   }, [refresh]);
 
   async function setTier(tier: SubscriptionTier) {
-    const updated = await updateSubscription(tier);
+    const updated = await activeSubscriptionService.updateSubscription(tier);
     setSubscription(updated);
     return updated;
   }
 
   async function beginCheckout(tier: SubscriptionTier, interval: "monthly" | "yearly" = "monthly") {
-    const res = await apiBeginCheckout({ tier, interval });
+    const res = await activeSubscriptionService.beginCheckout({ tier, interval });
     await setTier(tier);
     return res;
   }

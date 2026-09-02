@@ -1,0 +1,3 @@
+package dev.analyzr.controlplane;
+import dev.analyzr.common.IdGenerator; import jakarta.persistence.*; import java.time.Instant;
+@Entity @Table(name="approval_requests") public class ApprovalRequest { @Id private String id; @Column(name="project_id",nullable=false) private String projectId; @Column(name="run_id") private String runId; @Column(name="user_id",nullable=false) private String userId; @Column(nullable=false) private String action; @Column(nullable=false) private String status; @Column(columnDefinition="TEXT") private String reason; @Column(name="created_at",nullable=false) private Instant createdAt; @PrePersist void create(){if(id==null)id=IdGenerator.newId();createdAt=Instant.now();} }

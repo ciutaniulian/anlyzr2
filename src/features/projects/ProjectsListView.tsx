@@ -1,6 +1,21 @@
-import { AlertCircle, ArrowRight, Boxes, Lightbulb, Loader2, Plus, Search } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  ArrowUpDown,
+  Boxes,
+  ChevronRight,
+  Grid,
+  LayoutList,
+  Lightbulb,
+  Loader2,
+  Plus,
+  Search,
+} from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { Button } from "../../components/ui/Button";
 
 interface ProjectsListViewProps {
   projects: BusinessProject[];
@@ -9,11 +24,15 @@ interface ProjectsListViewProps {
   error: string | null;
 }
 
-type VerdictFilter = "all" | "build" | "test_demand" | "pivot" | "research_more" | "pause" | "stop";
+type VerdictFilter = "all" | "active" | "build" | "test_demand" | "pivot" | "research_more" | "stop";
+type SortField = "updated" | "confidence" | "name" | "stage";
 
 export function ProjectsListView({ projects, onCreate, onOpen, error }: ProjectsListViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [verdictFilter, setVerdictFilter] = useState<VerdictFilter>("all");
+  const [sortField, setSortField] = useState<SortField>("updated");
+  const [sortAsc, setSortAsc] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   // Compute summary stats
@@ -29,73 +48,108 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
       project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.targetCustomer.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.currentHypothesis.statement.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesVerdict = verdictFilter === "all" || project.decision === verdictFilter;
-    return matchesSearch && matchesVerdict;
+
+    if (verdictFilter === "all") return matchesSearch;
+    if (verdictFilter === "active") return matchesSearch && project.stage !== "archived";
+    return matchesSearch && project.decision === verdictFilter;
   });
+
+  // Sort projects
+  const sortedProjects = [...filteredProjects].sort((a, b) => {
+    let comparison = 0;
+    if (sortField === "confidence") {
+      comparison = a.confidence - b.confidence;
+    } else if (sortField === "name") {
+      comparison = a.name.localeCompare(b.name);
+    } else if (sortField === "stage") {
+      comparison = a.stage.localeCompare(b.stage);
+    } else {
+      // updated / default order
+      comparison = a.id.localeCompare(b.id);
+    }
+    return sortAsc ? comparison : -comparison;
+  });
+
+  function toggleSort(field: SortField) {
+    if (sortField === field) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortField(field);
+      setSortAsc(false);
+    }
+  }
 
   return (
     <div className="project-stack" style={{ gap: "20px" }}>
-      {/* Top Header & Overview Cards */}
+      {/* 1. Header & Summary Stats */}
       <section className="project-list-header" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
               <span className="chip" style={{ background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 700 }}>
-                <Boxes size={13} /> SCENARIOS
+                <Boxes size={13} /> SCENARIO LIBRARY
               </span>
             </div>
-            <h1 style={{ fontSize: "24px", fontWeight: 800, margin: 0, letterSpacing: 0 }}>
-              Business scenarios
+            <h1 style={{ fontSize: "24px", fontWeight: 800, margin: 0, letterSpacing: "-0.01em" }}>
+              Business Scenarios
             </h1>
             <p style={{ fontSize: "14px", color: "var(--muted)", margin: "4px 0 0 0" }}>
-              Scan status, confidence, and the next decision.
+              Evaluate validation conviction, evidence density, and the next decision across all projects.
             </p>
           </div>
-          <button
+
+          <Button
             type="button"
-            className="primary-action"
+            variant="primary"
+            icon={isFormOpen ? undefined : <Plus size={16} />}
             onClick={() => setIsFormOpen((prev) => !prev)}
-            style={{ padding: "10px 18px", fontSize: "13px", gap: "6px" }}
+            style={{ padding: "10px 18px", fontSize: "13px" }}
           >
-            {isFormOpen ? "Close" : <><Plus size={16} /> New idea</>}
-          </button>
+            {isFormOpen ? "Cancel creation" : "New idea scenario"}
+          </Button>
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="summary-grid compact" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "12px" }}>
-          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Total</span>
-            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{totalScenarios}</strong>
+        <div className="summary-grid compact" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px" }}>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total Scenarios</span>
+            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{totalScenarios}</strong>
           </div>
-          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Validating</span>
-            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--accent)" }}>{inValidationCount}</strong>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>In Active Validation</span>
+            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--accent)", marginTop: "2px" }}>{inValidationCount}</strong>
           </div>
-          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Build</span>
-            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800, color: "var(--good)" }}>{buildVerdictCount}</strong>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Build Conviction</span>
+            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--good, #34c759)", marginTop: "2px" }}>{buildVerdictCount}</strong>
           </div>
-          <div className="panel" style={{ padding: "16px", background: "var(--surface)", borderRadius: "16px" }}>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px" }}>Avg. confidence</span>
-            <strong style={{ display: "block", fontSize: "20px", fontWeight: 800 }}>{avgConfidence}%</strong>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Avg. Confidence</span>
+            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{avgConfidence}%</strong>
           </div>
         </div>
       </section>
 
-      {/* New Project Form */}
-      {isFormOpen && <NewProjectForm onCreate={onCreate} error={error} />}
+      {/* 2. New Project Form (Collapsible) */}
+      {isFormOpen && (
+        <NewProjectForm
+          onCreate={onCreate}
+          error={error}
+          onClose={() => setIsFormOpen(false)}
+        />
+      )}
 
-      {/* Main Scenarios List Panel */}
-      <section className="panel" style={{ borderRadius: "16px" }}>
+      {/* 3. Main Scenarios Panel (Table / Grid) */}
+      <section className="panel" style={{ borderRadius: "16px", background: "var(--surface)", border: "1px solid var(--line)" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
           <div>
-            <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Tracked scenarios</h2>
+            <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Tracked Scenarios</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              {filteredProjects.length} of {projects.length}
+              Showing {sortedProjects.length} of {projects.length}
             </span>
           </div>
 
-          {/* Search & Verdict Filters */}
+          {/* Search, Filter Pills & View Switcher */}
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <div style={{ position: "relative", minWidth: "220px" }}>
               <Search size={14} style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
@@ -103,38 +157,35 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search name, target, or hypothesis..."
-                aria-label="Search scenarios by name, target, or hypothesis"
+                placeholder="Search scenario or hypothesis..."
+                aria-label="Search scenarios"
                 style={{
-                  padding: "8px 12px 8px 30px",
-                  fontSize: "12px",
-                  minHeight: "36px",
+                  padding: "6px 12px 6px 30px",
+                  fontSize: "12.5px",
+                  minHeight: "34px",
                   borderRadius: "8px",
                   border: "1px solid var(--line)",
-                  background: "var(--surface)",
+                  background: "var(--surface-solid, #ffffff)",
                   width: "100%",
                 }}
               />
             </div>
 
-            <div style={{ display: "flex", gap: "4px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px", flexWrap: "wrap" }}>
-              {(["all", "build", "test_demand", "pivot", "research_more", "pause", "stop"] as const).map((v) => (
+            {/* Verdict Filter */}
+            <div style={{ display: "flex", gap: "2px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px", flexWrap: "wrap" }}>
+              {(["all", "active", "build", "test_demand", "pivot", "stop"] as const).map((v) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setVerdictFilter(v)}
                   style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "6px 12px",
-                    minHeight: "34px",
+                    padding: "4px 10px",
                     borderRadius: "6px",
                     border: "none",
-                    fontSize: "11px",
+                    fontSize: "11.5px",
                     fontWeight: 600,
-                    letterSpacing: "0.4px",
-                    background: verdictFilter === v ? "var(--surface)" : "transparent",
+                    textTransform: "capitalize",
+                    background: verdictFilter === v ? "var(--surface-solid, #ffffff)" : "transparent",
                     color: verdictFilter === v ? "var(--ink)" : "var(--muted)",
                     boxShadow: verdictFilter === v ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
                     cursor: "pointer",
@@ -144,76 +195,223 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 </button>
               ))}
             </div>
+
+            {/* View Mode Toggle */}
+            <div style={{ display: "flex", gap: "2px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setViewMode("table")}
+                aria-label="Table View"
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  border: "none",
+                  background: viewMode === "table" ? "var(--surface-solid, #ffffff)" : "transparent",
+                  color: viewMode === "table" ? "var(--accent)" : "var(--muted)",
+                  cursor: "pointer",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <LayoutList size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label="Grid View"
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  border: "none",
+                  background: viewMode === "grid" ? "var(--surface-solid, #ffffff)" : "transparent",
+                  color: viewMode === "grid" ? "var(--accent)" : "var(--muted)",
+                  cursor: "pointer",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Grid size={15} />
+              </button>
+            </div>
           </div>
         </header>
 
-        <div className="project-table" style={{ padding: "0 12px 12px 12px" }}>
-          {filteredProjects.length === 0 && (
-            <p className="empty-inline" style={{ padding: "32px 20px", textAlign: "center" }}>
-              No scenarios match this view.
-            </p>
-          )}
-          {filteredProjects.map((project) => (
-            <button
-              type="button"
-              key={project.id}
-              className="project-row"
-              onClick={() => onOpen(project.id)}
+        {sortedProjects.length === 0 ? (
+          <div style={{ padding: "32px 24px" }}>
+            <EmptyState
+              compact
+              title="No business scenarios match this filter"
+              description="Clear your search or filter to see existing scenarios, or start a new project."
+              actionLabel="Create scenario"
+              onAction={() => setIsFormOpen(true)}
+            />
+          </div>
+        ) : viewMode === "table" ? (
+          /* High Density Table View */
+          <div className="project-table" style={{ padding: "0 16px 16px 16px" }}>
+            {/* Table Header Row */}
+            <div
               style={{
-                textAlign: "left",
-                width: "100%",
-                padding: "14px 16px",
-                borderRadius: "10px",
-                margin: "4px 0",
                 display: "grid",
-                gridTemplateColumns: "minmax(240px, 2fr) minmax(180px, 1.5fr) 110px 110px 100px",
+                gridTemplateColumns: "minmax(240px, 2.2fr) 130px 140px 140px 140px 40px",
+                gap: "12px",
+                padding: "8px 16px",
+                borderBottom: "1px solid var(--line)",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "var(--muted)",
+                textTransform: "uppercase",
+                letterSpacing: "0.5px",
                 alignItems: "center",
-                gap: "16px",
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                cursor: "pointer",
               }}
             >
-              <div style={{ minWidth: 0 }}>
-                <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink)" }}>
-                  {project.name}
-                </strong>
-                <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "2px" }}>
-                  {project.currentHypothesis.statement}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => toggleSort("name")}
+                style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+              >
+                <span>Project / Active Hypothesis</span>
+                <ArrowUpDown size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort("stage")}
+                style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+              >
+                <span>Stage</span>
+                <ArrowUpDown size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleSort("confidence")}
+                style={{ background: "none", border: "none", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+              >
+                <span>Confidence</span>
+                <ArrowUpDown size={11} />
+              </button>
+              <span>Evidence</span>
+              <span>Verdict</span>
+              <span />
+            </div>
 
-              <div style={{ minWidth: 0 }}>
-                <span style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "var(--ink)" }}>
-                  {project.targetCustomer}
-                </span>
-                <small style={{ fontSize: "11px", color: "var(--muted)" }}>
-                  {project.evidence.length} evidence items · {project.experiments.length} experiments
-                </small>
-              </div>
+            {/* Table Body Rows */}
+            {sortedProjects.map((project) => (
+              <button
+                type="button"
+                key={project.id}
+                className="project-row"
+                onClick={() => onOpen(project.id)}
+                style={{
+                  textAlign: "left",
+                  width: "100%",
+                  padding: "14px 16px",
+                  borderRadius: "10px",
+                  margin: "4px 0",
+                  display: "grid",
+                  gridTemplateColumns: "minmax(240px, 2.2fr) 130px 140px 140px 140px 40px",
+                  alignItems: "center",
+                  gap: "12px",
+                  background: "var(--surface)",
+                  border: "1px solid var(--line)",
+                  cursor: "pointer",
+                  transition: "all 0.14s ease",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink)" }}>
+                    {project.name}
+                  </strong>
+                  <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "2px" }}>
+                    &ldquo;{project.currentHypothesis.statement}&rdquo;
+                  </span>
+                </div>
 
-              <div>
-                <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "3px 8px" }}>
-                  {project.stage.replaceAll("_", " ")}
-                </span>
-              </div>
+                <div>
+                  <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
+                    {project.stage.replaceAll("_", " ")}
+                  </span>
+                </div>
 
-              <div style={{ textAlign: "right" }}>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Verdict</span>
-                <strong style={{ fontSize: "12px", letterSpacing: "0.5px", display: "block" }}>
-                  {project.decision.replaceAll("_", " ").toUpperCase()}
-                </strong>
-              </div>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <strong style={{ fontSize: "13.5px", color: "var(--accent)" }}>
+                      {project.confidence}%
+                    </strong>
+                    <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+                  </div>
+                </div>
 
-              <div style={{ textAlign: "right" }}>
-                <strong style={{ fontSize: "14px", color: "var(--accent)" }}>
-                  {project.confidence}%
-                </strong>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)", display: "block" }}>confidence</span>
-              </div>
-            </button>
-          ))}
-        </div>
+                <div>
+                  <span style={{ fontSize: "12px", color: "var(--ink)", fontWeight: 600, display: "block" }}>
+                    {project.evidence.length} items
+                  </span>
+                  <small style={{ fontSize: "11px", color: "var(--muted)" }}>
+                    {project.sources.length} sources
+                  </small>
+                </div>
+
+                <div>
+                  <strong style={{ fontSize: "12px", letterSpacing: "0.4px", color: "var(--ink)", display: "block" }}>
+                    {project.decision.replaceAll("_", " ").toUpperCase()}
+                  </strong>
+                </div>
+
+                <div style={{ textAlign: "right", color: "var(--muted)" }}>
+                  <ChevronRight size={16} />
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          /* Card Grid View */
+          <div style={{ padding: "0 24px 24px 24px", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
+            {sortedProjects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => onOpen(project.id)}
+                style={{
+                  border: "1px solid var(--line)",
+                  borderRadius: "12px",
+                  background: "var(--surface)",
+                  padding: "16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  minHeight: "160px",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  transition: "all 0.16s ease",
+                  width: "100%",
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                    <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
+                      {project.stage.replaceAll("_", " ")}
+                    </span>
+                    <strong style={{ fontSize: "12.5px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+                  </div>
+                  <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {project.name}
+                  </h3>
+                  <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.45 }}>
+                    {project.currentHypothesis.statement}
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
+                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                    Verdict: <strong style={{ color: "var(--ink)" }}>{project.decision.replaceAll("_", " ").toUpperCase()}</strong>
+                  </span>
+                  <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
+                    Open <ChevronRight size={12} />
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -252,11 +450,11 @@ function NewProjectForm({
   }
 
   return (
-    <section className="panel create-panel" style={{ borderRadius: "16px", padding: "20px 24px", border: "1px solid var(--accent-soft)" }}>
+    <section className="panel create-panel" style={{ borderRadius: "16px", padding: "20px 24px", border: "1px solid var(--accent)" }}>
       <header className="panel-header" style={{ marginBottom: "16px" }}>
         <div>
-          <h2 style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>Analyze an idea</h2>
-          <span style={{ fontSize: "13px", color: "var(--muted)" }}>Decide what to test next.</span>
+          <h2 style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>Create a new business validation scenario</h2>
+          <span style={{ fontSize: "13px", color: "var(--muted)" }}>Start logging evidence, hypotheses, and tests.</span>
         </div>
       </header>
       <form
@@ -274,34 +472,37 @@ function NewProjectForm({
         </label>
         <textarea
           id="business-idea-input"
-            rows={3}
-            maxLength={280}
-            disabled={isSubmitting}
-            placeholder="e.g. AI invoice reconciliation for contractors"
-            value={idea}
-            onChange={(event) => setIdea(event.target.value)}
-            onKeyDown={(event) => {
-              if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                event.preventDefault();
-                void submit();
-              }
-            }}
-          />
+          rows={3}
+          maxLength={280}
+          disabled={isSubmitting}
+          placeholder="e.g. Automated lien waiver and invoice reconciliation for commercial subcontractors"
+          value={idea}
+          onChange={(event) => setIdea(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        />
 
         {/* Preset Idea Pills */}
         <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
-          <span style={{ fontSize: "11px", color: "var(--muted)", alignSelf: "center", marginRight: "4px" }}>Try:</span>
+          <span style={{ fontSize: "11px", color: "var(--muted)", alignSelf: "center", marginRight: "4px" }}>Try template:</span>
           {ideaTemplates.map((tmpl) => (
             <button
               key={tmpl.label}
               type="button"
               style={{
-                fontSize: "11px",
+                fontSize: "11.5px",
                 padding: "3px 10px",
                 borderRadius: "14px",
                 border: "1px solid var(--line)",
                 background: "var(--surface)",
                 cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
               }}
               onClick={() => {
                 setIdea(tmpl.label);
@@ -309,43 +510,31 @@ function NewProjectForm({
                 setGeographyContext(tmpl.geo);
               }}
             >
-              <Lightbulb size={12} /> {tmpl.label}
+              <Lightbulb size={12} style={{ color: "var(--accent)" }} /> {tmpl.label}
             </button>
           ))}
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
           <label>
-            <span>Target customer</span>
+            <span>Target customer / ICP</span>
             <input
               maxLength={100}
               disabled={isSubmitting}
               placeholder="e.g. Construction controllers"
               value={targetCustomer}
               onChange={(event) => setTargetCustomer(event.target.value)}
-              onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                  event.preventDefault();
-                  void submit();
-                }
-              }}
             />
           </label>
 
           <label>
-            <span>Market context</span>
+            <span>Market / Geography context</span>
             <input
               maxLength={100}
               disabled={isSubmitting}
               placeholder="e.g. US regional firms"
               value={geographyContext}
               onChange={(event) => setGeographyContext(event.target.value)}
-              onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                  event.preventDefault();
-                  void submit();
-                }
-              }}
             />
           </label>
         </div>
@@ -358,21 +547,21 @@ function NewProjectForm({
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "8px" }}>
           {onClose && (
-            <button type="button" onClick={onClose} disabled={isSubmitting}>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancel
-            </button>
+            </Button>
           )}
-          <button type="submit" className="primary-create" disabled={!canSubmit}>
+          <Button type="submit" variant="primary" disabled={!canSubmit}>
             {isSubmitting ? (
               <>
-                <Loader2 className="spin" size={16} /> Creating scenario...
+                <Loader2 className="spin" size={15} /> Creating scenario...
               </>
             ) : (
               <>
-                Analyze this idea <ArrowRight size={16} />
+                Analyze this idea <ArrowRight size={15} />
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </section>

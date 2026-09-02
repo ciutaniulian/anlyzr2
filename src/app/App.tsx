@@ -1,4 +1,4 @@
-import { ClipboardCheck, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ProjectDraft } from "../domain/project";
@@ -6,6 +6,7 @@ import { useProjects } from "../hooks/useProjects";
 import { useSubscription } from "../hooks/useSubscription";
 import { useAuth } from "../hooks/useAuth";
 import { CommandPalette } from "../components/ui/CommandPalette";
+import { EmptyState } from "../components/ui/EmptyState";
 import { parseRoute, type Route } from "./routes";
 import { AppShell } from "./layout/AppShell";
 
@@ -14,7 +15,10 @@ import { ProjectsListView } from "../features/projects/ProjectsListView";
 import { ProjectPage } from "../features/projects/ProjectPage";
 import { SettingsView } from "../features/settings/SettingsView";
 import { PublicValidationPage } from "../features/public/PublicValidationPage";
+import { PublicLandingPage } from "../features/public/PublicLandingPage";
+import { OnboardingView } from "../features/onboarding/OnboardingView";
 import { AuthView } from "../features/auth/AuthView";
+import { isDemoMode } from "../services/serviceFactory";
 
 export function App() {
   const projectsApi = useProjects();
@@ -65,7 +69,28 @@ export function App() {
   async function handleCreateProject(draft: ProjectDraft, destinationTabPath?: string) {
     const project = await projectsApi.create(draft);
     navigate(`/projects/${project.id}${destinationTabPath ?? ""}`);
-    notify("Mock project created. Evidence is synthetic until real services are connected.");
+    notify(isDemoMode ? "Demo project created. Evidence is synthetic." : "Project created.");
+  }
+
+  const [pendingDraft, setPendingDraft] = useState<ProjectDraft | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const stored = sessionStorage.getItem("analyzr_pending_draft");
+      return stored ? (JSON.parse(stored) as ProjectDraft) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  function handlePendingDraftSubmit(draft: ProjectDraft) {
+    setPendingDraft(draft);
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem("analyzr_pending_draft", JSON.stringify(draft));
+      } catch {
+        // ignore
+      }
+    }
   }
 
   // 1. Initial Auth Loading State
@@ -78,24 +103,41 @@ export function App() {
     return <PublicValidationPage slug={route.slug} onNavigate={navigate} />;
   }
 
-  // 3. Unauthenticated Route Guard: Private routes redirect to /login
-  if (!auth.isAuthenticated) {
-    const isAuthMode = route.name === "login" || route.name === "register" || route.name === "forgot_password";
-    if (!isAuthMode && typeof window !== "undefined" && window.location.pathname !== "/login") {
-      window.history.replaceState({}, "", "/login");
-    }
+  // Helper to extract returnTo query param
+  const returnToParam =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("returnTo") || undefined
+      : undefined;
+
+  // 3. Explicit Auth Mode (Login / Register / Forgot Password)
+  if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
     return (
       <AuthView
-        mode={isAuthMode ? route.name : "login"}
+        mode={route.name}
         isWorking={auth.isLoading}
+        returnTo={returnToParam}
         onLogin={async (email, password) => {
           const s = await auth.login(email, password);
-          navigate("/");
+          if (pendingDraft) {
+            const draft = pendingDraft;
+            setPendingDraft(null);
+            if (typeof window !== "undefined") sessionStorage.removeItem("analyzr_pending_draft");
+            await handleCreateProject(draft);
+          } else {
+            navigate(returnToParam || "/projects");
+          }
           return s;
         }}
         onRegister={async (name, email, password) => {
           const s = await auth.register(name, email, password);
-          navigate("/");
+          if (pendingDraft) {
+            const draft = pendingDraft;
+            setPendingDraft(null);
+            if (typeof window !== "undefined") sessionStorage.removeItem("analyzr_pending_draft");
+            await handleCreateProject(draft);
+          } else {
+            navigate(returnToParam || "/onboarding");
+          }
           return s;
         }}
         onNavigate={navigate}
@@ -104,12 +146,32 @@ export function App() {
     );
   }
 
-  // 4. Authenticated user accessing auth routes redirects to workspace
-  if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
-    navigate("/");
-    return null;
+  // 4. Public Landing / Pricing Routes (/landing, /pricing)
+  if (route.name === "landing" || route.name === "pricing") {
+    return (
+      <PublicLandingPage
+        isAuthenticated={auth.isAuthenticated}
+        onNavigate={navigate}
+        pendingDraft={pendingDraft}
+        onPendingDraftSubmit={handlePendingDraftSubmit}
+      />
+    );
   }
 
+
+  // 6. First-time Onboarding View (frictionless project creation, no login required)
+  if (route.name === "onboarding") {
+    return (
+      <OnboardingView
+        isWorking={projectsApi.isWorking}
+        onCreateProject={handleCreateProject}
+        onNavigate={navigate}
+      />
+    );
+  }
+
+  // 7. Workspace Routes (home, projects, project detail, settings)
+  // Accessible to ALL users freely - no forced authentication guard!
   const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
   const strongestProject = [...projectsApi.projects].sort((a, b) => b.confidence - a.confidence)[0];
   const attentionCount = projectsApi.projects.filter((project) =>
@@ -126,7 +188,7 @@ export function App() {
       subscription={subscription}
       onNavigate={navigate}
       onCommandOpen={() => setIsCommandOpen(true)}
-      onNewProject={() => navigate("/projects")}
+      onNewProject={() => navigate("/onboarding")}
     >
       {projectsApi.isLoading && <LoadingState />}
 
@@ -201,8 +263,8 @@ export function App() {
           {route.name === "project" && !activeProject && (
             <EmptyState
               title="Project not found"
-              text="This mock workspace could not find that project id."
-              action="Back to projects"
+              description="This workspace could not find that project ID. It may have been deleted, archived, or does not exist."
+              actionLabel="Back to scenarios"
               onAction={() => navigate("/projects")}
             />
           )}
@@ -219,7 +281,7 @@ export function App() {
               }}
               onReset={async () => {
                 await projectsApi.reset();
-                notify("Mock workspace reset to seeded scenarios.");
+                notify(isDemoMode ? "Demo workspace reset to seeded scenarios." : "Workspace refreshed.");
                 navigate("/");
               }}
               onNotice={notify}
@@ -231,6 +293,7 @@ export function App() {
       <CommandPalette
         isOpen={isCommandOpen}
         projects={projectsApi.projects}
+        activeProject={activeProject}
         onClose={() => setIsCommandOpen(false)}
         onNavigate={navigate}
       />
@@ -240,24 +303,11 @@ export function App() {
   );
 }
 
-function LoadingState({ message = "Loading mock workspace" }: { message?: string }) {
+function LoadingState({ message = "Loading workspace" }: { message?: string }) {
   return (
     <div className="loading-state">
       <Loader2 className="spin" size={24} />
       <strong>{message}</strong>
     </div>
-  );
-}
-
-function EmptyState({ title, text, action, onAction }: { title: string; text: string; action: string; onAction: () => void }) {
-  return (
-    <section className="empty-state">
-      <ClipboardCheck size={24} />
-      <h2>{title}</h2>
-      <p>{text}</p>
-      <button type="button" onClick={onAction}>
-        {action}
-      </button>
-    </section>
   );
 }

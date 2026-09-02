@@ -1,0 +1,3 @@
+package dev.analyzr.controlplane;
+import dev.analyzr.common.IdGenerator; import jakarta.persistence.*; import java.time.Instant;
+@Entity @Table(name="implementation_handoffs") public class ImplementationHandoff { @Id private String id; @Column(name="project_id",nullable=false) private String projectId; @Column(name="run_id",nullable=false) private String runId; @Column(nullable=false) private int version; @Column(nullable=false) private String status; @Column(name="content_hash",nullable=false) private String contentHash; @Column(name="artifact_id") private String artifactId; @Column(name="created_at",nullable=false) private Instant createdAt; @PrePersist void create(){if(id==null)id=IdGenerator.newId();createdAt=Instant.now();} }

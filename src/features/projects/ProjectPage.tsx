@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import type {
   BusinessMetric,
   BusinessProject,
@@ -293,6 +294,148 @@ export function ProjectPage({
       </nav>
 
       <DecisionLoopRail project={project} onNavigate={onNavigate} />
+
+      {/* Contextual AI Assistance Banner */}
+      {tab === "evidence" && (
+        <section
+          style={{
+            background: "var(--accent-soft, rgba(0, 113, 227, 0.05))",
+            border: "1px solid rgba(0, 113, 227, 0.15)",
+            borderRadius: "12px",
+            padding: "12px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <div
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "8px",
+                background: "var(--accent)",
+                color: "#fff",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <Sparkles size={15} />
+            </div>
+            <div>
+              <strong style={{ fontSize: "13px", color: "var(--ink)", display: "block" }}>
+                Find evidence for active hypothesis
+              </strong>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                &ldquo;{project.currentHypothesis.statement}&rdquo;
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="primary-action"
+            style={{ padding: "6px 14px", fontSize: "12px" }}
+            disabled={isWorking}
+            onClick={async () => {
+              await onRunResearch(project.id);
+              onNotice("Synthesized new market and problem evidence.");
+            }}
+          >
+            Synthesize evidence
+          </button>
+        </section>
+      )}
+
+      {tab === "validate" && (
+        <section
+          style={{
+            background: "var(--accent-soft, rgba(0, 113, 227, 0.05))",
+            border: "1px solid rgba(0, 113, 227, 0.15)",
+            borderRadius: "12px",
+            padding: "12px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <div
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "8px",
+                background: "var(--accent)",
+                color: "#fff",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <Sparkles size={15} />
+            </div>
+            <div>
+              <strong style={{ fontSize: "13px", color: "var(--ink)", display: "block" }}>
+                Suggest a stronger test
+              </strong>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                Recommended strategy: {project.validationRoute.strategy}
+              </span>
+            </div>
+          </div>
+
+          <span className="chip" style={{ fontSize: "11.5px", background: "var(--surface)", border: "1px solid var(--line)" }}>
+            Recommended: {project.validationRoute.recommendedTests[0] || "Outreach campaign"}
+          </span>
+        </section>
+      )}
+
+      {tab === "diagnosis" && (
+        <section
+          style={{
+            background: "rgba(255, 149, 0, 0.06)",
+            border: "1px solid rgba(255, 149, 0, 0.2)",
+            borderRadius: "12px",
+            padding: "12px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <div
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "8px",
+                background: "#d97706",
+                color: "#fff",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <Sparkles size={15} />
+            </div>
+            <div>
+              <strong style={{ fontSize: "13px", color: "var(--ink)", display: "block" }}>
+                What is currently blocking validation?
+              </strong>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                Riskiest unknown: {project.evidenceStrength[0]?.unresolvedQuestion || "Willingness to pay signal missing."}
+              </span>
+            </div>
+          </div>
+
+          <span className="chip" style={{ fontSize: "11.5px", background: "var(--surface)", border: "1px solid var(--line)" }}>
+            Health: {project.health.toUpperCase()}
+          </span>
+        </section>
+      )}
 
       <div key={tab} className={transitionDirection}>
         {tab === "overview" && (
