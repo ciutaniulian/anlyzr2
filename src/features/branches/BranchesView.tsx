@@ -1,21 +1,22 @@
 import { Edit2, GitBranch, Pause, Play, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
 import type { Branch, BusinessProject } from "../../domain/project";
-import type { CreateBranchPayload, UpdateBranchPayload } from "../../services/contracts";
+import type { CreateBranchPayload, PromoteBranchPayload, UpdateBranchPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
+import { DropdownSelect } from "../../components/ui/DropdownSelect";
 
 interface BranchesViewProps {
   project: BusinessProject;
   isWorking: boolean;
-  onCreateBranch: (projectId: string, payload?: CreateBranchPayload) => Promise<BusinessProject>;
+  onCreateBranch?: (projectId: string, payload?: CreateBranchPayload) => Promise<BusinessProject>;
   onUpdateBranch?: (projectId: string, branchId: string, payload: UpdateBranchPayload) => Promise<BusinessProject>;
   onUpdateBranchStatus?: (
     projectId: string,
     branchId: string,
-    status: "active" | "testing" | "promoted" | "rejected" | "paused"
+    status: "active" | "testing" | "rejected" | "paused"
   ) => Promise<BusinessProject>;
-  onPromoteBranch?: (projectId: string, branchId: string) => Promise<BusinessProject>;
+  onPromoteBranch?: (projectId: string, branchId: string, payload: PromoteBranchPayload) => Promise<BusinessProject>;
   onNotice: (message: string) => void;
 }
 
@@ -31,6 +32,36 @@ export function BranchesView({
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+  const [promotingBranch, setPromotingBranch] = useState<Branch | null>(null);
+  const [promotionChoiceIndex, setPromotionChoiceIndex] = useState(0);
+  const [promotionError, setPromotionError] = useState("");
+
+  const promotionChoices = project.experiments.flatMap((experiment) => {
+    if (experiment.status !== "complete" || !experiment.actualOutcome?.trim()) return [];
+    return project.evidence
+      .filter((item) => experiment.evidenceGenerated.includes(item.id)
+        && item.projectId === project.id
+        && ["customer_statement", "observed_behavior", "committed_value"].includes(item.kind ?? "")
+        && ["user_supplied", "contradictory", "verified"].includes(item.status))
+      .map((evidence) => ({ experiment, evidence }));
+  });
+
+  async function submitPromotion(event: React.FormEvent) {
+    event.preventDefault();
+    const choice = promotionChoices[promotionChoiceIndex];
+    if (!promotingBranch || !choice || !onPromoteBranch) return;
+    setPromotionError("");
+    try {
+      await onPromoteBranch(project.id, promotingBranch.id, {
+        experimentId: choice.experiment.id,
+        evidenceId: choice.evidence.id,
+      });
+      onNotice(`Promoted "${promotingBranch.name}" to active direction.`);
+      setPromotingBranch(null);
+    } catch (error) {
+      setPromotionError(error instanceof Error ? error.message : "Promotion could not be completed.");
+    }
+  }
 
   // Form State
   const [branchName, setBranchName] = useState("");
@@ -78,7 +109,15 @@ export function BranchesView({
 
   async function handleBranchFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!branchName.trim() || !pivotReason.trim()) return;
+    if (!branchName.trim()) return;
+
+    const resolvedReason =
+      pivotReason.trim() ||
+      (changedTargetCustomer.trim()
+        ? `Exploring pivot toward ${changedTargetCustomer.trim()}${changedValueProp.trim() ? ` with value prop: ${changedValueProp.trim()}` : ""}`
+        : changedValueProp.trim()
+        ? `Testing value proposition: ${changedValueProp.trim()}`
+        : `Hypothesis branch exploration: ${branchName.trim()}`);
 
     const changes = assumptionsChangedText
       .split(",")
@@ -88,7 +127,7 @@ export function BranchesView({
     if (editingBranch && onUpdateBranch) {
       await onUpdateBranch(project.id, editingBranch.id, {
         name: branchName.trim(),
-        reason: pivotReason.trim(),
+        reason: resolvedReason,
         assumptionsChanged: changes.length > 0 ? changes : editingBranch.assumptionsChanged,
         changedTargetCustomer: changedTargetCustomer.trim() || undefined,
         changedValueProposition: changedValueProp.trim() || undefined,
@@ -97,10 +136,10 @@ export function BranchesView({
       });
       onNotice("Branch details updated.");
     } else {
-      await onCreateBranch(project.id, {
+      await onCreateBranch?.(project.id, {
         name: branchName.trim(),
         parentBranchId: parentBranchId || undefined,
-        reason: pivotReason.trim(),
+        reason: resolvedReason,
         assumptionsChanged: changes.length > 0 ? changes : ["Target customer", "Positioning"],
         changedTargetCustomer: changedTargetCustomer.trim() || undefined,
         changedValueProposition: changedValueProp.trim() || undefined,
@@ -137,7 +176,7 @@ export function BranchesView({
             <Button
               type="button"
               variant="primary"
-              disabled={isWorking}
+              disabled={isWorking || !onCreateBranch}
               icon={<GitBranch size={14} />}
               style={{ fontSize: "12px" }}
               onClick={openCreateModal}
@@ -154,6 +193,7 @@ export function BranchesView({
 
           {project.branches.map((branch) => {
             const isPromoted = branch.status === "promoted";
+            const hasPromotionHistory = isPromoted || Boolean(branch.supportingExperimentId || branch.supportingEvidenceId);
             const isRejected = branch.status === "rejected";
             const isPaused = branch.status === "paused";
             const parentBranch = project.branches.find((b) => b.id === branch.parentBranchId);
@@ -168,7 +208,8 @@ export function BranchesView({
                   gap: "12px",
                   padding: "16px 20px",
                   background: isPromoted ? "var(--surface-subtle)" : "var(--surface)",
-                  border: isPromoted ? "1.5px solid var(--accent)" : "1px solid var(--line)",
+                  border: isPromoted ? "1px solid var(--accent)" : "1px solid var(--line)",
+                  boxShadow: isPromoted ? "0 0 0 1px var(--accent)" : "none",
                   borderRadius: "12px",
                 }}
               >
@@ -235,6 +276,18 @@ export function BranchesView({
                         </p>
                       )}
 
+                      {branch.supportingExperimentId && branch.supportingEvidenceId && (
+                        <p style={{ margin: "2px 0", fontSize: "12px", color: "var(--muted)" }}>
+                          <strong>Promotion evidence:</strong>{" "}
+                          {project.evidence.find((item) => item.id === branch.supportingEvidenceId)?.summary ?? "Recorded evidence"}
+                        </p>
+                      )}
+                      {isPromoted && (!branch.supportingExperimentId || !branch.supportingEvidenceId) && (
+                        <p style={{ margin: "2px 0", fontSize: "12px", color: "var(--muted)" }}>
+                          Historical promotion — supporting evidence has not been reviewed.
+                        </p>
+                      )}
+
                       <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
                         {branch.assumptionsChanged.map((change) => (
                           <span key={change} className="chip" style={{ fontSize: "10.5px", padding: "2px 7px" }}>
@@ -263,19 +316,23 @@ export function BranchesView({
                     </span>
 
                     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
-                      {!isPromoted && onPromoteBranch && (
+                      {!hasPromotionHistory && onPromoteBranch && (
                         <Button
                           type="button"
                           variant="primary"
                           icon={<Sparkles size={13} />}
                           style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
-                          onClick={() => void onPromoteBranch(project.id, branch.id).then(() => onNotice(`Promoted "${branch.name}" to active direction.`))}
+                          onClick={() => {
+                            setPromotingBranch(branch);
+                            setPromotionChoiceIndex(0);
+                            setPromotionError("");
+                          }}
                         >
                           Promote
                         </Button>
                       )}
 
-                      {onUpdateBranchStatus && (
+                      {!hasPromotionHistory && onUpdateBranchStatus && (
                         <>
                           {isPaused ? (
                             <Button
@@ -313,15 +370,17 @@ export function BranchesView({
                         </>
                       )}
 
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        icon={<Edit2 size={12} />}
-                        style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
-                        onClick={() => openEditModal(branch)}
-                      >
-                        Edit
-                      </Button>
+                      {!hasPromotionHistory && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          icon={<Edit2 size={12} />}
+                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
+                          onClick={() => openEditModal(branch)}
+                        >
+                          Edit
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -330,6 +389,41 @@ export function BranchesView({
           })}
         </div>
       </section>
+
+      {promotingBranch && (
+        <Modal
+          isOpen
+          title={`Promote ${promotingBranch.name}`}
+          subtitle="Choose the completed test and recorded customer evidence that support this direction."
+          onClose={() => setPromotingBranch(null)}
+          maxWidth="640px"
+        >
+          {promotionChoices.length === 0 ? (
+            <div className="form-grid">
+              <p>No completed experiment with recorded customer evidence is available yet. Finish a test and record its result before promoting this branch.</p>
+              <Button type="button" variant="secondary" onClick={() => setPromotingBranch(null)}>Close</Button>
+            </div>
+          ) : (
+            <form className="form-grid" onSubmit={(event) => void submitPromotion(event)}>
+              <label>
+                <span>Supporting test and evidence</span>
+                <select value={promotionChoiceIndex} onChange={(event) => setPromotionChoiceIndex(Number(event.target.value))}>
+                  {promotionChoices.map(({ experiment, evidence }, index) => (
+                    <option key={`${experiment.id}:${evidence.id}`} value={index}>
+                      {experiment.hypothesis} — {evidence.summary}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {promotionError && <p role="alert" style={{ color: "var(--bad)" }}>{promotionError}</p>}
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                <Button type="button" variant="secondary" onClick={() => setPromotingBranch(null)}>Cancel</Button>
+                <Button type="submit" variant="primary" disabled={isWorking || !onCreateBranch}>Promote branch</Button>
+              </div>
+            </form>
+          )}
+        </Modal>
+      )}
 
       {/* Create / Edit Branch Modal */}
       {isCreateOpen && (
@@ -352,22 +446,27 @@ export function BranchesView({
             </label>
 
             {!editingBranch && (
-              <label>
+              <div>
                 <span>Parent Branch</span>
-                <select value={parentBranchId} onChange={(e) => setParentBranchId(e.target.value)}>
-                  {project.branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} ({b.status})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <DropdownSelect
+                  value={parentBranchId}
+                  onChange={setParentBranchId}
+                  options={project.branches.map((b) => ({
+                    value: b.id,
+                    label: b.name,
+                    badge: b.status.toUpperCase(),
+                    badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
+                    description: b.strategicIntent,
+                  }))}
+                  variant="default"
+                  ariaLabel="Parent Branch"
+                />
+              </div>
             )}
 
             <label>
-              <span>Pivot Rationale / Reason</span>
+              <span>Pivot Rationale / Reason <small style={{ fontWeight: 400, color: "var(--muted)" }}>(optional — auto-filled if blank)</small></span>
               <textarea
-                required
                 rows={2}
                 value={pivotReason}
                 onChange={(e) => setPivotReason(e.target.value)}
@@ -395,40 +494,55 @@ export function BranchesView({
               </label>
             </div>
 
-            <label>
-              <span>Assumptions Changed (comma separated)</span>
-              <input
-                value={assumptionsChangedText}
-                onChange={(e) => setAssumptionsChangedText(e.target.value)}
-                placeholder="Target customer, Pricing, Value proposition"
-              />
-            </label>
+            <details
+              open={Boolean(editingBranch)}
+              style={{
+                border: "1px solid var(--line)",
+                borderRadius: "10px",
+                padding: "10px 12px",
+                background: "var(--surface-subtle, rgba(0,0,0,0.02))",
+              }}
+            >
+              <summary style={{ cursor: "pointer", fontSize: "12.5px", fontWeight: 600, color: "var(--accent)" }}>
+                Advanced branch parameters (optional)
+              </summary>
+              <div className="form-grid" style={{ marginTop: "10px" }}>
+                <label>
+                  <span>Assumptions Changed (comma separated)</span>
+                  <input
+                    value={assumptionsChangedText}
+                    onChange={(e) => setAssumptionsChangedText(e.target.value)}
+                    placeholder="Target customer, Pricing, Value proposition"
+                  />
+                </label>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Unresolved Question (optional)</span>
-                <input
-                  value={unresolvedQuestion}
-                  onChange={(e) => setUnresolvedQuestion(e.target.value)}
-                  placeholder="e.g. Can this convert without ERP integration?"
-                />
-              </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                  <label>
+                    <span>Unresolved Question (optional)</span>
+                    <input
+                      value={unresolvedQuestion}
+                      onChange={(e) => setUnresolvedQuestion(e.target.value)}
+                      placeholder="e.g. Can this convert without ERP integration?"
+                    />
+                  </label>
 
-              <label>
-                <span>Intended Experiment (optional)</span>
-                <input
-                  value={intendedExperiment}
-                  onChange={(e) => setIntendedExperiment(e.target.value)}
-                  placeholder="e.g. 15-company batch outreach"
-                />
-              </label>
-            </div>
+                  <label>
+                    <span>Intended Experiment (optional)</span>
+                    <input
+                      value={intendedExperiment}
+                      onChange={(e) => setIntendedExperiment(e.target.value)}
+                      placeholder="e.g. 15-company batch outreach"
+                    />
+                  </label>
+                </div>
+              </div>
+            </details>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
               <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={isWorking}>
+              <Button type="submit" variant="primary" disabled={isWorking || !onCreateBranch}>
                 {isWorking ? "Saving..." : editingBranch ? "Save changes" : "Create Branch"}
               </Button>
             </div>
@@ -447,20 +561,34 @@ export function BranchesView({
         >
           <div style={{ display: "grid", gridTemplateColumns: "140px 1fr 1fr", gap: "12px", marginBottom: "16px", alignItems: "center" }}>
             <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted)" }}>BRANCHES</span>
-            <select value={leftBranchId} onChange={(e) => setLeftBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
-              {project.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  Branch A: {b.name}
-                </option>
-              ))}
-            </select>
-            <select value={rightBranchId} onChange={(e) => setRightBranchId(e.target.value)} style={{ padding: "6px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: 600 }}>
-              {project.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  Branch B: {b.name}
-                </option>
-              ))}
-            </select>
+            <DropdownSelect
+              size="sm"
+              variant="default"
+              value={leftBranchId}
+              onChange={setLeftBranchId}
+              options={project.branches.map((b) => ({
+                value: b.id,
+                label: `Branch A: ${b.name}`,
+                badge: b.status.toUpperCase(),
+                badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
+                description: b.strategicIntent,
+              }))}
+              ariaLabel="Select Branch A"
+            />
+            <DropdownSelect
+              size="sm"
+              variant="default"
+              value={rightBranchId}
+              onChange={setRightBranchId}
+              options={project.branches.map((b) => ({
+                value: b.id,
+                label: `Branch B: ${b.name}`,
+                badge: b.status.toUpperCase(),
+                badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
+                description: b.strategicIntent,
+              }))}
+              ariaLabel="Select Branch B"
+            />
           </div>
 
           <div style={{ overflowX: "auto" }}>

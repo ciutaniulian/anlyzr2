@@ -5,8 +5,11 @@ import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { CreateMarketingIterationPayload } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
+import { DropdownSelect } from "../../components/ui/DropdownSelect";
+import { SwotSection } from "./SwotSection";
 
 interface DiagnosisViewProps {
+  canEdit?: boolean;
   project: BusinessProject;
   isWorking: boolean;
   onLaunchMarketingExperiment: (projectId: string, payload?: CreateMarketingIterationPayload) => Promise<BusinessProject>;
@@ -16,6 +19,7 @@ interface DiagnosisViewProps {
 }
 
 export function DiagnosisView({
+  canEdit = true,
   project,
   isWorking,
   onLaunchMarketingExperiment,
@@ -28,12 +32,17 @@ export function DiagnosisView({
   const [metricValue, setMetricValue] = useState("");
   const [metricState, setMetricState] = useState<"healthy" | "weak" | "unknown">("healthy");
 
+  const defaultPreviousMessage =
+    project.marketingIterations[project.marketingIterations.length - 1]?.headline ||
+    project.originalIdea ||
+    "";
+
   // Positioning Iteration Modal State
   const [isPositioningModalOpen, setIsPositioningModalOpen] = useState(false);
   const [posHeadline, setPosHeadline] = useState("");
   const [posHypothesis, setPosHypothesis] = useState("");
   const [posValueProp, setPosValueProp] = useState("");
-  const [posPrevious, setPosPrevious] = useState("");
+  const [posPrevious, setPosPrevious] = useState(defaultPreviousMessage);
   const [posChannel, setPosChannel] = useState("Outbound Email & Direct Demo");
   const [posExpected, setPosExpected] = useState("Increase reply rate by 2x");
   const [posCta, setPosCta] = useState("Request pilot");
@@ -58,6 +67,7 @@ export function DiagnosisView({
 
   async function handleRecordMetricSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canEdit) return;
     if (!metricLabel.trim() || !metricValue.trim()) return;
 
     const newMetric: BusinessMetric = {
@@ -77,13 +87,19 @@ export function DiagnosisView({
 
   async function handleLaunchPositioningSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!posHeadline.trim() || !posHypothesis.trim()) return;
+    if (!canEdit) return;
+    if (!posHeadline.trim()) return;
+
+    const resolvedHypothesis =
+      posHypothesis.trim() ||
+      `${targetCustomerText} will respond with stronger urgency to "${posHeadline.trim()}" than the baseline message.`;
+    const resolvedPrevious = posPrevious.trim() || defaultPreviousMessage || undefined;
 
     await onLaunchMarketingExperiment(project.id, {
       headline: posHeadline.trim(),
-      newHypothesis: posHypothesis.trim(),
+      newHypothesis: resolvedHypothesis,
       valueProposition: posValueProp.trim() || undefined,
-      previousMessage: posPrevious.trim() || undefined,
+      previousMessage: resolvedPrevious,
       channel: posChannel.trim() || undefined,
       expectedEffect: posExpected.trim() || undefined,
       cta: posCta.trim() || undefined,
@@ -93,12 +109,13 @@ export function DiagnosisView({
     setPosHeadline("");
     setPosHypothesis("");
     setPosValueProp("");
-    setPosPrevious("");
-    onNotice("New marketing positioning test launched as an experiment.");
+    setPosPrevious(defaultPreviousMessage);
+    onNotice("Positioning iteration and draft experiment created. Set measurement thresholds before running the test.");
   }
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
+      <SwotSection key={project.id} project={project} canEdit={canEdit} />
       {/* Performance Metrics Dashboard */}
       <section className="panel" style={{ borderRadius: "14px" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -111,6 +128,7 @@ export function DiagnosisView({
             icon={<Plus size={14} />}
             style={{ fontSize: "12px", padding: "6px 12px" }}
             onClick={() => setIsRecordMetricOpen(true)}
+            disabled={!canEdit || isWorking}
           >
             Record Metric
           </Button>
@@ -139,7 +157,7 @@ export function DiagnosisView({
                 <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   {metric.label}
                 </span>
-                {onDeleteMetric && (
+                {canEdit && onDeleteMetric && (
                   <Button
                     variant="ghost"
                     icon={<Trash2 size={12} />}
@@ -199,10 +217,13 @@ export function DiagnosisView({
           </div>
           <Button
             variant="primary"
-            disabled={isWorking}
+            disabled={isWorking || !canEdit}
             icon={<Plus size={14} />}
             style={{ fontSize: "12px", padding: "6px 12px" }}
-            onClick={() => setIsPositioningModalOpen(true)}
+            onClick={() => {
+              setPosPrevious((prev) => prev || defaultPreviousMessage);
+              setIsPositioningModalOpen(true);
+            }}
           >
             New Positioning Test
           </Button>
@@ -232,7 +253,7 @@ export function DiagnosisView({
       </section>
 
       {/* Record Metric Modal */}
-      {isRecordMetricOpen && (
+      {canEdit && isRecordMetricOpen && (
         <Modal
           isOpen={isRecordMetricOpen}
           title="Record metric"
@@ -258,14 +279,22 @@ export function DiagnosisView({
                 placeholder="e.g. 9.5% or $450"
               />
             </label>
-            <label>
-              <span>Metric Health State</span>
-              <select value={metricState} onChange={(e) => setMetricState(e.target.value as "healthy" | "weak" | "unknown")}>
-                <option value="healthy">Healthy (Above target)</option>
-                <option value="weak">Weak (Behind target / Problematic)</option>
-                <option value="unknown">Unknown (Early telemetry)</option>
-              </select>
-            </label>
+            <div>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)", display: "block", marginBottom: "6px" }}>
+                Metric Health State
+              </span>
+              <DropdownSelect
+                value={metricState}
+                onChange={(val) => setMetricState(val as "healthy" | "weak" | "unknown")}
+                variant="default"
+                options={[
+                  { value: "healthy", label: "Healthy", badge: "PASS", badgeColor: "#34c759", description: "Above target threshold" },
+                  { value: "weak", label: "Weak", badge: "ALERT", badgeColor: "#ff3b30", description: "Behind target / problematic" },
+                  { value: "unknown", label: "Unknown", badge: "EARLY", badgeColor: "#8e8e93", description: "Early telemetry / accumulating data" },
+                ]}
+                ariaLabel="Metric Health State"
+              />
+            </div>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
               <Button type="button" variant="secondary" onClick={() => setIsRecordMetricOpen(false)}>
                 Cancel
@@ -279,11 +308,11 @@ export function DiagnosisView({
       )}
 
       {/* Positioning Iteration Modal */}
-      {isPositioningModalOpen && (
+      {canEdit && isPositioningModalOpen && (
         <Modal
           isOpen={isPositioningModalOpen}
-          title="Launch positioning iteration"
-          subtitle="Define a new narrative, headline, and value proposition to test against the current baseline."
+          title="Create positioning iteration"
+          subtitle="Define a narrative and a draft experiment. Set measurement thresholds before running the test."
           onClose={() => setIsPositioningModalOpen(false)}
           maxWidth="640px"
         >
@@ -299,9 +328,8 @@ export function DiagnosisView({
             </label>
 
             <label>
-              <span>New Positioning Hypothesis</span>
+              <span>New Positioning Hypothesis <small style={{ fontWeight: 400, color: "var(--muted)" }}>(optional — auto-filled if blank)</small></span>
               <textarea
-                required
                 rows={2}
                 value={posHypothesis}
                 onChange={(e) => setPosHypothesis(e.target.value)}
@@ -309,62 +337,76 @@ export function DiagnosisView({
               />
             </label>
 
-            <label>
-              <span>Value Proposition</span>
-              <textarea
-                rows={2}
-                value={posValueProp}
-                onChange={(e) => setPosValueProp(e.target.value)}
-                placeholder="e.g. Eliminates missing invoice delays before project books close."
-              />
-            </label>
+            <details
+              style={{
+                border: "1px solid var(--line)",
+                borderRadius: "10px",
+                padding: "10px 12px",
+                background: "var(--surface-subtle, rgba(0,0,0,0.02))",
+              }}
+            >
+              <summary style={{ cursor: "pointer", fontSize: "12.5px", fontWeight: 600, color: "var(--accent)" }}>
+                Additional positioning details (optional)
+              </summary>
+              <div className="form-grid" style={{ marginTop: "10px" }}>
+                <label>
+                  <span>Value Proposition</span>
+                  <textarea
+                    rows={2}
+                    value={posValueProp}
+                    onChange={(e) => setPosValueProp(e.target.value)}
+                    placeholder="e.g. Eliminates missing invoice delays before project books close."
+                  />
+                </label>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Previous Message Baseline</span>
-                <input
-                  value={posPrevious}
-                  onChange={(e) => setPosPrevious(e.target.value)}
-                  placeholder="e.g. Automated invoice reconciliation"
-                />
-              </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                  <label>
+                    <span>Previous Message Baseline</span>
+                    <input
+                      value={posPrevious}
+                      onChange={(e) => setPosPrevious(e.target.value)}
+                      placeholder="e.g. Automated invoice reconciliation"
+                    />
+                  </label>
 
-              <label>
-                <span>Channel</span>
-                <input
-                  value={posChannel}
-                  onChange={(e) => setPosChannel(e.target.value)}
-                  placeholder="e.g. Outbound email batch"
-                />
-              </label>
-            </div>
+                  <label>
+                    <span>Channel</span>
+                    <input
+                      value={posChannel}
+                      onChange={(e) => setPosChannel(e.target.value)}
+                      placeholder="e.g. Outbound email batch"
+                    />
+                  </label>
+                </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Expected Effect</span>
-                <input
-                  value={posExpected}
-                  onChange={(e) => setPosExpected(e.target.value)}
-                  placeholder="e.g. Increase reply rate from 8% to 15%"
-                />
-              </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                  <label>
+                    <span>Expected Effect</span>
+                    <input
+                      value={posExpected}
+                      onChange={(e) => setPosExpected(e.target.value)}
+                      placeholder="e.g. Increase reply rate from 8% to 15%"
+                    />
+                  </label>
 
-              <label>
-                <span>Call to Action</span>
-                <input
-                  value={posCta}
-                  onChange={(e) => setPosCta(e.target.value)}
-                  placeholder="e.g. Request pilot"
-                />
-              </label>
-            </div>
+                  <label>
+                    <span>Call to Action</span>
+                    <input
+                      value={posCta}
+                      onChange={(e) => setPosCta(e.target.value)}
+                      placeholder="e.g. Request pilot"
+                    />
+                  </label>
+                </div>
+              </div>
+            </details>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
               <Button type="button" variant="secondary" onClick={() => setIsPositioningModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={isWorking} icon={<Beaker size={14} />}>
-                Launch Positioning Experiment
+              <Button type="submit" variant="primary" disabled={isWorking || !canEdit} icon={<Beaker size={14} />}>
+                Create Positioning Draft
               </Button>
             </div>
           </form>

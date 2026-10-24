@@ -4,7 +4,7 @@ Use this skill when designing or editing Anlyzr2 product screens.
 
 ## Rules
 
-- Preserve Analyzr as a serious AI business idea validation workspace.
+- Preserve Anlyzr as a serious AI business idea validation workspace.
 - Favor an operated research workspace over chat-first UI.
 - Use neutral surfaces, restrained accent, compact controls, and high alignment discipline.
 - Avoid decorative gradients, generic SaaS hero sections, fake metrics, nested cards, and oversized rounded containers.

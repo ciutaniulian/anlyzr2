@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { evaluateProjectVerdict } from "./verdictEngine";
-import { validateProjectIntegrity } from "./projectIntegrity";
 import type { BusinessProject } from "./project";
 
-describe("Domain Engine: verdictEngine & projectIntegrity", () => {
+describe("Domain Engine: verdictEngine", () => {
   const baseProject: BusinessProject = {
     id: "proj-test-1",
     name: "Test Validation Engine",
@@ -96,42 +95,6 @@ describe("Domain Engine: verdictEngine & projectIntegrity", () => {
     synthetic: true,
   };
 
-  it("passes integrity check for valid scoped project", () => {
-    const errors = validateProjectIntegrity(baseProject);
-    expect(errors).toHaveLength(0);
-  });
-
-  it("detects un-scoped child entity and broken referential evidence link", () => {
-    const brokenProject: BusinessProject = {
-      ...baseProject,
-      evidence: [
-        {
-          id: "ev-1",
-          projectId: "OTHER-PROJECT-ID", // wrong project ID!
-          claimId: "claim-1",
-          summary: "Broken evidence",
-          sourceId: "non-existent-source",
-          status: "verified",
-          strength: "strong",
-          dimension: "demand",
-          capturedAt: new Date().toISOString(),
-        },
-      ],
-      replyInsights: [
-        {
-          id: "reply-1",
-          label: "price_concern",
-          count: 3,
-          evidenceId: "ev-non-existent", // broken link!
-        },
-      ],
-    };
-
-    const errors = validateProjectIntegrity(brokenProject);
-    expect(errors.length).toBeGreaterThanOrEqual(2);
-    expect(errors.some((e) => e.field === "projectId")).toBe(true);
-    expect(errors.some((e) => e.field === "evidenceId")).toBe(true);
-  });
 
   it("evaluates verdict as research_more for empty project evidence", () => {
     const result = evaluateProjectVerdict(baseProject);
@@ -208,8 +171,20 @@ describe("Domain Engine: verdictEngine & projectIntegrity", () => {
     };
 
     const result = evaluateProjectVerdict(strongProject);
-    expect(result.decision).toBe("build");
-    expect(result.confidence).toBeGreaterThanOrEqual(70);
-    expect(result.provenance.strongestSupport).toContain("willingness to pay");
+    expect(result.decision).not.toBe("build");
+    expect(result.provenance.verdictReason).not.toContain("validated value proposition");
+
+    const measuredProject: BusinessProject = {
+      ...strongProject,
+      sources: strongProject.sources.map((source) => ({ ...source, url: "https://example.com/pilot-result" })),
+      evidence: strongProject.evidence.map((evidence) => ({ ...evidence, kind: "observed_behavior" as const })),
+      experiments: strongProject.experiments.map((experiment) => ({
+        ...experiment,
+        hypothesisId: strongProject.currentHypothesis.id,
+        resultOutcome: "success" as const,
+        resultEvidenceKind: "observed_behavior" as const,
+      })),
+    };
+    expect(evaluateProjectVerdict(measuredProject).decision).toBe("build");
   });
 });

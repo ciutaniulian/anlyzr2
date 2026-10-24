@@ -1,4 +1,5 @@
 import type { BusinessProject } from "../../domain/project";
+import { decisionLabel } from "../../features/projects/projectCopy";
 
 interface DecisionLoopRailProps {
   project: BusinessProject;
@@ -6,11 +7,10 @@ interface DecisionLoopRailProps {
 }
 
 export function DecisionLoopRail({ project, onNavigate }: DecisionLoopRailProps) {
-  const verifiedEvidenceCount = project.evidence.filter((item) =>
-    item.status === "verified" || item.status === "retrieved" || item.status === "user_supplied"
-  ).length;
+  const verifiedEvidenceCount = project.evidence.filter((item) => item.status === "verified").length;
+  const userSuppliedEvidenceCount = project.evidence.filter((item) => item.status === "user_supplied").length;
   const syntheticEvidenceCount = project.evidence.filter((item) =>
-    item.status === "synthetic" || item.status === "unverified" || item.status === "stale"
+    item.status === "synthetic" || item.status === "inferred" || item.status === "discovered"
   ).length;
   const activeExperimentCount = project.experiments.filter((item) =>
     item.status === "running" || item.status === "needs_review" || item.status === "draft"
@@ -29,7 +29,7 @@ export function DecisionLoopRail({ project, onNavigate }: DecisionLoopRailProps)
     },
     {
       label: "Evidence",
-      value: `${verifiedEvidenceCount} verified, ${syntheticEvidenceCount} synthetic`,
+      value: `${verifiedEvidenceCount} verified, ${userSuppliedEvidenceCount} founder supplied, ${syntheticEvidenceCount} synthetic`,
       path: `/projects/${project.id}/evidence`,
     },
     {
@@ -44,7 +44,7 @@ export function DecisionLoopRail({ project, onNavigate }: DecisionLoopRailProps)
     },
     {
       label: "Decision",
-      value: `${project.decision.replaceAll("_", " ")} (${project.confidence}%)`,
+      value: `${decisionLabel(project.decision)} (${project.confidence}%)`,
       path: `/projects/${project.id}/history`,
     },
   ];
@@ -59,10 +59,10 @@ export function DecisionLoopRail({ project, onNavigate }: DecisionLoopRailProps)
           onClick={() => onNavigate?.(stage.path)}
           aria-label={`${stage.label}: ${stage.value}`}
         >
-          <span className="decision-loop-index">{index + 1}</span>
+          <span className="decision-loop-index tabular">{index + 1}</span>
           <span className="decision-loop-copy">
             <span>{stage.label}</span>
-            <strong>{stage.value}</strong>
+            <strong className="tabular">{stage.value}</strong>
           </span>
         </button>
       ))}

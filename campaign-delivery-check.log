@@ -1,0 +1,182 @@
+
+ RUN  v4.1.11 D:/anlyzr2
+
+ ❯ src/features/validation/ValidationView.delivery.test.tsx (6 tests | 1 failed) 3118ms
+   × loads persisted delivery history when opening outreach 2033ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/features/validation/ValidationView.delivery.test.tsx > loads persisted delivery history when opening outreach
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+
+Ignored nodes: comments, script, style
+<html>
+  <head />
+  <body>
+    <div>
+      <div
+        class="workspace-stack"
+      >
+        <nav
+          aria-label="Validation workflow"
+          class="tab-bar validation-sub-tabs"
+          style="margin-bottom: 18px; align-items: center;"
+        >
+          <button
+            class="press-spring "
+            style="display: inline-flex; align-items: center; gap: 6px;"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-compass"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              style="opacity: 0.7;"
+              viewBox="0 0 24 24"
+              width="14"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
+              />
+              <path
+                d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"
+              />
+            </svg>
+            <span>
+              1. Configure test
+            </span>
+          </button>
+          <button
+            class="press-spring "
+            style="display: inline-flex; align-items: center; gap: 6px;"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-users"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              style="opacity: 0.7;"
+              viewBox="0 0 24 24"
+              width="14"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+              />
+              <path
+                d="M16 3.128a4 4 0 0 1 0 7.744"
+              />
+              <path
+                d="M22 21v-2a4 4 0 0 0-3-3.87"
+              />
+              <circle
+                cx="9"
+                cy="7"
+                r="4"
+              />
+            </svg>
+            <span>
+              2. Choose audience
+            </span>
+            <span
+              style="font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--surface-subtle); color: var(--muted); font-weight: 700; margin-left: 2px;"
+            >
+              3
+            </span>
+          </button>
+          <button
+            class="press-spring is-active"
+            style="display: inline-flex; align-items: center; gap: 6px;"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-mail"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              style="opacity: 1;"
+              viewBox="0 0 24 24"
+              width="14"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"
+              />
+              <rect
+                height="16"
+                rx="2"
+                width="20"
+                x="2"
+                y="4"
+              />
+            </svg>
+            <span>
+              3. Launch outreach
+            </span>
+            <span
+              style="font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft, rgba(0,113,227,0.12)); color: var(--accent, #0071e3); font-weight: 700; margin-left: 2px;"
+            >
+              1
+            </span>
+          </button>
+          <button
+            class="press-spring "
+            style="display: inline-flex; align-items: center; gap: 6px;"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-message-square"
+              fill="none"
+              height="14"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              style="opacity: 0.7;"
+              viewBox="0 0 24 24"
+              width="14"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+              />
+            </svg>
+            <span>
+              4. Read signals[...
+ ❯ src/features/validation/ValidationView.delivery.test.tsx:30:46
+     28|   expect(refreshProject).not.toHaveBeenCalled();
+     29|   await userEvent.click(screen.getByRole("button", { name: /Refresh de…
+     30|   await waitFor(() => expect(refreshProject).toHaveBeenCalledTimes(1));
+       |                                              ^
+     31|   expect(getDelivery).toHaveBeenCalledTimes(2);
+     32| });
+ ❯ runWithExpensiveErrorDiagnosticsDisabled node_modules/@testing-library/dom/dist/config.js:47:12
+ ❯ checkCallback node_modules/@testing-library/dom/dist/wait-for.js:124:77
+ ❯ Timeout.checkRealTimersCallback node_modules/@testing-library/dom/dist/wait-for.js:118:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 passed (6)
+   Start at  09:38:55
+   Duration  8.53s (transform 1.27s, setup 454ms, import 1.90s, tests 3.12s, environment 2.54s)
+

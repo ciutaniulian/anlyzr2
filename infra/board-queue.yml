@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Durable Anlyzr board wakeup queue and dead-letter queue; database worker polling remains authoritative.
+Parameters:
+  NamePrefix:
+    Type: String
+    Default: anlyzr-board
+    AllowedPattern: '[a-zA-Z0-9_-]{1,65}'
+  WorkerRoleName:
+    Type: String
+    Description: Existing application task role that publishes and consumes board wakeups.
+    AllowedPattern: '[a-zA-Z0-9_+=,.@-]{1,64}'
+Resources:
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${NamePrefix}-dead-letter'
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  BoardQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${NamePrefix}-work'
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 600
+      ReceiveMessageWaitTimeSeconds: 1
+      MessageRetentionPeriod: 345600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 5
+  TlsOnly:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref BoardQueue, !Ref DeadLetterQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 'sqs:*'
+            Resource: [!GetAtt BoardQueue.Arn, !GetAtt DeadLetterQueue.Arn]
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  WorkerQueueAccess:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${NamePrefix}-queue-access'
+      Roles: [!Ref WorkerRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ['sqs:SendMessage', 'sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes']
+            Resource: !GetAtt BoardQueue.Arn
+Outputs:
+  QueueUrl:
+    Value: !Ref BoardQueue
+  QueueArn:
+    Value: !GetAtt BoardQueue.Arn
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  Region:
+    Value: !Ref AWS::Region

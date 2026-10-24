@@ -3,6 +3,7 @@ import type { SubscriptionTier } from "./subscription";
 export type FeatureKey =
   | "research_unlimited"
   | "experiments_unlimited"
+  | "landing_pages_create"
   | "landing_pages_publish"
   | "prospect_qualification"
   | "outreach_campaign_approval"
@@ -15,19 +16,26 @@ export interface FeatureEntitlement {
   label: string;
   description: string;
   requiredTier: SubscriptionTier;
+  available?: boolean;
 }
 
 export const FEATURE_ENTITLEMENTS: Record<FeatureKey, FeatureEntitlement> = {
   research_unlimited: {
     key: "research_unlimited",
-    label: "Unlimited Research Runs",
-    description: "Execute unlimited synthetic and external market research passes.",
+    label: "Research Runs Without a Count Limit",
+    description: "Run synthetic and external research within your plan's daily credit allowance.",
     requiredTier: "builder",
   },
   experiments_unlimited: {
     key: "experiments_unlimited",
     label: "Unlimited Validation Experiments",
     description: "Launch and manage arbitrary concurrent validation experiments.",
+    requiredTier: "builder",
+  },
+  landing_pages_create: {
+    key: "landing_pages_create",
+    label: "Validation Landing Page Creation",
+    description: "Generate and customize validation landing pages to test customer demand.",
     requiredTier: "builder",
   },
   landing_pages_publish: {
@@ -62,8 +70,8 @@ export const FEATURE_ENTITLEMENTS: Record<FeatureKey, FeatureEntitlement> = {
   },
   team_collaboration: {
     key: "team_collaboration",
-    label: "Team Collaboration & Multi-Seat Workspaces",
-    description: "Invite teammates, share workspaces, and collaborate on validation loops.",
+    label: "Team Collaboration",
+    description: "Invite members to a shared Team workspace and collaborate on its projects.",
     requiredTier: "team",
   },
 };
@@ -76,6 +84,7 @@ const TIER_LEVELS: Record<SubscriptionTier, number> = {
 };
 
 export function hasFeatureAccess(tier: SubscriptionTier | undefined, feature: FeatureKey): boolean {
+  if (FEATURE_ENTITLEMENTS[feature]?.available === false) return false;
   const currentTier = tier ?? "free";
   const requiredTier = FEATURE_ENTITLEMENTS[feature]?.requiredTier ?? "free";
   return TIER_LEVELS[currentTier] >= TIER_LEVELS[requiredTier];

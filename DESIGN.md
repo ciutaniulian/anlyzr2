@@ -6,13 +6,13 @@
 
 ## Design Thesis
 
-Analyzr is an Apple-crafted business validation OS. It rejects heavy dark gradients and cluttered SaaS dashboards in favor of crisp silver aluminum (`#f5f5f7`), VisionOS translucent frosted glass, razor-thin hairline borders, and San Francisco typography.
+Anlyzr is an Apple-crafted business validation OS. It rejects heavy dark gradients and cluttered SaaS dashboards in favor of crisp silver aluminum (`#f5f5f7`), VisionOS translucent frosted glass, razor-thin hairline borders, and San Francisco typography.
 
 ## Color System
 
 ### Palette Roles
-- **Background (`--bg`)**: `#f5f5f7` (Crisp Apple Silver Aluminum surface)
-- **Glass Panel Surface (`--surface`)**: `rgba(255, 255, 255, 0.76)` with `backdrop-filter: blur(20px) saturate(180%)`
+- **Background Canvas (`--bg`)**: `#eef2f9` base with vibrant multi-node chromatic mesh (`rgba(0, 122, 255, 0.32)` Azure, `rgba(175, 82, 222, 0.30)` Orchid, `rgba(48, 209, 88, 0.26)` Emerald, `rgba(255, 149, 0, 0.26)` Amber, and `rgba(0, 199, 217, 0.28)` Cyan)
+- **Glass Panel Surface (`--surface`)**: `rgba(255, 255, 255, 0.78)` with `backdrop-filter: blur(24px) saturate(200%)` and top specular rim
 - **Solid White Surface (`--surface-solid`)**: `#ffffff`
 - **Subtle Surface (`--surface-subtle`)**: `rgba(0, 0, 0, 0.025)`
 - **Strong Surface (`--surface-strong`)**: `rgba(0, 0, 0, 0.05)`
@@ -34,9 +34,18 @@ Analyzr is an Apple-crafted business validation OS. It rejects heavy dark gradie
 
 ## Typography
 
-- **Font Family (`--font-sans`)**: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif`
-- **Headings**: `font-weight: 600; letter-spacing: -0.022em; color: #1d1d1f`
-- **Tabular Data / Metrics**: `font-variant-numeric: tabular-nums`
+- **Font Family (`--font-sans`)**: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", "Plus Jakarta Sans", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`
+- **Monospace Family (`--font-mono`)**: `ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`
+- **Type Scale & Optical Tracking**:
+  - **Display / XL (3.25rem / 52px)**: `font-weight: 700; line-height: 1.05; letter-spacing: -0.035em;`
+  - **Title LG (2.25rem / 36px)**: `font-weight: 650; line-height: 1.10; letter-spacing: -0.028em;`
+  - **Title MD (1.5rem / 24px)**: `font-weight: 600; line-height: 1.20; letter-spacing: -0.022em;`
+  - **Title SM (1.125rem / 18px)**: `font-weight: 600; line-height: 1.30; letter-spacing: -0.015em;`
+  - **Body (1rem / 16px)**: `font-weight: 400; line-height: 1.55; letter-spacing: -0.005em;`
+  - **Metadata (0.8125rem / 13px)**: `font-weight: 500; line-height: 1.40; letter-spacing: 0.005em;`
+  - **Caption (0.75rem / 12px)**: `font-weight: 500; line-height: 1.35; letter-spacing: 0.012em;`
+  - **Eyebrow / Badges**: `font-weight: 650; font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase;`
+- **Tabular Data & Metrics**: `font-variant-numeric: tabular-nums; font-feature-settings: "tnum"` on all scores, percentages, metrics, and dates.
 
 ## Materials & Elevation
 

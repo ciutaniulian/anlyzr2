@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, CreditCard, Loader2, Sparkles } from "lucide-react";
+import { Check, CreditCard, Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { SubscriptionTier } from "../../domain/subscription";
 import { Modal } from "../../components/ui/Modal";
@@ -9,7 +9,8 @@ interface SubscriptionCheckoutModalProps {
   initialSelectedTier?: SubscriptionTier;
   isWorking?: boolean;
   onClose: () => void;
-  onUpgrade: (tier: SubscriptionTier, interval: "monthly" | "yearly") => Promise<void>;
+  onUpgrade: (tier: SubscriptionTier, interval: "monthly" | "yearly") => Promise<{ checkoutUrl?: string; sessionId?: string } | void | unknown>;
+  checkoutAccountId?: string;
   onNotice?: (msg: string) => void;
 }
 
@@ -30,13 +31,14 @@ const PLANS: TierPlan[] = [
     name: "Free",
     monthlyPrice: 0,
     annualPrice: 0,
-    credits: "25 credits",
+    credits: "25 credits/day",
     tagline: "Basic idea intake & synthetic evidence preview.",
     features: [
       "Basic market research passes",
       "Evidence ledger & provenance logs",
       "Up to 2 active experiments",
       "Hypothesis branches (up to 2)",
+      "Landing pages & outreach emails locked",
       "Single workspace seat",
     ],
   },
@@ -45,14 +47,14 @@ const PLANS: TierPlan[] = [
     name: "Builder",
     monthlyPrice: 29,
     annualPrice: 24,
-    credits: "100 credits/mo",
+    credits: "100 credits/day",
     tagline: "Unlimited experiments & hosted validation pages.",
     features: [
       "Everything in Free",
-      "Unlimited research runs",
-      "Unlimited validation experiments",
-      "Public hosted validation pages at /v/:slug",
+      "Validation landing page creation",
+      "Public hosted pages at /v/:slug",
       "Live conversion & signup tracking",
+      "Research runs within daily credits",
       "Unlimited hypothesis & pivot branches",
     ],
     recommended: true,
@@ -62,13 +64,13 @@ const PLANS: TierPlan[] = [
     name: "Pro",
     monthlyPrice: 79,
     annualPrice: 65,
-    credits: "500 credits/mo",
+    credits: "500 credits/day",
     tagline: "Prospect qualification & batch outreach approval.",
     features: [
       "Everything in Builder",
+      "Outreach campaign email dispatch",
       "B2B prospect discovery & qualification",
       "Outreach message generation & drafts",
-      "Batch outreach approval & dispatch",
       "Inbound email reply insight ingestion",
       "WTP & pricing sentiment scoring",
     ],
@@ -78,14 +80,15 @@ const PLANS: TierPlan[] = [
     name: "Team",
     monthlyPrice: 199,
     annualPrice: 160,
-    credits: "2,500 credits/mo",
-    tagline: "Multi-seat workspace & team validation workflows.",
+    credits: "2,500 credits/day",
+    tagline: "A shared workspace with higher daily capacity.",
     features: [
       "Everything in Pro",
-      "Multi-seat team workspace",
-      "Shared hypothesis branches & reviews",
-      "Priority AI validation passes",
-      "Dedicated validation engineer support",
+      "2,500 validation credits per day",
+      "Multi-seat Team workspace with member invitations",
+      "Outreach campaign email dispatch",
+      "Prospect qualification and reply tracking",
+      "Hosted validation pages and experiments",
     ],
   },
 ];
@@ -97,14 +100,14 @@ export function SubscriptionCheckoutModal({
   isWorking = false,
   onClose,
   onUpgrade,
-  onNotice,
+  checkoutAccountId,
 }: SubscriptionCheckoutModalProps) {
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(
     initialSelectedTier === currentTier ? (currentTier === "pro" ? "team" : "pro") : initialSelectedTier
   );
   const [billingInterval, setBillingInterval] = useState<"monthly" | "yearly">("monthly");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [step, setStep] = useState<"select" | "success">("select");
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -114,10 +117,28 @@ export function SubscriptionCheckoutModal({
   async function handleCheckoutSubmit(e: React.FormEvent) {
     e.preventDefault();
     setIsProcessing(true);
+    setCheckoutError(null);
     try {
-      await onUpgrade(selectedTier, billingInterval);
-      setStep("success");
-      onNotice?.(`Upgraded to ${chosenPlan.name} plan successfully!`);
+      const res = (await onUpgrade(selectedTier, billingInterval)) as { checkoutUrl?: string; sessionId?: string } | undefined;
+      if (!res?.checkoutUrl || !res.sessionId || typeof window === "undefined") {
+        throw new Error("Checkout could not be opened. Your plan has not been confirmed as changed.");
+      }
+      const checkoutUrl = new URL(res.checkoutUrl, window.location.origin);
+      if (checkoutUrl.hostname.endsWith(".mock")) throw new Error("Checkout is unavailable in demo mode. Your plan has not changed.");
+      const stripeCheckout = checkoutUrl.protocol === "https:" && checkoutUrl.hostname === "checkout.stripe.com";
+      const localReturn = checkoutUrl.origin === window.location.origin &&
+        checkoutUrl.pathname === "/settings" && checkoutUrl.searchParams.get("checkout") === "success";
+      if (!stripeCheckout && !localReturn) {
+        throw new Error("Checkout returned an unexpected destination. Your plan has not been confirmed as changed.");
+      }
+      sessionStorage.setItem("anlyzr_checkout_intent", JSON.stringify({
+        tier: selectedTier,
+        sessionId: res.sessionId,
+        accountId: checkoutAccountId,
+      }));
+      window.location.assign(checkoutUrl.href);
+    } catch (caught) {
+      setCheckoutError(caught instanceof Error ? caught.message : "Failed to process checkout. Please try again.");
     } finally {
       setIsProcessing(false);
     }
@@ -126,12 +147,8 @@ export function SubscriptionCheckoutModal({
   return (
     <Modal
       isOpen={isOpen}
-      title={step === "select" ? "Upgrade your validation capacity" : "Upgrade complete!"}
-      subtitle={
-        step === "select"
-          ? "Select a plan to unlock advanced research, experiments, and outreach workflows."
-          : `Your workspace has been upgraded to the ${chosenPlan.name} plan.`
-      }
+      title="Upgrade your validation capacity"
+      subtitle="Select a plan to unlock advanced research, experiments, and outreach workflows."
       onClose={onClose}
       maxWidth="880px"
       headerAction={
@@ -140,39 +157,7 @@ export function SubscriptionCheckoutModal({
         </span>
       }
     >
-      {step === "success" ? (
-        <div style={{ textAlign: "center", padding: "24px 16px" }}>
-          <div
-            style={{
-              width: "56px",
-              height: "56px",
-              borderRadius: "50%",
-              background: "rgba(52, 199, 89, 0.15)",
-              color: "#34c759",
-              display: "grid",
-              placeItems: "center",
-              margin: "0 auto 16px auto",
-            }}
-          >
-            <CheckCircle2 size={32} />
-          </div>
-          <h3 style={{ fontSize: "20px", fontWeight: 800, margin: "0 0 8px 0" }}>
-            Welcome to {chosenPlan.name}
-          </h3>
-          <p style={{ fontSize: "14px", color: "var(--muted)", maxWidth: "460px", margin: "0 auto 24px auto", lineHeight: 1.5 }}>
-            All features for the {chosenPlan.name} tier are now unlocked in this mock session. Credits have been refreshed.
-          </p>
-          <button
-            type="button"
-            className="primary-action"
-            onClick={onClose}
-            style={{ padding: "10px 28px", fontSize: "14px" }}
-          >
-            Continue to Workspace
-          </button>
-        </div>
-      ) : (
-        <div>
+      <div>
           {/* Billing Interval Toggle */}
           <div style={{ display: "flex", justifyContent: "center", marginBottom: "20px" }}>
             <div
@@ -245,8 +230,11 @@ export function SubscriptionCheckoutModal({
                     padding: "16px",
                     borderRadius: "14px",
                     border: isSelected
-                      ? "2px solid var(--accent, #0071e3)"
+                      ? "1px solid var(--accent, #0071e3)"
                       : "1px solid var(--line)",
+                    boxShadow: isSelected
+                      ? "0 0 0 1px var(--accent, #0071e3)"
+                      : "none",
                     background: isSelected
                       ? "var(--accent-soft, rgba(0, 113, 227, 0.04))"
                       : "var(--surface-solid, #ffffff)",
@@ -287,7 +275,7 @@ export function SubscriptionCheckoutModal({
                     </div>
 
                     <div style={{ marginBottom: "10px" }}>
-                      <span style={{ fontSize: "22px", fontWeight: 800, color: "var(--ink)" }}>
+                      <span className="tabular" style={{ fontSize: "22px", fontWeight: 800, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
                         ${planPrice}
                       </span>
                       <span style={{ fontSize: "12px", color: "var(--muted)" }}>/mo</span>
@@ -322,7 +310,7 @@ export function SubscriptionCheckoutModal({
               <div>
                 <strong style={{ fontSize: "14px" }}>What's included in {chosenPlan.name}:</strong>
                 <span style={{ fontSize: "12px", color: "var(--muted)", display: "block" }}>
-                  {chosenPlan.credits} · Mock billing via Stripe Checkout simulation
+                  {chosenPlan.credits} · Secure billing powered by Stripe Checkout
                 </span>
               </div>
               <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--accent)" }}>
@@ -340,9 +328,15 @@ export function SubscriptionCheckoutModal({
             </div>
           </div>
 
+          {checkoutError && (
+            <p style={{ margin: "0 0 16px 0", color: "var(--bad, #ff3b30)", fontSize: "12.5px", fontWeight: 600 }}>
+              {checkoutError}
+            </p>
+          )}
+
           {/* Actions */}
           <form onSubmit={handleCheckoutSubmit} style={{ display: "flex", justifyContent: "flex-end", gap: "10px", alignItems: "center" }}>
-            <button type="button" onClick={onClose} disabled={isProcessing}>
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={isProcessing}>
               Cancel
             </button>
 
@@ -354,7 +348,7 @@ export function SubscriptionCheckoutModal({
             >
               {isProcessing ? (
                 <>
-                  <Loader2 className="spin" size={16} /> Processing mock upgrade...
+                  <Loader2 className="spin" size={16} /> Connecting to Stripe...
                 </>
               ) : selectedTier === currentTier ? (
                 "Currently on this plan"
@@ -365,8 +359,7 @@ export function SubscriptionCheckoutModal({
               )}
             </button>
           </form>
-        </div>
-      )}
+      </div>
     </Modal>
   );
 }

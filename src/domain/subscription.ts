@@ -13,5 +13,8 @@ export interface Subscription {
   interval?: BillingInterval;
   creditsRemaining: number;
   creditsTotal: number;
+  lastCreditReset?: string;
+  hasPaymentMethod?: boolean;
+  status?: string;
   limits: SubscriptionLimit[];
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Modal } from "./Modal";
@@ -7,6 +7,96 @@ import { FeatureGateModal } from "./FeatureGate";
 import { SubscriptionCheckoutModal } from "../../features/settings/SubscriptionCheckoutModal";
 
 describe("Modal & Global Overlay Architecture", () => {
+  it("does not steal focus from a field selected before the drawer autofocus timer", () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<Drawer isOpen title="Fast input" onClose={vi.fn()}><input aria-label="Draft" /></Drawer>);
+      const input = screen.getByRole("textbox", { name: "Draft" });
+      input.focus();
+      act(() => vi.advanceTimersByTime(20));
+      expect(input).toHaveFocus();
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("captures the latest trigger origin when opening without resetting focus on origin rerenders", () => {
+    const close = vi.fn();
+    const { rerender } = render(<Modal isOpen={false} title="Origin" triggerOrigin={{ x: 10, y: 20 }} onClose={close}><input aria-label="Draft" /></Modal>);
+    rerender(<Modal isOpen={true} title="Origin" triggerOrigin={{ x: 30, y: 40 }} onClose={close}><input aria-label="Draft" /></Modal>);
+    const content = screen.getByRole("dialog").querySelector<HTMLElement>(".modal-dialog-content")!;
+    expect(content.style.getPropertyValue("--origin-x")).toBe("30px");
+    expect(content.style.getPropertyValue("--origin-y")).toBe("40px");
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    input.focus();
+    rerender(<Modal isOpen={true} title="Origin" triggerOrigin={{ x: 50, y: 60 }} onClose={() => {}}><input aria-label="Draft" /></Modal>);
+    expect(input).toHaveFocus();
+    expect(content.style.getPropertyValue("--origin-x")).toBe("30px");
+  });
+
+  it.each([["Modal", Modal], ["Drawer", Drawer]] as const)("keeps focus and uses the latest Escape callback after rerender (%s)", async (_name, Overlay) => {
+    const previousClose = vi.fn();
+    const latestClose = vi.fn();
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const { rerender, unmount } = render(
+      <Overlay isOpen={true} title="Rerender overlay" onClose={previousClose}>
+        <input aria-label="Draft" /><button>Last action</button>
+      </Overlay>,
+    );
+    const close = screen.getByRole("button", { name: /Close (dialog|drawer)/ });
+    await waitFor(() => expect(close).toHaveFocus());
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    input.focus();
+    rerender(
+      <Overlay isOpen={true} title="Rerender overlay" onClose={latestClose}>
+        <input aria-label="Draft" /><button>Last action</button>
+      </Overlay>,
+    );
+    expect(input).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
+    screen.getByRole("button", { name: "Last action" }).focus();
+    await userEvent.tab();
+    expect(close).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Last action" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(previousClose).not.toHaveBeenCalled();
+    expect(latestClose).toHaveBeenCalledOnce();
+    unmount();
+    expect(trigger).toHaveFocus();
+    trigger.remove();
+  });
+
+  it.each([["Modal", Modal, 180], ["Drawer", Drawer, 200]] as const)("focuses after opening and cancels a pending exit on reopen (%s)", (_name, Overlay, exitDelay) => {
+    vi.useFakeTimers();
+    try {
+      const close = vi.fn();
+      const { rerender, unmount } = render(<Overlay isOpen={false} title="Lifecycle" onClose={close}><button>Inside</button></Overlay>);
+      const setOpen = (isOpen: boolean) => rerender(<Overlay isOpen={isOpen} title="Lifecycle" onClose={close}><button>Inside</button></Overlay>);
+      setOpen(true);
+      act(() => vi.advanceTimersByTime(20));
+      expect(screen.getByRole("button", { name: /Close (dialog|drawer)/ })).toHaveFocus();
+      setOpen(false);
+      expect(screen.getByRole("dialog")).toHaveClass("is-exiting");
+      act(() => vi.advanceTimersByTime(exitDelay - 1));
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      setOpen(true);
+      act(() => vi.advanceTimersByTime(exitDelay));
+      expect(screen.getByRole("dialog")).toHaveClass("is-entering");
+      expect(document.body.style.overflow).toBe("hidden");
+      setOpen(false);
+      act(() => vi.advanceTimersByTime(exitDelay));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(close).not.toHaveBeenCalled();
+      expect(document.body.style.overflow).toBe("");
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("renders into document.body portal and covers viewport", () => {
     const handleClose = vi.fn();
     const { unmount } = render(
@@ -177,6 +267,25 @@ describe("Modal & Global Overlay Architecture", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Upgrade to Builder/i }));
     expect(handleOpenUpgrade).toHaveBeenCalledWith("builder");
+  });
+
+  it("offers the Team plan when collaboration requires an upgrade", async () => {
+    const handleOpenUpgrade = vi.fn();
+    render(
+      <FeatureGateModal
+        isOpen={true}
+        feature="team_collaboration"
+        currentTier="pro"
+        onClose={vi.fn()}
+        onOpenUpgrade={handleOpenUpgrade}
+      />
+    );
+
+    expect(screen.getByRole("dialog", { name: /Upgrade required for Team Collaboration/i })).toBeInTheDocument();
+    expect(screen.getByText(/Invite members to a shared Team workspace/i)).toBeInTheDocument();
+    expect(screen.getByText(/Required Plan/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Upgrade to Team Plan/i }));
+    expect(handleOpenUpgrade).toHaveBeenCalledWith("team");
   });
 
   it("SubscriptionCheckoutModal renders in portal with tier selection and billing interval", async () => {

@@ -40,6 +40,9 @@ export function CreateExperimentModal({
   );
   const [targetMetricLabel, setTargetMetricLabel] = useState(isB2B ? "Pilot Commitments" : "Waitlist Signups");
   const [targetMetricValue, setTargetMetricValue] = useState(isB2B ? "3" : "15%");
+  const [successThreshold, setSuccessThreshold] = useState(3);
+  const [failureThreshold, setFailureThreshold] = useState(0);
+  const [minimumSampleSize, setMinimumSampleSize] = useState(10);
 
   const availableHypotheses = hypotheses.length > 0 ? hypotheses : [currentHypothesis];
 
@@ -117,6 +120,11 @@ export function CreateExperimentModal({
             expectedOutcome: expectedOutcome.trim(),
             targetMetricLabel: targetMetricLabel.trim() || undefined,
             targetMetricValue: targetMetricValue.trim() || undefined,
+            successThreshold,
+            failureThreshold,
+            minimumSampleSize,
+            metricUnit: "count",
+            status: "draft",
           });
         }}
         className="form-grid"
@@ -184,41 +192,78 @@ export function CreateExperimentModal({
           </label>
         </div>
 
-        <label>
-          <span>Expected outcome</span>
-          <input
-            required
-            value={expectedOutcome}
-            onChange={(e) => setExpectedOutcome(e.target.value)}
-          />
-        </label>
+        <details
+          style={{
+            background: "var(--surface-subtle)",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            border: "1px solid var(--line)",
+          }}
+        >
+          <summary
+            style={{
+              cursor: "pointer",
+              fontSize: "12.5px",
+              fontWeight: 600,
+              color: "var(--ink)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <span>Statistical thresholds &amp; target metrics (pre-configured)</span>
+            <span style={{ fontSize: "11.5px", color: "var(--muted)", fontWeight: 500 }}>
+              Success ≥{successThreshold} · Failure ≤{failureThreshold} · Min {minimumSampleSize} buyers
+            </span>
+          </summary>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-          <label>
-            <span>Metric</span>
-            <input
-              value={targetMetricLabel}
-              onChange={(e) => setTargetMetricLabel(e.target.value)}
-              placeholder="e.g. Pilot Requests"
-            />
-          </label>
+          <div className="form-grid" style={{ marginTop: "12px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+              <label><span>Success if at least</span><input aria-label="Success threshold" type="number" min={1} required value={successThreshold} onChange={(event) => setSuccessThreshold(Number(event.target.value))} /></label>
+              <label><span>Failure if at most</span><input aria-label="Failure threshold" type="number" min={0} required value={failureThreshold} onChange={(event) => setFailureThreshold(Number(event.target.value))} /></label>
+              <label><span>After at least this many buyers</span><input aria-label="Minimum sample size" type="number" min={1} required value={minimumSampleSize} onChange={(event) => setMinimumSampleSize(Number(event.target.value))} /></label>
+            </div>
+            <small style={{ color: "var(--muted)" }}>Set both thresholds before the test starts. Results between them mean test more.</small>
 
-          <label>
-            <span>Goal</span>
-            <input
-              value={targetMetricValue}
-              onChange={(e) => setTargetMetricValue(e.target.value)}
-              placeholder="e.g. 3 or 15%"
-            />
-          </label>
-        </div>
+            <label>
+              <span>Expected outcome</span>
+              <input
+                required
+                value={expectedOutcome}
+                onChange={(e) => setExpectedOutcome(e.target.value)}
+              />
+            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+              <label>
+                <span>Metric</span>
+                <input
+                  value={targetMetricLabel}
+                  onChange={(e) => setTargetMetricLabel(e.target.value)}
+                  placeholder="e.g. Pilot Requests"
+                />
+              </label>
+
+              <label>
+                <span>Goal</span>
+                <input
+                  value={targetMetricValue}
+                  onChange={(e) => setTargetMetricValue(e.target.value)}
+                  placeholder="e.g. 3 or 15%"
+                />
+              </label>
+            </div>
+          </div>
+        </details>
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
           <button type="button" onClick={onClose} disabled={isWorking}>
             Cancel
           </button>
-          <button type="submit" className="primary-action" disabled={isWorking}>
-            <Beaker size={14} style={{ marginRight: "4px" }} /> Launch
+          <button type="submit" className="primary-action" disabled={isWorking || successThreshold <= failureThreshold || minimumSampleSize < 1}>
+            <Beaker size={14} style={{ marginRight: "4px" }} /> Save test
           </button>
         </div>
       </form>

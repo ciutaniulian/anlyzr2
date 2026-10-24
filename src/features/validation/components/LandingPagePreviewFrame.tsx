@@ -1,7 +1,9 @@
-import { Laptop, Smartphone, Sparkles } from "lucide-react";
+import { Check, Laptop, Smartphone, Sparkles } from "lucide-react";
 import { useState } from "react";
-import type { ValidationLandingPage } from "../../../domain/experiment";
 import { Modal } from "../../../components/ui/Modal";
+import type { ValidationLandingPage } from "../../../domain/experiment";
+import "../../public/components/landingCinematic.css";
+import { ARCHETYPES, type CampaignVariant } from "../landingPageContextEngine";
 
 interface LandingPagePreviewFrameProps {
   page?: ValidationLandingPage;
@@ -14,6 +16,8 @@ interface LandingPagePreviewFrameProps {
   pricingSignal?: string;
   trustElements?: string[];
   trustDisclaimerText?: string;
+  variant?: CampaignVariant;
+  onOpenContextModal?: () => void;
 }
 
 export function LandingPagePreviewFrame({
@@ -22,247 +26,215 @@ export function LandingPagePreviewFrame({
   headline: propHeadline,
   subheadline: propSubheadline,
   audience: propAudience,
-  valueProposition: propValueProp,
+  valueProposition: propValueProposition,
   cta: propCta,
   pricingSignal: propPricing,
   trustElements: propTrust,
   trustDisclaimerText: propDisclaimer,
+  variant: propVariant,
+  onOpenContextModal,
 }: LandingPagePreviewFrameProps) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [showCtaModal, setShowCtaModal] = useState(false);
-
-  const headline = propHeadline ?? page?.headline ?? "Enter page headline...";
-  const subheadline = propSubheadline ?? page?.subheadline ?? "Enter page subheadline...";
+  const headline = propHeadline ?? page?.headline ?? "Enter a specific outcome headline";
+  const subheadline = propSubheadline ?? page?.subheadline ?? "Explain what changes and who it is for.";
   const audience = propAudience ?? page?.audience ?? targetCustomer ?? "Target audience";
-  const valueProposition = propValueProp ?? page?.valueProposition ?? "Clear value proposition for early adopters.";
+  const valueProposition = propValueProposition ?? page?.valueProposition ?? "Describe the proposed value in concrete terms.";
   const cta = propCta ?? page?.cta ?? "Join waitlist";
   const pricingSignal = propPricing ?? page?.pricingSignal;
   const trustElements = propTrust ?? page?.trustElements ?? [];
   const trustDisclaimerText = propDisclaimer ?? page?.trustDisclaimerText;
+  const bullets = page?.valuePropBullets?.length ? page.valuePropBullets : [valueProposition];
 
-  const bullets = page?.valuePropBullets && page.valuePropBullets.length > 0
-    ? page.valuePropBullets
-    : valueProposition.split(".").filter((b) => b.trim().length > 0);
+  // Resolve variant archetype
+  const resolvedVariant: CampaignVariant =
+    propVariant ||
+    (/discovery|consult|audit|retainer|advisory/i.test(cta + " " + headline)
+      ? "service"
+      : /marketplace|bidding|exchange|contractors/i.test(headline + " " + valueProposition)
+      ? "marketplace"
+      : /roommate|fitness|habit|routine|student|consumer/i.test(headline + " " + audience)
+      ? "consumer"
+      : "b2b");
+
+  const archetype = ARCHETYPES[resolvedVariant] || ARCHETYPES.b2b;
 
   return (
-    <div style={{ background: "var(--surface)", borderRadius: "12px", border: "1px solid var(--line)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
-      {/* Frame Header & Device Switcher */}
-      <div
-        style={{
-          padding: "10px 16px",
-          background: "var(--surface-muted, rgba(255,255,255,0.03))",
-          borderBottom: "1px solid var(--line)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "8px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span className="chip" style={{ fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-            Mock preview
+    <div className="landing-preview-frame">
+      <div className="landing-preview-toolbar">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <span className={`status ${page?.state === "published" ? "status-strong" : "status-weak"}`}>
+            {page?.state === "published" ? "Live page" : page?.state === "published_mock" ? "Demo content" : "Draft preview"}
           </span>
-          <span style={{ fontSize: "12px", color: "var(--muted)", fontStyle: "italic" }}>
-            Preview only
+          <span
+            style={{
+              fontSize: "11px",
+              fontWeight: 700,
+              padding: "2px 8px",
+              borderRadius: "999px",
+              background: `color-mix(in srgb, ${archetype.color} 14%, transparent)`,
+              color: archetype.color,
+            }}
+          >
+            {archetype.name}
           </span>
+          <small>Uses the same campaign structure as the hosted page</small>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-          <button
-            type="button"
-            className={device === "desktop" ? "chip is-active" : "chip"}
-            onClick={() => setDevice("desktop")}
-            style={{ padding: "4px 10px", fontSize: "12px", cursor: "pointer" }}
-          >
-            <Laptop size={14} style={{ marginRight: "4px" }} /> Desktop
-          </button>
-          <button
-            type="button"
-            className={device === "mobile" ? "chip is-active" : "chip"}
-            onClick={() => setDevice("mobile")}
-            style={{ padding: "4px 10px", fontSize: "12px", cursor: "pointer" }}
-          >
-            <Smartphone size={14} style={{ marginRight: "4px" }} /> Mobile
-          </button>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {onOpenContextModal && (
+            <button
+              type="button"
+              className="landing-preview-dictate-btn"
+              onClick={onOpenContextModal}
+              aria-label="Open Context Window to dictate look and feel"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "5px 12px",
+                borderRadius: "8px",
+                background: "linear-gradient(135deg, #1769e8 0%, #16a34a 100%)",
+                color: "#ffffff",
+                border: "none",
+                fontSize: "11px",
+                fontWeight: 700,
+                cursor: "pointer",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+                transition: "transform 150ms ease",
+              }}
+            >
+              <Sparkles size={13} />
+              Dictate Look (Context Window)
+            </button>
+          )}
+
+          <div role="group" aria-label="Preview device">
+            <button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>
+              <Laptop size={15} /> Desktop
+            </button>
+            <button type="button" aria-pressed={device === "mobile"} onClick={() => setDevice("mobile")}>
+              <Smartphone size={15} /> Mobile
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Frame Preview Viewport Container */}
-      <div
-        style={{
-          padding: "24px 16px",
-          display: "flex",
-          justifyContent: "center",
-          background: "var(--background, #090d16)",
-          minHeight: "420px",
-        }}
-      >
-        <div
-          style={{
-            width: device === "mobile" ? "360px" : "100%",
-            maxWidth: "680px",
-            background: "var(--surface, #111827)",
-            borderRadius: device === "mobile" ? "24px" : "12px",
-            border: "1px solid var(--line, #1e293b)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.3)",
-            padding: device === "mobile" ? "24px 20px" : "36px 32px",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-            transition: "all 0.25s ease",
-          }}
-        >
-          {/* Main Hero Section */}
-          <div>
-            {/* Header Badge */}
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px" }}>
-              <span
+      <div className="landing-preview-stage">
+        <div className={`landing-preview-site landing-preview-site--${device} campaign-page--${resolvedVariant}`}>
+          <header>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: archetype.color }} />
+              <strong>{page?.slug || "your-campaign"}</strong>
+            </div>
+            {pricingSignal && <span>{pricingSignal}</span>}
+          </header>
+
+          <main style={{ background: `linear-gradient(180deg, #fbfcfe 0%, var(--campaign-wash, #f5f8ff) 100%)` }}>
+            <div className="landing-preview-audience" style={{ color: archetype.color }}>
+              For {audience}
+            </div>
+            <h1 style={{ wordBreak: "keep-all", overflowWrap: "normal", hyphens: "none" }}>{headline}</h1>
+            <p>{subheadline}</p>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "1.2rem" }}>
+              <button
+                type="button"
+                onClick={() => setShowCtaModal(true)}
                 style={{
-                  background: "rgba(59, 130, 246, 0.12)",
-                  color: "#60a5fa",
-                  border: "1px solid rgba(59, 130, 246, 0.3)",
-                  borderRadius: "12px",
-                  padding: "4px 12px",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
+                  background: archetype.color,
+                  boxShadow: `0 8px 20px color-mix(in srgb, ${archetype.color} 25%, transparent)`,
                 }}
               >
-                <Sparkles size={12} /> Concept test
-              </span>
+                {cta} →
+              </button>
               {pricingSignal && (
-                <span
-                  style={{
-                    background: "rgba(16, 185, 129, 0.12)",
-                    color: "#34d399",
-                    border: "1px solid rgba(16, 185, 129, 0.3)",
-                    borderRadius: "12px",
-                    padding: "4px 12px",
-                    fontSize: "12px",
-                    fontWeight: 500,
-                  }}
-                >
+                <span style={{ fontSize: "11px", fontWeight: 650, color: "var(--ink, #101a2b)" }}>
                   {pricingSignal}
                 </span>
               )}
             </div>
 
-            {/* Headline */}
-            <h1
-              style={{
-                fontSize: device === "mobile" ? "20px" : "26px",
-                fontWeight: 800,
-                lineHeight: "1.25",
-                color: "#f8fafc",
-                marginBottom: "12px",
-              }}
-            >
-              {headline}
-            </h1>
-
-            {/* Subheadline */}
-            <p
-              style={{
-                fontSize: device === "mobile" ? "13px" : "15px",
-                lineHeight: "1.6",
-                color: "#94a3b8",
-                marginBottom: "24px",
-              }}
-            >
-              {subheadline}
-            </p>
-
-            {/* Value Prop Bullets */}
+            {/* Mini Scenario Film Stage Preview */}
             <div
               style={{
-                background: "rgba(255,255,255,0.02)",
-                border: "1px solid rgba(255,255,255,0.06)",
-                borderRadius: "8px",
-                padding: "16px",
-                marginBottom: "24px",
+                marginTop: "1.5rem",
+                borderRadius: "10px",
+                background: archetype.nightColor,
+                color: "#ecf4ff",
+                padding: "1rem",
+                display: "grid",
+                gap: "8px",
+                boxShadow: "0 10px 25px rgba(0,0,0,0.18)",
               }}
             >
-              <h4 style={{ fontSize: "12px", textTransform: "uppercase", color: "#64748b", margin: "0 0 10px 0", letterSpacing: "0.5px" }}>
-                Targeting: {audience}
-              </h4>
-              <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13px", color: "#cbd5e1" }}>
-                {bullets.map((bullet, idx) => (
-                  <li key={idx} style={{ marginBottom: "6px" }}>
-                    {bullet.trim()}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Interactive CTA Form */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div style={{ display: "flex", gap: "8px", flexDirection: device === "mobile" ? "column" : "row" }}>
-                <input
-                  type="email"
-                  disabled
-                  placeholder="name@company.com"
-                  style={{
-                    flex: 1,
-                    padding: "10px 14px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--line, #334155)",
-                    background: "rgba(0,0,0,0.2)",
-                    color: "#64748b",
-                    fontSize: "13px",
-                  }}
-                />
-                <button
-                  type="button"
-                  className="primary-action"
-                  onClick={() => setShowCtaModal(true)}
-                  style={{ padding: "10px 20px", fontSize: "14px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}
-                >
-                  {cta}
-                </button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "10px", opacity: 0.75 }}>
+                <span>SCENARIO PLAYBACK</span>
+                <span style={{ textTransform: "uppercase", letterSpacing: "0.06em", color: archetype.color }}>● LIVE</span>
               </div>
-
-              {trustElements.length > 0 && (
-                <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap", fontSize: "11.5px", color: "#94a3b8" }}>
-                  {trustElements.map((item, idx) => (
-                    <span key={idx}>✓ {item}</span>
-                  ))}
-                </div>
-              )}
-
-              {trustDisclaimerText ? (
-                <p style={{ fontSize: "11px", color: "#64748b", margin: "4px 0 0 0", textAlign: "center" }}>
-                  {trustDisclaimerText}
-                </p>
-              ) : (
-                <p style={{ fontSize: "11px", color: "#64748b", margin: "4px 0 0 0", textAlign: "center" }}>
-                  Analyzr Concept Validation: Evaluating early market interest prior to release.
-                </p>
-              )}
+              <strong style={{ fontSize: "12px", color: "#ffffff", lineHeight: 1.35 }}>
+                {headline}
+              </strong>
+              <div style={{ display: "flex", gap: "6px", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: "6px", marginTop: "4px" }}>
+                {archetype.narrativeStages.map((stage, idx) => (
+                  <span
+                    key={stage}
+                    style={{
+                      fontSize: "9px",
+                      opacity: idx === 0 ? 1 : 0.6,
+                      fontWeight: 650,
+                      borderBottom: idx === 0 ? `2px solid ${archetype.color}` : "none",
+                      paddingBottom: "2px",
+                    }}
+                  >
+                    {stage}
+                  </span>
+                ))}
+              </div>
             </div>
-          </div>
+          </main>
+
+          <section>
+            <h2>{valueProposition}</h2>
+            <div>
+              {bullets.map((bullet) => (
+                <span key={bullet}>
+                  <Check size={13} style={{ color: archetype.color }} /> {bullet}
+                </span>
+              ))}
+            </div>
+          </section>
+
+          {trustElements.length > 0 && (
+            <footer>
+              {trustElements.map((item) => (
+                <span key={item}>✓ {item}</span>
+              ))}
+            </footer>
+          )}
+
+          {trustDisclaimerText && <p className="landing-preview-disclaimer">{trustDisclaimerText}</p>}
         </div>
       </div>
 
-      {/* CTA Trigger Preview Overlay Modal */}
       {showCtaModal && (
         <Modal
           isOpen={showCtaModal}
-          title="CTA preview"
           onClose={() => setShowCtaModal(false)}
+          title={cta}
+          subtitle="Preview only — no response will be recorded."
           maxWidth="420px"
         >
-          <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0" }}>
-            Clicking <strong>"{cta}"</strong> records a conversion signal.
-          </p>
-          <div style={{ background: "var(--surface-subtle)", padding: "12px", borderRadius: "8px", fontSize: "12px", margin: "0 0 16px 0", border: "1px solid var(--line)" }}>
-            <strong>Pricing:</strong> {pricingSignal || "N/A"}<br />
-            <strong>CTA:</strong> {cta}
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button type="button" className="primary-action" onClick={() => setShowCtaModal(false)}>
+          <div style={{ display: "grid", gap: "12px" }}>
+            <label style={{ display: "grid", gap: "6px", fontSize: "12px", fontWeight: 600 }}>
+              Work email
+              <input
+                disabled
+                placeholder="you@company.com"
+                style={{ minHeight: "42px", border: "1px solid var(--line)", borderRadius: "8px", padding: "0 12px" }}
+              />
+            </label>
+            <button type="button" className="apple-btn-primary" onClick={() => setShowCtaModal(false)}>
               Close preview
             </button>
           </div>

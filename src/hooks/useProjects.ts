@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessMetric, BusinessProject, HypothesisStatus, ProjectDraft } from "../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
 import type { ExperimentStatus, ValidationLandingPage } from "../domain/experiment";
@@ -12,6 +12,7 @@ import type {
   LandingMetricsPayload,
   RecordDecisionPayload,
   RecordExperimentPayload,
+  PromoteBranchPayload,
   ReplyPayload,
   SaveOutreachMessagePayload,
   StartAutonomousValidationPayload,
@@ -22,45 +23,65 @@ import type {
 } from "../services/contracts";
 import { activeProjectService } from "../services/serviceFactory";
 
-export function useProjects() {
+export function useProjects(enabled = true) {
   const [projects, setProjects] = useState<BusinessProject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const refreshGeneration = useRef(0);
+
+  const clear = useCallback(() => {
+    generation.current += 1;
+    refreshGeneration.current += 1;
+    setProjects([]);
+    setError(null);
+    setIsLoading(false);
+    setIsWorking(false);
+  }, []);
 
   const refresh = useCallback(async () => {
+    const requestGeneration = ++refreshGeneration.current;
+    const accountGeneration = generation.current;
     setIsLoading(true);
     setError(null);
     try {
-      setProjects(await activeProjectService.listProjects());
+      const loaded = await activeProjectService.listProjects();
+      if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) setProjects(loaded);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not load projects.");
+      if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) {
+        setError(caught instanceof Error ? caught.message : "Could not load projects.");
+      }
     } finally {
-      setIsLoading(false);
+      if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (enabled) void refresh();
+    else clear();
+  }, [enabled, refresh, clear]);
 
   const byId = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
   async function perform(action: () => Promise<BusinessProject>) {
+    const actionGeneration = generation.current;
     setIsWorking(true);
     setError(null);
     try {
       const updated = await action();
-      setProjects((items) => {
-        const exists = items.some((item) => item.id === updated.id);
-        return exists ? items.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...items];
-      });
+      if (actionGeneration === generation.current) {
+        setProjects((items) => {
+          const exists = items.some((item) => item.id === updated.id);
+          return exists ? items.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...items];
+        });
+      }
       return updated;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Action failed.");
+      if (actionGeneration === generation.current) setError(caught instanceof Error ? caught.message : "Action failed.");
       throw caught;
     } finally {
-      setIsWorking(false);
+      if (actionGeneration === generation.current) setIsWorking(false);
     }
   }
 
@@ -71,6 +92,7 @@ export function useProjects() {
     isWorking,
     error,
     refresh,
+    clear,
 
     // Project lifecycle
     create: (draft: ProjectDraft) => perform(() => activeProjectService.createProject(draft)),
@@ -79,13 +101,14 @@ export function useProjects() {
     archiveProject: (projectId: string) => perform(() => activeProjectService.archiveProject(projectId)),
     restoreProject: (projectId: string) => perform(() => activeProjectService.restoreProject(projectId)),
     deleteProject: async (projectId: string) => {
+      const actionGeneration = generation.current;
       setIsWorking(true);
       setError(null);
       try {
         await activeProjectService.deleteProject(projectId);
-        setProjects((items) => items.filter((p) => p.id !== projectId));
+        if (actionGeneration === generation.current) setProjects((items) => items.filter((p) => p.id !== projectId));
       } finally {
-        setIsWorking(false);
+        if (actionGeneration === generation.current) setIsWorking(false);
       }
     },
 
@@ -104,7 +127,8 @@ export function useProjects() {
       perform(() => activeProjectService.recordDecision(projectId, payload)),
 
     // Research & Evidence
-    runResearch: (projectId: string) => perform(() => activeProjectService.runMockResearch(projectId)),
+    runResearch: (projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string }) =>
+      perform(() => activeProjectService.runResearch(projectId, options)),
     addEvidence: (projectId: string, payload: AddEvidencePayload) => perform(() => activeProjectService.addEvidence(projectId, payload)),
     attachEvidenceToHypothesis: (
       projectId: string,
@@ -121,17 +145,19 @@ export function useProjects() {
     updateBranchStatus: (
       projectId: string,
       branchId: string,
-      status: "active" | "testing" | "promoted" | "rejected" | "paused"
+      status: "active" | "testing" | "rejected" | "paused"
     ) => perform(() => activeProjectService.updateBranchStatus(projectId, branchId, status)),
-    promoteBranch: (projectId: string, branchId: string) => perform(() => activeProjectService.promoteBranch(projectId, branchId)),
+    promoteBranch: (projectId: string, branchId: string, payload: PromoteBranchPayload) =>
+      perform(() => activeProjectService.promoteBranch(projectId, branchId, payload)),
 
     // Prospects & Outreach
     updateProspectState: (
       projectId: string,
       prospectId: string,
       state: ProspectState,
-      verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
-    ) => perform(() => activeProjectService.updateProspectState(projectId, prospectId, state, verificationState)),
+      verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
+      recipientEmail?: string
+    ) => perform(() => activeProjectService.updateProspectState(projectId, prospectId, state, verificationState, recipientEmail)),
     bulkUpdateProspects: (projectId: string, payload: BulkUpdateProspectsPayload) =>
       perform(() => activeProjectService.bulkUpdateProspects(projectId, payload)),
     saveOutreachMessage: (projectId: string, payload: SaveOutreachMessagePayload) =>
@@ -145,6 +171,13 @@ export function useProjects() {
       perform(() => activeProjectService.approveCampaign(projectId, campaignId)),
     recordCampaignReplies: (projectId: string, campaignId: string, replies: ReplyPayload[]) =>
       perform(() => activeProjectService.recordCampaignReplies(projectId, campaignId, replies)),
+    synthesizeReplies: (projectId: string) => perform(() => activeProjectService.synthesizeReplies(projectId)),
+    dispatchCampaign: (projectId: string, campaignId: string) =>
+      activeProjectService.dispatchCampaign(projectId, campaignId),
+    reconcileCampaignDelivery: activeProjectService.reconcileCampaignDelivery.bind(activeProjectService),
+    retryCampaignDelivery: activeProjectService.retryCampaignDelivery.bind(activeProjectService),
+    getCampaignDeliveryStatus: (projectId: string, campaignId: string) =>
+      activeProjectService.getCampaignDeliveryStatus(projectId, campaignId),
 
     // Experiments
     createExperiment: (projectId: string, payload: CreateExperimentPayload) =>
@@ -163,6 +196,8 @@ export function useProjects() {
       perform(() => activeProjectService.updateLandingPage(projectId, pageId, updates)),
     publishLandingPage: (projectId: string, pageId: string) =>
       perform(() => activeProjectService.publishLandingPage(projectId, pageId)),
+    unpublishLandingPage: (projectId: string, pageId: string) =>
+      perform(() => activeProjectService.unpublishLandingPage(projectId, pageId)),
     recordLandingPageMetrics: (projectId: string, pageId: string, metrics: LandingMetricsPayload) =>
       perform(() => activeProjectService.recordLandingPageMetrics(projectId, pageId, metrics)),
 

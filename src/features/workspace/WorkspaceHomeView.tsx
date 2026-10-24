@@ -1,13 +1,6 @@
-import {
-  ArrowRight,
-  ChevronRight,
-  Lightbulb,
-  Plus,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, Lightbulb, Plus } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
-import { Tooltip } from "../../components/ui/Tooltip";
 import { EmptyState } from "../../components/ui/EmptyState";
 
 interface WorkspaceHomeViewProps {
@@ -19,19 +12,16 @@ interface WorkspaceHomeViewProps {
   onCreateProject?: (draft: ProjectDraft, destinationTabPath?: string) => Promise<void>;
 }
 
-type ActionMode = "research" | "validate" | "explore";
-
 export function WorkspaceHomeView({
   projects,
   onNavigate,
   onCreateProject,
 }: WorkspaceHomeViewProps) {
   const [promptText, setPromptText] = useState("");
-  const [actionMode, setActionMode] = useState<ActionMode>("validate");
   const [isContextExpanded, setIsContextExpanded] = useState(false);
+  const [areExamplesVisible, setAreExamplesVisible] = useState(false);
   const [targetAudience, setTargetAudience] = useState("");
   const [marketGeography, setMarketGeography] = useState("");
-  const [activeTab, setActiveTab] = useState<"all" | "active" | "recent">("all");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -42,11 +32,7 @@ export function WorkspaceHomeView({
     { label: "Home fitness for busy parents", target: "Parents with young children", geo: "Global remote", mode: "validate" as const },
   ];
 
-  const filteredProjects = projects.filter((p) => {
-    if (activeTab === "active") return p.stage === "validation" || p.stage === "building" || p.stage === "demand_testing";
-    if (activeTab === "recent") return true;
-    return true;
-  }).slice(0, activeTab === "recent" ? 4 : projects.length);
+  const recentProjects = projects.slice(0, 4);
 
   async function handleAnalyzePrompt() {
     const ideaToSubmit = promptText.trim();
@@ -55,12 +41,7 @@ export function WorkspaceHomeView({
     setErrorMessage(null);
     setIsSubmitting(true);
 
-    const destinationPath =
-      actionMode === "validate"
-        ? "/validate"
-        : actionMode === "research"
-        ? "/research"
-        : "/branches";
+    const destinationPath = "";
 
     const combinedTarget = [targetAudience.trim(), marketGeography.trim()].filter(Boolean).join(" · ") || "Target audience";
 
@@ -91,33 +72,13 @@ export function WorkspaceHomeView({
           position: "relative",
         }}
       >
-        {/* Subtle Tagline */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "4px 12px",
-            borderRadius: "999px",
-            background: "var(--surface)",
-            border: "1px solid var(--line)",
-            fontSize: "12px",
-            fontWeight: 600,
-            color: "var(--muted)",
-            marginBottom: "16px",
-          }}
-        >
-          <Sparkles size={13} style={{ color: "var(--accent)" }} />
-          <span>Decision workspace for founders & product teams</span>
-        </div>
-
         {/* Hero Title */}
         <h1
           style={{
             fontSize: "32px",
             fontWeight: 800,
-            letterSpacing: "-0.02em",
-            margin: "0 0 8px 0",
+            letterSpacing: "-0.025em",
+            margin: "0 0 10px 0",
             color: "var(--ink)",
             lineHeight: 1.25,
           }}
@@ -125,8 +86,8 @@ export function WorkspaceHomeView({
           What business idea are we validating?
         </h1>
 
-        <p style={{ fontSize: "14.5px", color: "var(--muted)", margin: "0 0 24px 0", maxWidth: "560px", lineHeight: 1.5 }}>
-          What do you want to understand? Test market demand, unpick customer pain, challenge assumptions, and decide whether to Build, Pivot, or Stop.
+        <p style={{ fontSize: "15px", color: "var(--muted)", margin: "0 0 24px 0", maxWidth: "580px", lineHeight: 1.55 }}>
+          Start with the idea you want to validate. Turn uncertain assumptions into falsifiable hypotheses, gather evidence, and make data-driven build or pivot decisions.
         </p>
 
         {/* Central Context Window / Composer Box */}
@@ -135,7 +96,7 @@ export function WorkspaceHomeView({
             width: "100%",
             maxWidth: "700px",
             background: "var(--surface-solid, #ffffff)",
-            border: "1.5px solid var(--line-strong, rgba(0,0,0,0.14))",
+            border: "1px solid var(--line-strong, rgba(0,0,0,0.14))",
             borderRadius: "16px",
             padding: "16px 20px",
             boxShadow: "0 16px 40px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04)",
@@ -147,7 +108,7 @@ export function WorkspaceHomeView({
           }}
         >
           <textarea
-            aria-label="Ask Analyzr prompt input"
+            aria-label="Ask Anlyzr prompt input"
             rows={3}
             value={promptText}
             onChange={(e) => setPromptText(e.target.value)}
@@ -190,6 +151,7 @@ export function WorkspaceHomeView({
                     value={targetAudience}
                     onChange={(e) => setTargetAudience(e.target.value)}
                     placeholder="e.g. Construction project controllers"
+                    maxLength={120}
                     style={{
                       fontSize: "13px",
                       padding: "6px 10px",
@@ -211,6 +173,7 @@ export function WorkspaceHomeView({
                     value={marketGeography}
                     onChange={(e) => setMarketGeography(e.target.value)}
                     placeholder="e.g. US regional subcontractors"
+                    maxLength={120}
                     style={{
                       fontSize: "13px",
                       padding: "6px 10px",
@@ -226,8 +189,9 @@ export function WorkspaceHomeView({
             </div>
           )}
 
-          {/* Bottom Toolbar: Context Toggle + Action Selector + Analyze CTA */}
+          {/* Keep optional context separate from the one clear next action. */}
           <div
+            className="workspace-context-toolbar"
             style={{
               display: "flex",
               justifyContent: "space-between",
@@ -258,95 +222,15 @@ export function WorkspaceHomeView({
               <span>{isContextExpanded ? "Hide extra context" : "Add target customer context"}</span>
             </button>
 
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              {/* Action Mode Pills */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "2px",
-                  background: "var(--surface-subtle)",
-                  padding: "3px",
-                  borderRadius: "8px",
-                }}
-              >
-                <Tooltip
-                  title="Market Research"
-                  content="Understand the market size, competitors, customer pains, and existing alternatives."
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActionMode("research")}
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      border: "none",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      background: actionMode === "research" ? "var(--surface-solid, #ffffff)" : "transparent",
-                      color: actionMode === "research" ? "var(--accent, #0071e3)" : "var(--muted)",
-                      boxShadow: actionMode === "research" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Research
-                  </button>
-                </Tooltip>
-
-                <Tooltip
-                  title="Validate Assumptions"
-                  content="Test whether an assumption is supported by evidence, customer interviews, and outreach."
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActionMode("validate")}
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      border: "none",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      background: actionMode === "validate" ? "var(--surface-solid, #ffffff)" : "transparent",
-                      color: actionMode === "validate" ? "var(--accent, #0071e3)" : "var(--muted)",
-                      boxShadow: actionMode === "validate" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Validate
-                  </button>
-                </Tooltip>
-
-                <Tooltip
-                  title="Explore Alternatives"
-                  content="Find stronger positioning, higher-urgency customer segments, or business model pivots."
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActionMode("explore")}
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      border: "none",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      background: actionMode === "explore" ? "var(--surface-solid, #ffffff)" : "transparent",
-                      color: actionMode === "explore" ? "var(--accent, #0071e3)" : "var(--muted)",
-                      boxShadow: actionMode === "explore" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Alternatives
-                  </button>
-                </Tooltip>
-              </div>
-
+            <div className="workspace-context-actions" style={{ display: "flex", alignItems: "center" }}>
               <button
                 type="button"
-                className="primary-action"
+                className="primary-action workspace-context-submit"
                 style={{ height: "36px", padding: "0 16px", fontSize: "13px", gap: "6px" }}
                 disabled={!promptText.trim() || isSubmitting}
                 onClick={() => void handleAnalyzePrompt()}
               >
-                {isSubmitting ? "Analyzing..." : "Analyze"} <ArrowRight size={14} />
+                {isSubmitting ? "Starting..." : "Start validation"} <ArrowRight size={14} />
               </button>
             </div>
           </div>
@@ -372,11 +256,16 @@ export function WorkspaceHomeView({
           </div>
         )}
 
-        {/* Suggestion Chips — DO NOT IMMEDIATELY EXECUTE! Populates prompt for inspection */}
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", maxWidth: "700px", marginTop: "16px" }}>
-          <span style={{ fontSize: "12px", color: "var(--muted)", alignSelf: "center", marginRight: "2px" }}>
-            Try an idea:
-          </span>
+        <div style={{ maxWidth: "700px", marginTop: "12px", textAlign: "center" }}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setAreExamplesVisible((visible) => !visible)}
+            style={{ fontSize: "12px" }}
+          >
+            {areExamplesVisible ? "Hide examples" : "Need an example?"}
+          </button>
+          {areExamplesVisible && <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", marginTop: "8px" }}>
           {suggestions.map((item) => (
             <button
               key={item.label}
@@ -399,7 +288,6 @@ export function WorkspaceHomeView({
                 setPromptText(item.label);
                 setTargetAudience(item.target);
                 setMarketGeography(item.geo);
-                setActionMode(item.mode);
                 setIsContextExpanded(true);
                 setErrorMessage(null);
               }}
@@ -407,6 +295,7 @@ export function WorkspaceHomeView({
               <Lightbulb size={12} style={{ color: "var(--accent)" }} /> {item.label}
             </button>
           ))}
+          </div>}
         </div>
       </section>
 
@@ -427,57 +316,6 @@ export function WorkspaceHomeView({
           </div>
 
           <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-            <div style={{ display: "flex", gap: "2px", background: "var(--surface-subtle)", padding: "3px", borderRadius: "8px" }}>
-              <button
-                type="button"
-                onClick={() => setActiveTab("all")}
-                style={{
-                  padding: "4px 12px",
-                  borderRadius: "6px",
-                  border: "none",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  background: activeTab === "all" ? "var(--surface-solid, #ffffff)" : "transparent",
-                  color: activeTab === "all" ? "var(--ink)" : "var(--muted)",
-                  cursor: "pointer",
-                }}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("active")}
-                style={{
-                  padding: "4px 12px",
-                  borderRadius: "6px",
-                  border: "none",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  background: activeTab === "active" ? "var(--surface-solid, #ffffff)" : "transparent",
-                  color: activeTab === "active" ? "var(--ink)" : "var(--muted)",
-                  cursor: "pointer",
-                }}
-              >
-                Active
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("recent")}
-                style={{
-                  padding: "4px 12px",
-                  borderRadius: "6px",
-                  border: "none",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  background: activeTab === "recent" ? "var(--surface-solid, #ffffff)" : "transparent",
-                  color: activeTab === "recent" ? "var(--ink)" : "var(--muted)",
-                  cursor: "pointer",
-                }}
-              >
-                Recent
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={() => onNavigate("/projects")}
@@ -499,7 +337,7 @@ export function WorkspaceHomeView({
           </div>
         </div>
 
-        {filteredProjects.length === 0 ? (
+        {recentProjects.length === 0 ? (
           <EmptyState
             title="No business scenarios yet"
             description="Describe an idea above or create a project to start gathering evidence and testing customer willingness to pay."
@@ -508,7 +346,7 @@ export function WorkspaceHomeView({
           />
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "16px" }}>
-            {filteredProjects.map((project) => (
+            {recentProjects.map((project) => (
               <button
                 key={project.id}
                 type="button"

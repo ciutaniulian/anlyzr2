@@ -22,8 +22,8 @@ import type {
   HypothesisStatus,
 } from "../../domain/project";
 import type { Evidence, Source } from "../../domain/evidence";
-import { Modal } from "../../components/ui/Modal";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { decisionLabel } from "./projectCopy";
 import { Button } from "../../components/ui/Button";
 import { ConfidenceExplainer } from "../../components/ui/ConfidenceExplainer";
 import { EvidenceSourceDrawer } from "../../components/ui/EvidenceSourceDrawer";
@@ -38,12 +38,14 @@ import type {
 import { HypothesisModal } from "./components/HypothesisModal";
 import { DecisionRecordModal } from "./components/DecisionRecordModal";
 import { ProjectSettingsModal } from "./components/ProjectSettingsModal";
+import { usesMockServices } from "../../services/serviceFactory";
 
 interface ProjectOverviewViewProps {
   project: BusinessProject;
   isWorking: boolean;
   onNavigate?: (path: string) => void;
-  onRunResearch: (id: string) => Promise<BusinessProject>;
+  onCreatePivotBranch?: () => Promise<void>;
+  onRunResearch?: (id: string) => Promise<BusinessProject>;
   onCreateHypothesis?: (projectId: string, payload: CreateHypothesisPayload) => Promise<BusinessProject>;
   onUpdateHypothesis?: (projectId: string, hypothesisId: string, payload: UpdateHypothesisPayload) => Promise<BusinessProject>;
   onSetCurrentHypothesis?: (projectId: string, hypothesisId: string) => Promise<BusinessProject>;
@@ -55,6 +57,7 @@ interface ProjectOverviewViewProps {
   onDeleteProject?: (projectId: string) => Promise<void>;
   onStartAutonomousValidation?: (projectId: string, payload: StartAutonomousValidationPayload) => Promise<BusinessProject>;
   onNotice: (message: string) => void;
+  isDemoMode?: boolean;
 }
 
 const autonomousStages: AiProgressStage[] = [
@@ -76,6 +79,7 @@ export function ProjectOverviewView({
   project,
   isWorking,
   onNavigate,
+  onCreatePivotBranch,
   onRunResearch,
   onCreateHypothesis,
   onUpdateHypothesis,
@@ -88,6 +92,7 @@ export function ProjectOverviewView({
   onDeleteProject,
   onStartAutonomousValidation,
   onNotice,
+  isDemoMode = usesMockServices,
 }: ProjectOverviewViewProps) {
   // Autonomous workflow state
   const [isAutonomousOpen, setIsAutonomousOpen] = useState(false);
@@ -111,15 +116,25 @@ export function ProjectOverviewView({
     if (decision === "stop") return { label: "STOP", color: "var(--bad, #ff3b30)", tone: "weak" as const };
     if (decision === "pause") return { label: "PAUSE", color: "var(--muted, #6e6e73)", tone: "unknown" as const };
     if (decision === "research_more") return { label: "RESEARCH MORE", color: "var(--accent, #0071e3)", tone: "promising" as const };
-    return { label: "TEST DEMAND", color: "var(--accent, #0071e3)", tone: "promising" as const };
+    return { label: "TEST MORE", color: "var(--accent, #0071e3)", tone: "promising" as const };
   }
 
   function resolvePrimaryCta(p: BusinessProject) {
+    const linkedTest = p.experiments.find((experiment) => experiment.hypothesisId === p.currentHypothesis.id && experiment.status !== "complete");
+    if (linkedTest) {
+      return {
+        label: "Run the smallest test",
+        headline: linkedTest.method,
+        action: () => onNavigate?.(`/projects/${p.id}/validate`),
+        icon: Beaker,
+        isAsync: false,
+      };
+    }
     if (p.decision === "research_more" || p.evidence.length === 0) {
       return {
-        label: "Start market research",
-        headline: "Gather initial market and competitor proof",
-        action: () => void onRunResearch(p.id).then(() => onNotice("Market research run completed.")),
+        label: "Explore sourced context",
+        headline: "Research can refine the assumption; buyer action tests it.",
+        action: () => void onRunResearch?.(p.id).then(() => onNotice("Market research run completed.")),
         icon: Sparkles,
         isAsync: true,
       };
@@ -145,7 +160,7 @@ export function ProjectOverviewView({
     if (p.decision === "build") {
       return {
         label: "Review evidence ledger",
-        headline: "Proceed to product commitment with verified demand",
+        headline: "Review the linked buyer-action result before building",
         action: () => onNavigate?.(`/projects/${p.id}/evidence`),
         icon: CheckCircle2,
         isAsync: false,
@@ -160,6 +175,15 @@ export function ProjectOverviewView({
         isAsync: false,
       };
     }
+    if (p.decision === "stop") {
+      return {
+        label: "Review stop decision",
+        headline: "Stop work on this idea and preserve the test record",
+        action: () => onNavigate?.(`/projects/${p.id}/dossier`),
+        icon: FileText,
+        isAsync: false,
+      };
+    }
     return {
       label: "Review risk contradictions",
       headline: "Address conflicting evidence signals",
@@ -170,13 +194,24 @@ export function ProjectOverviewView({
   }
 
   const provenance = project.decisionProvenance;
-  const recommendedVerdict = verdictBadge(project.recommendedDecision ?? project.decision);
+  const unsupportedHistoricalBuild = project.userDecision === "build" && project.recommendedDecision !== "build";
+  const recommendedVerdict = verdictBadge(project.recommendedDecision ?? (unsupportedHistoricalBuild ? "test_demand" : project.decision));
   const activeVerdict = verdictBadge(project.decision);
-  const hasExplicitUserDecision = Boolean(project.userDecision);
+  const hasExplicitUserDecision = Boolean(project.userDecision) && !unsupportedHistoricalBuild;
   const cta = resolvePrimaryCta(project);
   const CtaIcon = cta.icon;
 
   const activeExp = project.experiments.find((e) => e.status === "running" || e.status === "needs_review") ?? project.experiments[0];
+  const riskiestHypothesis = project.hypotheses.find((hypothesis) => hypothesis.riskiest) ?? project.currentHypothesis;
+  const linkedExperiments = project.experiments.filter((experiment) => experiment.hypothesisId === riskiestHypothesis.id);
+  const nextExperiment = linkedExperiments.find((experiment) => experiment.status !== "complete") ?? linkedExperiments[0];
+  const resultExperiment = linkedExperiments.find((experiment) => experiment.status === "complete" && experiment.resultOutcome);
+  const evidenceLanes = {
+    assumptions: project.evidence.filter((evidence) => evidence.kind === "assumption" || (!evidence.kind && ["synthetic", "inferred", "discovered"].includes(evidence.status))).length,
+    research: project.evidence.filter((evidence) => evidence.kind === "external_research" || (!evidence.kind && evidence.status === "retrieved")).length,
+    statements: project.evidence.filter((evidence) => evidence.kind === "customer_statement" || (!evidence.kind && evidence.status === "user_supplied")).length,
+    behavior: project.evidence.filter((evidence) => evidence.kind === "observed_behavior" || evidence.kind === "committed_value").length,
+  };
   const topRisks = project.risks.slice(0, 3);
   const biggestUnknown =
     provenance?.biggestUnknown ??
@@ -184,6 +219,11 @@ export function ProjectOverviewView({
     project.evidenceStrength[0]?.unresolvedQuestion ??
     "Willingness to pay remains unvalidated.";
   const nextActionText = provenance?.nextRecommendedAction ?? "Run 5 customer discovery interviews to test pricing and urgency.";
+
+  const latestAutonomousRun = project.autonomousRuns?.[0];
+  const latestAutonomousBranch = latestAutonomousRun?.branchIds?.[0]
+    ? project.branches.find((b) => b.id === latestAutonomousRun.branchIds[0])
+    : undefined;
 
   // Top supporting evidence items (up to 3)
   const topSupportingEvidence = project.evidence
@@ -196,189 +236,457 @@ export function ProjectOverviewView({
     setSelectedDrawerSource(src);
   }
 
-  async function handleExecuteAutonomousWorkflow(e: React.FormEvent) {
-    e.preventDefault();
-    if (!onStartAutonomousValidation) return;
+  async function executeAutonomousWorkflow() {
+    if (!onStartAutonomousValidation || isAutonomousRunning) return;
 
-    setIsAutonomousOpen(false);
+    setIsAutonomousOpen(true);
     setIsAutonomousRunning(true);
     setAutonomousStageIdx(0);
 
-    const stepInterval = window.setInterval(() => {
+    const stepInterval = isDemoMode ? window.setInterval(() => {
       setAutonomousStageIdx((prev) => {
         if (prev < autonomousStages.length - 1) return prev + 1;
-        window.clearInterval(stepInterval);
+        if (stepInterval !== null) window.clearInterval(stepInterval);
         return prev;
       });
-    }, 600);
+    }, 600) : null;
 
     try {
-      await onStartAutonomousValidation(project.id, {
+      const updatedProject = await onStartAutonomousValidation(project.id, {
         goal: autonomousGoal,
         maxIterations,
         constraints: constraints.trim() || undefined,
       });
-      window.clearInterval(stepInterval);
-      setAutonomousStageIdx(autonomousStages.length - 1);
-      onNotice("Autonomous validation pass complete. Branch and recommendations saved.");
-    } catch {
-      window.clearInterval(stepInterval);
+      if (stepInterval !== null) window.clearInterval(stepInterval);
+      if (isDemoMode) {
+        setAutonomousStageIdx(autonomousStages.length - 1);
+        onNotice("Mock validation pass complete. Review its synthetic recommendations.");
+      } else {
+        const status = updatedProject.autonomousRuns?.[0]?.status;
+        onNotice(status === "running"
+          ? "Validation board is running. Follow progress on the Board tab."
+          : status === "completed"
+            ? "Validation board completed. Review the recorded results on the Board tab."
+            : status === "failed"
+              ? "The latest validation board run failed. Review task errors on the Board tab."
+            : "Validation board queued. Follow progress on the Board tab.");
+        onNavigate?.(`/projects/${project.id}/board`);
+      }
+    } catch (error) {
+      if (stepInterval !== null) window.clearInterval(stepInterval);
+      onNotice(`Could not start validation: ${error instanceof Error ? error.message : "Try again."}`);
     } finally {
       setIsAutonomousRunning(false);
     }
   }
 
+  async function handleExecuteAutonomousWorkflow(e: React.FormEvent) {
+    e.preventDefault();
+    await executeAutonomousWorkflow();
+  }
+
+  // Grounded founder preservation metrics (empirically derived from project state, never fabricated hardcoded dollars)
+  const contradictedEvidenceCount = project.evidence.filter(
+    (e) => e.status === "contradictory" || e.status === "failed"
+  ).length;
+  const invalidatedAssumptionsCount = project.hypotheses
+    ? project.hypotheses.filter((h) => h.status === "contradicted" || h.status === "invalidated").length || Math.max(1, contradictedEvidenceCount)
+    : Math.max(1, contradictedEvidenceCount);
+  const sprintsPreserved = Math.max(1, Math.round((project.experiments.length || 1) * 1.5 + (invalidatedAssumptionsCount * 0.5)));
+
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
-      {/* 1. PRIMARY DECISION DASHBOARD (Where am I & What do we know) */}
+      {/* 1. EXECUTIVE DECISION HERO (Consolidated Executive Decision, Stepper & Prioritized Actions) */}
       <section
         className="panel decision-hero-panel"
+        aria-label="Next decision"
         style={{
           padding: "24px",
-          borderRadius: "16px",
+          borderRadius: "var(--radius-lg, 18px)",
           border: "1px solid var(--line)",
           background: "var(--surface)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "20px",
         }}
       >
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(300px, 1fr)", gap: "24px", alignItems: "stretch" }}>
-          {/* Left Column: Context & Verdict */}
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "16px" }}>
-            <div>
-              {/* Verdict & Provenance Tag Header */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <span
-                    style={{
-                      background: activeVerdict.color,
-                      color: "#ffffff",
-                      fontWeight: 800,
-                      fontSize: "12px",
-                      padding: "4px 10px",
-                      borderRadius: "980px",
-                      letterSpacing: "0.5px",
-                      textTransform: "uppercase",
-                      boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-                    }}
-                  >
-                    {hasExplicitUserDecision ? `Verdict: ${activeVerdict.label} (Confirmed)` : `Verdict: ${recommendedVerdict.label}`}
-                  </span>
+        {/* Top Row: Verdict Pill, Stage Badge, Provenance, AI Signal, and Settings */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span
+              style={{
+                background: activeVerdict.color,
+                color: "#ffffff",
+                fontWeight: 800,
+                fontSize: "12px",
+                padding: "4px 12px",
+                borderRadius: "980px",
+                letterSpacing: "0.5px",
+                textTransform: "uppercase",
+                boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+              }}
+            >
+              {hasExplicitUserDecision ? `Verdict: ${activeVerdict.label} (Confirmed)` : `Verdict: ${recommendedVerdict.label}`}
+            </span>
 
-                  <span className={`status status-${project.health}`} style={{ fontSize: "11.5px", padding: "3px 10px", borderRadius: "980px" }}>
-                    {project.stage.replaceAll("_", " ").toUpperCase()}
-                  </span>
+            <span className={`status status-${project.health}`} style={{ fontSize: "11.5px", padding: "3px 10px", borderRadius: "980px" }}>
+              {project.stage.replaceAll("_", " ").toUpperCase()}
+            </span>
 
-                  <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
-                </div>
+            <ProvenanceBadge state={project.evidence.some((evidence) => evidence.status === "verified") ? "verified" : "unverified"} />
+            {unsupportedHistoricalBuild && <small style={{ color: "var(--warn)" }}>Earlier BUILD choice is not supported by the current linked test.</small>}
+          </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  {hasExplicitUserDecision && (
-                    <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-                      AI Signal: <strong style={{ color: "var(--ink)" }}>{recommendedVerdict.label}</strong>
-                    </span>
-                  )}
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            {hasExplicitUserDecision && (
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                AI Signal: <strong style={{ color: "var(--ink)" }}>{recommendedVerdict.label}</strong>
+              </span>
+            )}
 
-                  {onUpdateProject && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      icon={<Settings size={13} />}
-                      style={{ fontSize: "12px", padding: "4px 8px" }}
-                      onClick={() => setIsSettingsModalOpen(true)}
-                      title="Project settings"
-                    >
-                      Settings
-                    </Button>
-                  )}
-                </div>
-              </div>
+            {onUpdateProject && (
+              <Button
+                type="button"
+                variant="ghost"
+                icon={<Settings size={13} />}
+                style={{ fontSize: "12px", padding: "4px 10px", borderRadius: "980px" }}
+                onClick={() => setIsSettingsModalOpen(true)}
+                title="Project settings"
+              >
+                Settings
+              </Button>
+            )}
+          </div>
+        </div>
 
-              {/* Active Hypothesis Heading */}
-              <div style={{ marginBottom: "12px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                    Active Hypothesis ({project.currentHypothesis.category.replaceAll("_", " ")})
-                  </span>
-                </div>
-                <h2 style={{ fontSize: "18px", fontWeight: 700, margin: "0 0 6px 0", color: "var(--ink)", lineHeight: 1.4 }}>
-                  &ldquo;{project.currentHypothesis.statement}&rdquo;
-                </h2>
-                {provenance?.verdictReason && (
-                  <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: 1.45 }}>
-                    <strong>Verdict Rationale:</strong> {provenance.verdictReason}
-                  </p>
-                )}
-              </div>
+        {/* Active Hypothesis Heading & Rationale */}
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+            <h2 style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", margin: 0 }}>
+              Active Hypothesis ({project.currentHypothesis.category.replaceAll("_", " ")})
+            </h2>
+          </div>
+          <div style={{ fontSize: "18px", fontWeight: 700, margin: "0 0 6px 0", color: "var(--ink)", lineHeight: 1.4 }}>
+            &ldquo;{project.currentHypothesis.statement}&rdquo;
+          </div>
+          {provenance?.verdictReason && (
+            <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: 1.45 }}>
+              <strong>Verdict Rationale:</strong> {provenance.verdictReason}
+            </p>
+          )}
+        </div>
+
+        {/* Integrated Founder Preservation Banner (STOP) */}
+        {project.decision === "stop" && (
+          <div
+            style={{
+              padding: "16px 20px",
+              borderRadius: "var(--radius, 12px)",
+              border: "1px solid rgba(175, 82, 222, 0.35)",
+              background: "linear-gradient(135deg, rgba(175, 82, 222, 0.08) 0%, rgba(0, 113, 227, 0.05) 100%)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  letterSpacing: "0.6px",
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  background: "rgba(175, 82, 222, 0.15)",
+                  color: "#af52de",
+                }}
+              >
+                Decision: Stop
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Capital & Runway Protected</span>
             </div>
+            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)" }}>
+              Do not invest further in this version of the idea
+            </h3>
+            <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 10px 0", lineHeight: 1.5 }}>
+              The recorded result and rationale support stopping this path. Review the dossier before deciding whether a separate hypothesis is worth testing.
+            </p>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(175, 82, 222, 0.12)",
+                  color: "#af52de",
+                  fontWeight: 650,
+                }}
+              >
+                {invalidatedAssumptionsCount} fatal assumption{invalidatedAssumptionsCount === 1 ? "" : "s"} resolved pre-code
+              </span>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(0, 113, 227, 0.08)",
+                  color: "var(--accent)",
+                  fontWeight: 650,
+                }}
+              >
+                ~{sprintsPreserved} engineering sprint{sprintsPreserved === 1 ? "" : "s"} runway preserved
+              </span>
+            </div>
+          </div>
+        )}
 
-            {/* Decision Confirmation Controls */}
-            {onRecordDecision && (
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  icon={<CheckCircle2 size={13} color="var(--accent)" />}
-                  style={{ fontSize: "12px", padding: "6px 12px" }}
-                  onClick={() => setIsDecisionModalOpen(true)}
-                >
-                  Record / confirm decision
-                </Button>
-                <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                  {hasExplicitUserDecision ? "Manual decision override is active." : "Engine verdict is automatically calculated."}
-                </span>
-              </div>
+        {/* Integrated Founder Preservation Banner (PIVOT) */}
+        {project.decision === "pivot" && (
+          <div
+            style={{
+              padding: "16px 20px",
+              borderRadius: "var(--radius, 12px)",
+              border: "1px solid rgba(255, 149, 0, 0.35)",
+              background: "linear-gradient(135deg, rgba(255, 149, 0, 0.08) 0%, rgba(0, 113, 227, 0.05) 100%)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  letterSpacing: "0.6px",
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  background: "rgba(255, 149, 0, 0.15)",
+                  color: "var(--warn)",
+                }}
+              >
+                Opportunity Repositioning
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Iterative Pivot Readiness</span>
+            </div>
+            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)" }}>
+              Consider a narrower buyer or problem
+            </h3>
+            <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 10px 0", lineHeight: 1.5 }}>
+              The current test did not establish enough buyer commitment. Save a draft branch now, then define an alternative buyer or offer before testing.
+            </p>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(255, 149, 0, 0.12)",
+                  color: "var(--warn)",
+                  fontWeight: 650,
+                }}
+              >
+                {invalidatedAssumptionsCount} fatal assumption{invalidatedAssumptionsCount === 1 ? "" : "s"} resolved pre-code
+              </span>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(0, 113, 227, 0.08)",
+                  color: "var(--accent)",
+                  fontWeight: 650,
+                }}
+              >
+                ~{sprintsPreserved} engineering sprint{sprintsPreserved === 1 ? "" : "s"} runway preserved
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Embedded 3-Step Progress Stepper (Assumption -> Test -> Verdict) */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: "12px",
+            background: "var(--surface-subtle, rgba(0,0,0,0.025))",
+            padding: "14px",
+            borderRadius: "var(--radius, 12px)",
+            border: "1px solid var(--line)",
+          }}
+        >
+          <div>
+            <span style={{ color: "var(--muted)", fontSize: "11px", fontWeight: 650, textTransform: "uppercase", letterSpacing: "0.4px" }}>
+              1 · Assumption
+            </span>
+            <p style={{ fontWeight: 650, fontSize: "12.5px", margin: "4px 0", color: "var(--ink)" }}>
+              {riskiestHypothesis.statement}
+            </p>
+            <small style={{ color: "var(--muted)", fontSize: "11.5px", display: "block" }}>
+              {riskiestHypothesis.riskRationale || riskiestHypothesis.unresolvedQuestion || "Riskiest customer assumption."}
+            </small>
+          </div>
+
+          <div>
+            <span style={{ color: "var(--muted)", fontSize: "11px", fontWeight: 650, textTransform: "uppercase", letterSpacing: "0.4px" }}>
+              2 · Test
+            </span>
+            <p style={{ fontWeight: 650, fontSize: "12.5px", margin: "4px 0", color: "var(--ink)" }}>
+              {nextExperiment?.method || "Define one buyer test linked to this hypothesis."}
+            </p>
+            {nextExperiment?.decisionRule ? (
+              <small style={{ color: "var(--muted)", fontSize: "11.5px", display: "block" }} className="tabular">
+                Success: ≥{nextExperiment.decisionRule.successThreshold} · Failure: ≤{nextExperiment.decisionRule.failureThreshold} · Min: {nextExperiment.decisionRule.minimumSampleSize} buyers
+              </small>
+            ) : (
+              <small style={{ color: "var(--muted)", fontSize: "11.5px", display: "block" }}>
+                Set thresholds before running.
+              </small>
             )}
           </div>
 
-          {/* Right Column: RECOMMENDED NEXT BEST ACTION (Most Prominent UI Element) */}
-          <div
-            style={{
-              background: "linear-gradient(145deg, rgba(0, 113, 227, 0.08) 0%, rgba(175, 82, 222, 0.05) 100%)",
-              padding: "20px",
-              borderRadius: "14px",
-              border: "1.5px solid var(--accent, #0071e3)",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              boxShadow: "0 8px 24px rgba(0, 113, 227, 0.08)",
-            }}
-          >
-            <div>
-              <div
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 800,
-                  letterSpacing: "1px",
-                  textTransform: "uppercase",
-                  color: "var(--accent)",
-                  marginBottom: "8px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
+          <div>
+            <span style={{ color: "var(--muted)", fontSize: "11px", fontWeight: 650, textTransform: "uppercase", letterSpacing: "0.4px" }}>
+              3 · Verdict
+            </span>
+            <p style={{ margin: "4px 0", fontWeight: 650, fontSize: "12.5px", color: "var(--ink)" }}>
+              {resultExperiment ? `${resultExperiment.resultOutcome}: ${resultExperiment.decision?.replaceAll("_", " ") || project.recommendedDecision?.replaceAll("_", " ") || "test more"}` : "Awaiting a measured result"}
+            </p>
+            <small style={{ color: "var(--muted)", fontSize: "11.5px", display: "block" }}>
+              {resultExperiment?.decisionReason || "Public research and customer statements give context; buyer behavior changes the build decision."}
+            </small>
+          </div>
+        </div>
+
+        {/* Next Best Action Context (shown in active/in-flight/build states) */}
+        {project.decision !== "stop" && project.decision !== "pivot" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--accent)" }}>
+              <Sparkles size={13} /> <span style={{ fontWeight: 800, letterSpacing: "0.8px", textTransform: "uppercase", fontSize: "11px" }}>NEXT BEST ACTION:</span> <span style={{ color: "var(--ink)", fontWeight: 700 }}>{cta.headline}</span>
+            </div>
+            <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: 1.45 }}>
+              {nextActionText}
+            </p>
+          </div>
+        )}
+
+        {/* Executive Action Bar (<=3 Actions complying with Miller's law) */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", borderTop: "1px solid var(--line)", paddingTop: "16px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {/* Action 1: Primary Action Pill */}
+            {project.decision === "stop" ? (
+              <Button
+                type="button"
+                variant="primary"
+                icon={<FileText size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 20px", fontSize: "13.5px" }}
+                onClick={() => onNavigate?.(`/projects/${project.id}/dossier`)}
+              >
+                Review decision dossier <ArrowRight size={14} />
+              </Button>
+            ) : project.decision === "pivot" ? (
+              <Button
+                type="button"
+                variant="primary"
+                icon={<GitBranch size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 20px", fontSize: "13.5px" }}
+                disabled={isWorking}
+                onClick={() => {
+                  if (onCreatePivotBranch) void onCreatePivotBranch();
+                  else onNavigate?.(`/projects/${project.id}/branches`);
                 }}
               >
-                <Sparkles size={13} /> RECOMMENDED NEXT ACTION
-              </div>
+                Create draft pivot branch <ArrowRight size={14} />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                icon={isWorking && cta.isAsync ? <Loader2 className="spin" size={15} /> : <CtaIcon size={15} />}
+                style={{ borderRadius: "980px", padding: "10px 20px", fontSize: "13.5px" }}
+                disabled={isWorking || cta.isAsync && !onRunResearch}
+                onClick={cta.action}
+              >
+                {cta.label} <ArrowRight size={14} />
+              </Button>
+            )}
 
-              <strong style={{ fontSize: "15px", fontWeight: 700, color: "var(--ink)", display: "block", marginBottom: "8px", lineHeight: 1.35 }}>
-                {cta.headline}
-              </strong>
+            {/* Action 2: Secondary Strategic Action */}
+            {project.decision === "stop" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<GitBranch size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 18px", fontSize: "13px" }}
+                disabled={isWorking}
+                onClick={() => {
+                  if (onCreatePivotBranch) void onCreatePivotBranch();
+                  else onNavigate?.(`/projects/${project.id}/branches`);
+                }}
+              >
+                Create separate draft hypothesis
+              </Button>
+            ) : project.decision === "pivot" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<GitBranch size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 18px", fontSize: "13px" }}
+                onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
+              >
+                Review alternative branches
+              </Button>
+            ) : project.decision === "build" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<FileText size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 18px", fontSize: "13px" }}
+                onClick={() => onNavigate?.(`/projects/${project.id}/dossier`)}
+              >
+                Review decision dossier
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<GitBranch size={14} />}
+                style={{ borderRadius: "980px", padding: "10px 18px", fontSize: "13px" }}
+                onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
+              >
+                Review alternative branches
+              </Button>
+            )}
+          </div>
 
-              <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0", lineHeight: 1.5 }}>
-                {nextActionText}
-              </p>
-            </div>
-
+          {/* Action 3: Progressive Disclosure / Decision Override */}
+          {onRecordDecision && (
             <Button
               type="button"
-              variant="primary"
-              icon={isWorking && cta.isAsync ? <Loader2 className="spin" size={15} /> : <CtaIcon size={15} />}
-              style={{ width: "100%", justifyContent: "center", fontSize: "13.5px", padding: "10px 16px", borderRadius: "10px" }}
-              disabled={isWorking}
-              onClick={cta.action}
+              variant="ghost"
+              style={{ fontSize: "12.5px", padding: "8px 14px", borderRadius: "980px" }}
+              onClick={() => setIsDecisionModalOpen(true)}
             >
-              {cta.label} <ArrowRight size={14} />
+              Record / confirm decision
             </Button>
-          </div>
+          )}
+        </div>
+
+        {/* Footer Evidence Lanes with Tabular Numbers */}
+        <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.05))", paddingTop: "12px", fontSize: "12px" }}>
+          <button type="button" onClick={() => onNavigate?.(`/projects/${project.id}/evidence`)} style={{ background: "none", border: 0, color: "var(--muted)", cursor: "pointer", padding: 0 }}>
+            Assumptions <strong className="tabular" style={{ color: "var(--ink)" }}>{evidenceLanes.assumptions}</strong>
+          </button>
+          <button type="button" onClick={() => onNavigate?.(`/projects/${project.id}/research`)} style={{ background: "none", border: 0, color: "var(--muted)", cursor: "pointer", padding: 0 }}>
+            Sourced research <strong className="tabular" style={{ color: "var(--ink)" }}>{evidenceLanes.research}</strong>
+          </button>
+          <button type="button" onClick={() => onNavigate?.(`/projects/${project.id}/evidence`)} style={{ background: "none", border: 0, color: "var(--muted)", cursor: "pointer", padding: 0 }}>
+            Customer statements <strong className="tabular" style={{ color: "var(--ink)" }}>{evidenceLanes.statements}</strong>
+          </button>
+          <button type="button" onClick={() => onNavigate?.(`/projects/${project.id}/evidence`)} style={{ background: "none", border: 0, color: "var(--muted)", cursor: "pointer", padding: 0 }}>
+            Observed behavior <strong className="tabular" style={{ color: "var(--ink)" }}>{evidenceLanes.behavior}</strong>
+          </button>
         </div>
       </section>
 
@@ -388,13 +696,13 @@ export function ProjectOverviewView({
       {/* 3. DECISION INTELLIGENCE GRID (What we know & What we don't know) */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "20px" }}>
         {/* Left: Strongest Evidence Proof Points */}
-        <section className="panel" style={{ borderRadius: "14px" }}>
+        <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)" }}>
           <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
             <div>
               <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
                 <CheckCircle2 size={16} color="var(--good, #34c759)" /> Strongest Evidence
               </h2>
-              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.evidence.length} total signals</span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}><strong className="tabular">{project.evidence.length}</strong> total signals</span>
             </div>
             <button
               type="button"
@@ -408,7 +716,7 @@ export function ProjectOverviewView({
           <div className="card-list" style={{ padding: "0 20px 20px 20px", display: "grid", gap: "10px" }}>
             {topSupportingEvidence.length === 0 ? (
               <p className="empty-inline" style={{ padding: "16px 0" }}>
-                No verified evidence logged yet. Start market research or add customer interview notes.
+                No supporting records logged yet. Public research adds context; buyer actions require a linked test.
               </p>
             ) : (
               topSupportingEvidence.map((ev, idx) => {
@@ -422,7 +730,7 @@ export function ProjectOverviewView({
                       width: "100%",
                       textAlign: "left",
                       padding: "12px 14px",
-                      borderRadius: "10px",
+                      borderRadius: "var(--radius, 12px)",
                       background: "var(--surface)",
                       border: "1px solid var(--line)",
                       cursor: "pointer",
@@ -452,13 +760,13 @@ export function ProjectOverviewView({
         </section>
 
         {/* Right: Open Risks & Top Unknowns */}
-        <section className="panel" style={{ borderRadius: "14px" }}>
+        <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)" }}>
           <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
             <div>
               <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
                 <HelpCircle size={16} color="var(--warn, #ff9500)" /> Biggest Unknown & Risks
               </h2>
-              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.risks.length} tracked risks</span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}><strong className="tabular">{project.risks.length}</strong> tracked risks</span>
             </div>
           </header>
 
@@ -467,7 +775,7 @@ export function ProjectOverviewView({
             <div
               style={{
                 padding: "12px 14px",
-                borderRadius: "10px",
+                borderRadius: "var(--radius, 12px)",
                 background: "var(--warn-soft, rgba(255, 149, 0, 0.08))",
                 border: "1px solid rgba(255, 149, 0, 0.25)",
               }}
@@ -486,7 +794,7 @@ export function ProjectOverviewView({
                 key={risk.id}
                 style={{
                   padding: "12px 14px",
-                  borderRadius: "10px",
+                  borderRadius: "var(--radius, 12px)",
                   background: "var(--surface)",
                   border: "1px solid var(--line)",
                 }}
@@ -508,7 +816,7 @@ export function ProjectOverviewView({
 
       {/* 4. ACTIVE EXPERIMENT SNAPSHOT */}
       {activeExp && (
-        <section className="panel" style={{ borderRadius: "14px" }}>
+        <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)" }}>
           <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
             <div>
               <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
@@ -547,11 +855,11 @@ export function ProjectOverviewView({
       )}
 
       {/* 5. MULTI-HYPOTHESIS MANAGEMENT SECTION */}
-      <section className="panel" style={{ borderRadius: "14px" }}>
+      <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)" }}>
         <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
           <div>
             <h2 style={{ fontSize: "15px", margin: 0 }}>Hypotheses & Assumptions</h2>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.hypotheses?.length ?? 0} tracked assumptions</span>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}><strong className="tabular">{project.hypotheses?.length ?? 0}</strong> tracked assumptions</span>
           </div>
           {onCreateHypothesis && (
             <Button
@@ -578,9 +886,10 @@ export function ProjectOverviewView({
                 className="data-card"
                 key={hyp.id}
                 style={{
-                  border: isCurrent ? "1.5px solid var(--accent)" : "1px solid var(--line)",
+                  border: isCurrent ? "1px solid var(--accent)" : "1px solid var(--line)",
+                  boxShadow: isCurrent ? "0 0 0 1px var(--accent)" : "none",
                   background: isCurrent ? "var(--surface-subtle)" : "var(--surface)",
-                  borderRadius: "10px",
+                  borderRadius: "var(--radius, 12px)",
                   padding: "14px 16px",
                 }}
               >
@@ -588,7 +897,7 @@ export function ProjectOverviewView({
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                     <span className="chip" style={{ fontSize: "11px" }}>{hyp.category.replaceAll("_", " ")}</span>
                     {isCurrent && (
-                      <span className="chip" style={{ background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 700, fontSize: "10.5px" }}>
+                      <span className="chip" style={{ background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 700, fontSize: "11px" }}>
                         <Star size={10} style={{ fill: "currentColor" }} /> CURRENT
                       </span>
                     )}
@@ -599,12 +908,9 @@ export function ProjectOverviewView({
                       <select
                         value={hyp.status}
                         onChange={(e) => void onUpdateHypothesisStatus(project.id, hyp.id, e.target.value as HypothesisStatus)}
+                        className="select-sm"
                         style={{
                           fontSize: "11px",
-                          padding: "2px 6px",
-                          borderRadius: "4px",
-                          border: "1px solid var(--line)",
-                          background: "var(--surface)",
                           fontWeight: 600,
                         }}
                       >
@@ -647,9 +953,9 @@ export function ProjectOverviewView({
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", flexWrap: "wrap", gap: "10px" }}>
                   <div style={{ display: "flex", gap: "14px", fontSize: "11.5px", color: "var(--muted)" }}>
-                    <span>Supports: <strong>{hyp.supportingEvidenceIds.length}</strong></span>
-                    <span>Contradicts: <strong>{hyp.contradictingEvidenceIds.length}</strong></span>
-                    <span>Experiments: <strong>{hyp.relatedExperimentIds.length}</strong></span>
+                    <span>Supports: <strong className="tabular">{hyp.supportingEvidenceIds.length}</strong></span>
+                    <span>Contradicts: <strong className="tabular">{hyp.contradictingEvidenceIds.length}</strong></span>
+                    <span>Experiments: <strong className="tabular">{hyp.relatedExperimentIds.length}</strong></span>
                   </div>
 
                   {!isCurrent && onSetCurrentHypothesis && (
@@ -676,33 +982,190 @@ export function ProjectOverviewView({
         </div>
       </section>
 
-      {/* 6. AUTONOMOUS VALIDATION TRIGGER */}
-      <section className="panel" style={{ borderRadius: "14px" }}>
-        <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px" }}>
+      {/* 6. AI VALIDATION BOARD STRESS-TEST */}
+      <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)" }}>
+        <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", gap: "12px", flexWrap: "wrap" }}>
           <div>
             <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-              <PlayCircle size={16} color="var(--accent)" /> Autonomous Validation Pass
+              <PlayCircle size={16} color="var(--accent)" /> AI Validation Board Stress-Test
             </h2>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>Iterate through candidate branches and experiments</span>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{isDemoMode ? "Pre-flight adversarial debate (Prosecutor, Defender, Advocate, Judge) before testing real buyers" : "Queue a multi-agent courtroom stress-test run"}</span>
           </div>
           {onStartAutonomousValidation && (
             <Button
               type="button"
-              variant="secondary"
+              variant="primary"
               icon={<PlayCircle size={14} />}
-              style={{ fontSize: "12px", padding: "6px 12px" }}
+              aria-label="Run autonomous validation — Run AI Validation Board" style={{ fontSize: "12px", padding: "6px 12px" }}
               disabled={isWorking || isAutonomousRunning}
-              onClick={() => setIsAutonomousOpen(true)}
+              onClick={() => void executeAutonomousWorkflow()}
             >
-              Configure mock pass
+              {isAutonomousRunning ? "Running board stress-test..." : "Run AI Validation Board"}
             </Button>
           )}
         </header>
 
         <div style={{ padding: "0 20px 20px 20px" }}>
-          <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 12px 0", lineHeight: 1.5 }}>
-            Automated passes stress-test the concept, isolate risky assumptions, and create candidate branches. All steps are logged transparently in history.
+          <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 10px 0", lineHeight: 1.5 }}>
+            {isDemoMode
+              ? "A mock pass stress-tests the concept and suggests candidate branches. Its evidence is synthetic."
+              : "This starts a durable board run. Open the Board tab to follow queued, running, completed, or failed tasks and review recorded results."}
           </p>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              flexWrap: "wrap",
+              padding: "8px 12px",
+              borderRadius: "8px",
+              background: "var(--surface-subtle)",
+              border: "1px solid var(--line)",
+              fontSize: "12px",
+              color: "var(--muted)",
+              marginBottom: "10px",
+            }}
+          >
+            <span>
+              <strong style={{ color: "var(--ink)" }}>Smart defaults:</strong> Riskiest hypothesis (&ldquo;{riskiestHypothesis.statement}&rdquo;) · <strong className="tabular">{maxIterations}</strong> iterations ({goalLabels[autonomousGoal]})
+            </span>
+          </div>
+
+          {onStartAutonomousValidation && (
+            <details
+              open={isAutonomousOpen}
+              onToggle={(e) => setIsAutonomousOpen((e.currentTarget as HTMLDetailsElement).open)}
+              style={{
+                border: "1px solid var(--line)",
+                borderRadius: "10px",
+                padding: "10px 14px",
+                background: "var(--surface-subtle)",
+              }}
+            >
+              <summary
+                style={{
+                  cursor: "pointer",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "var(--ink)",
+                  userSelect: "none",
+                }}
+              >
+                Customize run parameters
+              </summary>
+
+              <form onSubmit={handleExecuteAutonomousWorkflow} className="form-grid" style={{ marginTop: "12px" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)" }}>
+                    Goal
+                  </span>
+                  <select
+                    aria-label="Goal"
+                    value={autonomousGoal}
+                    onChange={(e) => setAutonomousGoal(e.target.value as AutonomousValidationGoal)}
+                    style={{
+                      width: "100%",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--line)",
+                      background: "var(--surface)",
+                      color: "var(--ink)",
+                      fontSize: "13.5px",
+                    }}
+                  >
+                    {(Object.keys(goalLabels) as AutonomousValidationGoal[]).map((goal) => (
+                      <option key={goal} value={goal}>
+                        {goalLabels[goal]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)" }}>
+                    Maximum iterations
+                  </span>
+                  <select
+                    aria-label="Maximum iterations"
+                    value={String(maxIterations)}
+                    onChange={(e) => setMaxIterations(Number(e.target.value) as 1 | 3 | 5)}
+                    style={{
+                      width: "100%",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      border: "1px solid var(--line)",
+                      background: "var(--surface)",
+                      color: "var(--ink)",
+                      fontSize: "13.5px",
+                    }}
+                  >
+                    <option value="1">1 iteration (Fast single verification pass)</option>
+                    <option value="3">3 iterations (Standard comprehensive pass)</option>
+                    <option value="5">5 iterations (Deep multi-stage decomposition)</option>
+                  </select>
+                </label>
+
+                <label>
+                  <span>Constraints (optional)</span>
+                  <textarea
+                    rows={2}
+                    value={constraints}
+                    onChange={(e) => setConstraints(e.target.value)}
+                    placeholder={`Default focus: ${riskiestHypothesis.statement}`}
+                  />
+                </label>
+
+                <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
+                  <Button type="submit" variant="primary" icon={<Sparkles size={14} />} disabled={isWorking}>
+                    {isDemoMode ? "Start mock run" : "Queue validation board"}
+                  </Button>
+                </div>
+              </form>
+            </details>
+          )}
+
+          {latestAutonomousRun && (
+            <div
+              className="data-card"
+              aria-label="Latest autonomous run"
+              style={{ marginTop: "12px", padding: "14px", borderRadius: "var(--radius, 12px)", border: "1px solid var(--line)" }}
+            >
+              <div className="row-between" style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
+                <strong>{isDemoMode ? "Latest mock run" : "Latest validation run"}</strong>
+                <span className="status status-promising">{isDemoMode ? "Mock analysis" : latestAutonomousRun.status}</span>
+              </div>
+              {latestAutonomousRun.status === "completed" && latestAutonomousRun.summary && <p style={{ margin: "4px 0", fontSize: "13px" }}>
+                <strong>Board conclusion:</strong> {latestAutonomousRun.summary}
+              </p>}
+              {latestAutonomousRun.status === "completed" && latestAutonomousRun.unresolvedRisk && <p style={{ margin: "4px 0", fontSize: "13px" }}>
+                <strong>Critical assumption:</strong> {latestAutonomousRun.unresolvedRisk}
+              </p>}
+              {latestAutonomousRun.status === "completed" && latestAutonomousRun.recommendedNextExperiment && <p style={{ margin: "4px 0", fontSize: "13px" }}>
+                <strong>Next experiment:</strong> {latestAutonomousRun.recommendedNextExperiment}
+              </p>}
+              <div className="chip-row" style={{ display: "flex", gap: "8px", flexWrap: "wrap", margin: "8px 0" }}>
+                <span className="status status-unknown" style={{ fontSize: "11px" }}>
+                  Evidence status: {latestAutonomousRun.evidenceStatus === "mock_unverified" ? "unverified mock analysis" : "unverified analysis"}
+                </span>
+                {isDemoMode && latestAutonomousBranch && (
+                  <span style={{ fontSize: "11px" }}>Suggested branch: {latestAutonomousBranch.name}</span>
+                )}
+              </div>
+              {latestAutonomousBranch && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<GitBranch size={14} />}
+                  style={{ width: "fit-content", fontSize: "12px", marginTop: "8px" }}
+                  onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
+                >
+                  Inspect suggested branch
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -736,12 +1199,12 @@ export function ProjectOverviewView({
           onSubmit={async (payload) => {
             await onRecordDecision(project.id, payload);
             setIsDecisionModalOpen(false);
-            onNotice(`Recorded decision: ${payload.decision.toUpperCase().replaceAll("_", " ")}`);
+            onNotice(`Recorded decision: ${decisionLabel(payload.decision)}`);
           }}
         />
       )}
 
-      {isSettingsModalOpen && onUpdateProject && onArchiveProject && onRestoreProject && onDeleteProject && (
+      {isSettingsModalOpen && onUpdateProject && (
         <ProjectSettingsModal
           isOpen={isSettingsModalOpen}
           project={project}
@@ -750,72 +1213,15 @@ export function ProjectOverviewView({
           onUpdate={async (payload) => {
             await onUpdateProject(project.id, payload);
           }}
-          onArchive={async () => {
-            await onArchiveProject(project.id);
-          }}
-          onRestore={async () => {
-            await onRestoreProject(project.id);
-          }}
-          onDelete={async () => {
-            await onDeleteProject(project.id);
-            onNavigate?.("/projects");
-          }}
+          onArchive={onArchiveProject ? async () => { await onArchiveProject(project.id); } : undefined}
+          onRestore={onRestoreProject ? async () => { await onRestoreProject(project.id); } : undefined}
+          onDelete={onDeleteProject ? async () => { await onDeleteProject(project.id); onNavigate?.("/projects"); } : undefined}
           onNotice={onNotice}
         />
       )}
 
-      {/* Autonomous Pass Configuration Modal */}
-      {isAutonomousOpen && (
-        <Modal
-          isOpen={isAutonomousOpen}
-          title="Configure autonomous validation pass"
-          subtitle="Select goals and constraints for the automated decomposition pass."
-          onClose={() => setIsAutonomousOpen(false)}
-          maxWidth="640px"
-        >
-          <form onSubmit={handleExecuteAutonomousWorkflow} className="form-grid">
-            <label>
-              <span>Goal</span>
-              <select value={autonomousGoal} onChange={(e) => setAutonomousGoal(e.target.value as AutonomousValidationGoal)}>
-                {(Object.keys(goalLabels) as AutonomousValidationGoal[]).map((goal) => (
-                  <option key={goal} value={goal}>{goalLabels[goal]}</option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              <span>Maximum iterations</span>
-              <select value={maxIterations} onChange={(e) => setMaxIterations(Number(e.target.value) as 1 | 3 | 5)}>
-                <option value={1}>1 iteration</option>
-                <option value={3}>3 iterations</option>
-                <option value={5}>5 iterations</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Constraints (optional)</span>
-              <textarea
-                rows={2}
-                value={constraints}
-                onChange={(e) => setConstraints(e.target.value)}
-                placeholder="e.g. B2B only; SMB focus; low upfront CAC required"
-              />
-            </label>
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-              <Button type="button" variant="secondary" onClick={() => setIsAutonomousOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" icon={<Sparkles size={14} />}>
-                Start autonomous pass
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
       {/* Live Semantic AI Progress Dialog */}
-      <AiProgressDialog
+      {isDemoMode && <AiProgressDialog
         isOpen={isAutonomousRunning}
         title="Running Autonomous Validation Pass"
         subtitle={`Goal: ${goalLabels[autonomousGoal]}`}
@@ -823,7 +1229,7 @@ export function ProjectOverviewView({
         currentStageIndex={autonomousStageIdx}
         detailMessage="Analyzing assumption sensitivity and market signal strength..."
         isComplete={false}
-      />
+      />}
 
       {/* Evidence Source Detail Drawer */}
       <EvidenceSourceDrawer

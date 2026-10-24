@@ -1,3 +1,7 @@
+import type { CustomDomain } from "../types/customDomain";
+import type { EvidenceKind } from "./evidence";
+import type { DecisionState } from "./project";
+
 export type ExperimentType =
   | "interview"
   | "outreach"
@@ -34,9 +38,34 @@ export interface ExperimentMetric {
   state: "unknown" | "behind" | "on_track" | "met" | "missed";
 }
 
+export type ExperimentMetricUnit = "count" | "percent";
+export type ExperimentResultOutcome = "success" | "failure" | "inconclusive";
+
+/** A predeclared rule for interpreting a result; both thresholds use >=. */
+export interface ExperimentDecisionRule {
+  successThreshold: number;
+  failureThreshold: number;
+  minimumSampleSize: number;
+  unit: ExperimentMetricUnit;
+}
+
+export function classifyExperimentResult(
+  rule: ExperimentDecisionRule | undefined,
+  observedValue: number | undefined,
+  observedSampleSize: number | undefined,
+): ExperimentResultOutcome | undefined {
+  if (!rule || observedValue === undefined || observedSampleSize === undefined) return undefined;
+  if (observedSampleSize < rule.minimumSampleSize) return "inconclusive";
+  if (observedValue >= rule.successThreshold) return "success";
+  if (observedValue <= rule.failureThreshold) return "failure";
+  return "inconclusive";
+}
+
 export interface Experiment {
   id: string;
   projectId: string;
+  /** Optional so projects created before explicit linkage remain readable. */
+  hypothesisId?: string;
   type: ExperimentType;
   status: ExperimentStatus;
   hypothesis: string;
@@ -48,7 +77,13 @@ export interface Experiment {
   metrics: ExperimentMetric[];
   evidenceGenerated: string[];
   interpretation?: string;
-  decision?: "research_more" | "test_demand" | "build" | "pivot" | "pause" | "stop";
+  decision?: DecisionState;
+  decisionRule?: ExperimentDecisionRule;
+  observedValue?: number;
+  observedSampleSize?: number;
+  resultOutcome?: ExperimentResultOutcome;
+  decisionReason?: string;
+  resultEvidenceKind?: EvidenceKind;
 }
 
 export interface ValidationLandingPage {
@@ -67,9 +102,10 @@ export interface ValidationLandingPage {
   trustDisclaimerText?: string;
   pricingSignal: string;
   successCriteria?: string;
-  state: "draft" | "preview" | "published_mock" | "complete";
+  state: "draft" | "preview" | "published" | "published_mock" | "complete";
   visitorCount?: number;
   ctaClickCount?: number;
   signupCount?: number;
   publishedAt?: string;
+  customDomain?: CustomDomain;
 }

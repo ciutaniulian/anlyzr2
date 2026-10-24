@@ -2,6 +2,7 @@ export type EvidenceStatus =
   | "synthetic"
   | "discovered"
   | "retrieved"
+  | "inferred"
   | "user_supplied"
   | "verified"
   | "contradictory"
@@ -12,6 +13,7 @@ export type EvidenceStatus =
 export type SourceType =
   | "market_report"
   | "website"
+  | "web_article"
   | "uploaded_document"
   | "interview"
   | "outreach_reply"
@@ -27,6 +29,26 @@ export type EvidenceDimension =
   | "differentiation"
   | "acquisition"
   | "economics";
+
+/**
+ * Describes what the record is, independently of whether its source has been
+ * verified. This keeps assumptions, public research, customer statements and
+ * observed commercial behaviour from being presented as the same kind of proof.
+ */
+export type EvidenceKind =
+  | "assumption"
+  | "external_research"
+  | "customer_statement"
+  | "observed_behavior"
+  | "committed_value";
+
+export const EVIDENCE_KIND_LABELS: Record<EvidenceKind, string> = {
+  assumption: "Assumption",
+  external_research: "External research",
+  customer_statement: "Customer statement",
+  observed_behavior: "Observed behavior",
+  committed_value: "Committed value",
+};
 
 export const EVIDENCE_DIMENSIONS: EvidenceDimension[] = [
   "market",
@@ -51,6 +73,7 @@ export const EVIDENCE_DIMENSION_LABELS: Record<EvidenceDimension, string> = {
 export const SOURCE_TYPES: SourceType[] = [
   "market_report",
   "website",
+  "web_article",
   "uploaded_document",
   "interview",
   "outreach_reply",
@@ -62,6 +85,7 @@ export const SOURCE_TYPES: SourceType[] = [
 export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
   market_report: "Market Report",
   website: "Public Website",
+  web_article: "Web Article",
   uploaded_document: "Uploaded Document",
   interview: "Customer Interview",
   outreach_reply: "Outreach Reply",
@@ -80,6 +104,7 @@ export interface Source {
   capturedAt: string;
   status: EvidenceStatus;
   note: string;
+  kind?: EvidenceKind;
 }
 
 export interface Evidence {
@@ -92,6 +117,7 @@ export interface Evidence {
   strength: "weak" | "medium" | "strong";
   dimension: EvidenceDimension;
   capturedAt: string;
+  kind?: EvidenceKind;
 }
 
 export interface Claim {

@@ -1,5 +1,5 @@
-import { BookOpen, Calendar, CheckCircle2, ExternalLink, Globe, Link2, ShieldAlert, Sparkles, XCircle } from "lucide-react";
-import type { Evidence, Source } from "../../domain/evidence";
+import { BookOpen, Calendar, CheckCircle2, ExternalLink, Globe, Link2, Quote, XCircle } from "lucide-react";
+import { EVIDENCE_KIND_LABELS, type Evidence, type Source } from "../../domain/evidence";
 import { Drawer } from "./Drawer";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 
@@ -33,6 +33,7 @@ export function EvidenceSourceDrawer({
       onClose={onClose}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+        {evidence && <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>Evidence kind: {EVIDENCE_KIND_LABELS[evidence.kind ?? "assumption"]}</p>}
         {/* Relationship Banner */}
         <div
           style={{
@@ -89,21 +90,56 @@ export function EvidenceSourceDrawer({
 
         {/* Excerpt / Summary */}
         {evidence?.summary && (
-          <div>
-            <span style={{ fontSize: "11px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: "6px" }}>
-              Evidence Excerpt & Observation
-            </span>
+          <div
+            style={{
+              padding: "14px 16px",
+              borderRadius: "12px",
+              border: "1px solid var(--line)",
+              background: "var(--surface-subtle)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  color: "var(--muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  fontWeight: 650,
+                }}
+              >
+                Evidence Excerpt & Observation
+              </span>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  fontSize: "10.5px",
+                  fontWeight: 650,
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  background: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                <Quote size={11} /> Quote
+              </span>
+            </div>
             <blockquote
               style={{
                 margin: 0,
-                padding: "12px 16px",
-                background: "var(--surface-subtle)",
-                borderRadius: "10px",
-                borderLeft: "4px solid var(--accent)",
+                padding: 0,
                 fontSize: "13.5px",
                 lineHeight: 1.55,
                 color: "var(--ink)",
                 fontStyle: "italic",
+                border: "none",
               }}
             >
               &ldquo;{evidence.summary}&rdquo;

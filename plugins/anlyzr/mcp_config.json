@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "anlyzr": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "tsx",
+        "scripts/anlyzr-mcp.ts"
+      ],
+      "env": {
+        "ANLYZR_API_URL": "http://localhost:8080",
+        "ANLYZR_API_KEY": "${ANLYZR_API_KEY}"
+      }
+    }
+  }
+}

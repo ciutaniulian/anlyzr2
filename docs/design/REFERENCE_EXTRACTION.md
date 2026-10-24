@@ -21,22 +21,22 @@
 - Icons are single-family, outline style, and sized consistently.
 - State is visible through small progress bars, check indicators, muted labels, and selected backgrounds.
 - Skeleton/loading visuals are pale, quiet, and layout-preserving.
-- The Lovable dashboard screenshot shows a command-first creation surface with an anchored left project sidebar and an oversized gradient field; useful as a contrast reference for prompt ergonomics, but too vivid and generative-brand-forward for Analyzr's research workspace.
-- Lovable's public site centers the user's creation prompt and supports starting from an idea, attachments, templates, and refinement. Analyzr should borrow the decisive command surface, not the "build anything" positioning.
-- Lovable's templates page organizes examples by apps, dashboards, internal tools, business tools, founders, operators, and product managers. Analyzr should similarly make saved research assets browsable and reopenable.
+- The Lovable dashboard screenshot shows a command-first creation surface with an anchored left project sidebar and an oversized gradient field; useful as a contrast reference for prompt ergonomics, but too vivid and generative-brand-forward for Anlyzr's research workspace.
+- Lovable's public site centers the user's creation prompt and supports starting from an idea, attachments, templates, and refinement. Anlyzr should borrow the decisive command surface, not the "build anything" positioning.
+- Lovable's templates page organizes examples by apps, dashboards, internal tools, business tools, founders, operators, and product managers. Anlyzr should similarly make saved research assets browsable and reopenable.
 
-## Translation for Analyzr
+## Translation for Anlyzr
 
 - Sidebar becomes workspace navigation plus analysis history.
 - The central cluster becomes a business idea composer and validation report.
 - The right-side plan/status card becomes research sources and saved context.
 - Bottom chat affordance becomes a compact analysis command/composer zone without turning the app into a chatbot.
 - Top metrics become evidence metadata: source count, competitors mapped, confidence, and last updated.
-- The prompt-centered Lovable hero becomes a bolder Analyzr research command field: source scope chips, attach/add-source affordance, and a visible validation thesis above the report.
+- The prompt-centered Lovable hero becomes a bolder Anlyzr research command field: source scope chips, attach/add-source affordance, and a visible validation thesis above the report.
 
 ## What Not To Copy
 
 - Amboras branding, store domain, ecommerce task vocabulary, plan upsell, and onboarding checklist content.
 - Claim-flow business logic, routes, auth, Supabase, or TanStack Start structure.
-- Heavy glass treatment from the other local reference where it does not serve Analyzr.
+- Heavy glass treatment from the other local reference where it does not serve Anlyzr.
 - Lovable's saturated blue/pink gradient canvas, oversized prompt hero, and creator-platform vocabulary.

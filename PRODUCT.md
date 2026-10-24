@@ -12,25 +12,30 @@ Developers, students, freelancers, solo founders, small-business owners, operato
 
 ## Product Purpose
 
-Analyzr is a business validation and iteration operating system. It helps builders turn uncertain business ideas into explicit hypotheses, gather evidence, run validation experiments, interpret results, and make structured decisions (build, test more, pivot, pause, or stop).
+Anlyzr is a business validation and iteration operating system. It helps builders turn uncertain business ideas into explicit hypotheses, gather evidence, run validation experiments, interpret results, and make structured decisions (build, test more, pivot, pause, or stop).
 
 ## Positioning
 
-Structured, hypothesis-driven validation OS powered by a strict loop: `Hypothesis -> Evidence -> Experiment -> Result -> Decision`. Unlike generic dashboards, chatbots, or business-plan generators, Analyzr tracks lifecycle stage, decision provenance, and branch hypotheses to eliminate blind building.
+Structured, hypothesis-driven validation OS powered by a strict loop: `Hypothesis -> Evidence -> Experiment -> Result -> Decision`. Unlike generic dashboards, chatbots, or business-plan generators, Anlyzr tracks lifecycle stage, decision provenance, and branch hypotheses to eliminate blind building.
 
 ## Operating Context
 
-Web application for managing business projects across their lifecycle (Idea, Research, Validation, Demand Testing, Building, Launch, Growth/Learning, Repositioning, Archived). Involves project hierarchies (Workspace -> Business Project -> Branch) with evidence logs, experiment tracking, SWOT analysis, and decision recording.
+Web application for managing business projects across their lifecycle (Idea, Research, Validation, Demand Testing, Building, Launch, Growth/Learning, Repositioning, Archived). Involves project hierarchies (Workspace -> Business Project -> Branch) with evidence logs, experiment tracking, and decision recording.
 
 ## Capabilities and Constraints
 
-- **Frontend Scope**: Pure React 19 + Vite TypeScript implementation with typed domain contracts, route-backed navigation, and realistic mock state/services.
-- **Backend Absence**: No active Spring Boot backend, DB, external APIs (OpenAI, Tavily, Stripe), or email services are currently connected.
-- **Mock Truth**: All seeded research, prospects, and evidence are synthetic; UI clearly demarcates synthetic data from verified external research.
+- **Frontend**: React 19 + Vite TypeScript with typed domain contracts and route-backed navigation.
+- **Backend**: Spring Boot API with persistent project workflows, authentication, billing, research, outreach, and public validation endpoints. Local development can use explicit demo services; production integrations require deployment credentials and verification.
+- **Evidence provenance**: Seeded and simulated research is synthetic. External findings require real source URLs and must remain distinguishable from user-supplied and verified evidence.
+- **Team roles — IMPLEMENTED / VERIFIED_LOCAL**: Workspaces have fine-grained team roles: Owner, Admin, Member, and Viewer. The Owner manages billing, subscription, workspace deletion, and member roles. Admins manage invites and project settings. Members collaborate on research, experiments, outreach, and SWOT. Viewers have read-only access without edit, dispatch, or research capabilities. API endpoints and MCP tools enforce role boundaries.
+- **SWOT — IMPLEMENTED / VERIFIED_LOCAL**: Dedicated SWOT analysis available within project diagnosis (`/diagnosis`), featuring structured strengths, weaknesses, opportunities, and threats. Supports linking evidence items to SWOT points with cross-project isolation, optimistic concurrency locking via version numbers, markdown export, and comprehensive MCP tool support (`get_swot`, `update_swot`).
+- **Mutation audit — IMPLEMENTED / VERIFIED_LOCAL**: Critical project changes, campaign dispatch, board/autonomous starts, and manual board submissions record bounded structured events in the mutation transaction. Manual and worker provenance are distinct. Audit records omit credentials, private content, and recipient addresses; deployed retention and operational review remain external release gates.
+- **Outreach open/click tracking — IMPLEMENTED / VERIFIED_LOCAL**: Privacy-first open and click tracking with signed opaque HMAC tokens. Zero recipient PII is recorded in audit logs. Tracking is opt-in per campaign. Settings reports tracking status accurately and respects provider boundaries.
+- **Explicit outreach retry — IMPLEMENTED / VERIFIED_LOCAL**: Provider-confirmed unsent deliveries (`confirmed_not_sent`) can be explicitly requeued within configured attempt limits. Unknown outcomes require reconciliation first. Retries reuse approved-content/recipient validation, rate reservations, and transactional dispatch; concurrent or stale requests are rejected.
 
 ## Brand Commitments
 
-- Name: Analyzr
+- Name: Anlyzr
 - Tone: Professional, structured, evidence-oriented, clean, and empowering.
 
 ## Evidence on Hand

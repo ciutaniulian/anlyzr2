@@ -4,13 +4,14 @@ import type {
   BusinessHypothesis,
   BusinessMetric,
   BusinessProject,
+  DecisionState,
   HypothesisStatus,
   MarketingIteration,
   ProjectDraft,
 } from "../../domain/project";
 import type { BusinessCategory, Campaign, IcpProfile, OutreachMessage, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
 import type { Claim, Evidence, Source } from "../../domain/evidence";
-import { type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
+import { classifyExperimentResult, type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
 import { buildValidationRoute } from "../../domain/validationStrategy";
 import type { Subscription, SubscriptionTier } from "../../domain/subscription";
 import type {
@@ -22,6 +23,7 @@ import type {
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
   LandingMetricsPayload,
+  PromoteBranchPayload,
   PublicCtaSubmissionPayload,
   PublicValidationPageDto,
   RecordDecisionPayload,
@@ -34,15 +36,55 @@ import type {
   UpdateHypothesisPayload,
   UpdateProjectPayload,
 } from "../contracts";
+import type { CustomDomain, AddCustomDomainPayload, VerifyCustomDomainResponse } from "../../types/customDomain";
 import { createMockProject, mockProjects, mockSubscription } from "../../mocks/mockProjects";
 import { mockDelay, shouldMockFail } from "./mockTransport";
 import { evaluateProjectVerdict } from "../../domain/verdictEngine";
+import { getResearchProvider } from "../research/researchProvider";
 
 let projects = [...mockProjects];
 let subscription: Subscription = { ...mockSubscription };
 
+export function getDailyCreditsForTier(tier: SubscriptionTier): number {
+  switch (tier) {
+    case "builder":
+      return 100;
+    case "pro":
+      return 500;
+    case "team":
+      return 2500;
+    case "free":
+    default:
+      return 25;
+  }
+}
+
+export function ensureDailyReset(): void {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!subscription.lastCreditReset || subscription.lastCreditReset < today) {
+    subscription.creditsTotal = getDailyCreditsForTier(subscription.tier);
+    subscription.creditsRemaining = subscription.creditsTotal;
+    subscription.lastCreditReset = today;
+  }
+}
+
+export function deductCredits(amount: number = 1): void {
+  ensureDailyReset();
+  if (subscription.creditsRemaining < amount) {
+    throw new Error("Daily credit limit reached. Credits replenish daily at 00:00 UTC, or upgrade your plan.");
+  }
+  subscription.creditsRemaining -= amount;
+}
+
+export function setMockSubscription(newSub: Partial<Subscription>): void {
+  subscription = {
+    ...subscription,
+    ...newSub,
+  };
+}
+
 function clone<T>(val: T): T {
-  return JSON.parse(JSON.stringify(val));
+  return structuredClone(val);
 }
 
 function updateProjectWithVerdict(project: BusinessProject): BusinessProject {
@@ -83,12 +125,9 @@ export async function createProject(draft: ProjectDraft): Promise<BusinessProjec
   if (shouldMockFail(`${draft.idea} ${draft.targetCustomer}`)) {
     throw new Error("Mock research could not create enough initial context. Try a narrower customer segment.");
   }
+  deductCredits(1);
   const project = updateProjectWithVerdict(createMockProject(draft));
   projects = [project, ...projects];
-  subscription = {
-    ...subscription,
-    creditsRemaining: Math.max(0, subscription.creditsRemaining - 1),
-  };
   return clone(project);
 }
 
@@ -102,6 +141,9 @@ export async function updateProject(projectId: string, payload: UpdateProjectPay
     name: payload.name?.trim() || project.name,
     originalIdea: payload.originalIdea?.trim() || project.originalIdea,
     targetCustomer: payload.targetCustomer?.trim() || project.targetCustomer,
+    analysisContext: payload.analysisContext
+      ? { ...project.analysisContext, subjectType: project.analysisContext?.subjectType || "IDEA", primaryGoal: project.analysisContext?.primaryGoal || "VALIDATE_DEMAND", subjectDescription: project.analysisContext?.subjectDescription || project.originalIdea, ...payload.analysisContext }
+      : project.analysisContext,
     stage: payload.stage || project.stage,
     timeline: [
       {
@@ -345,6 +387,9 @@ export async function recordDecision(projectId: string, payload: RecordDecisionP
   await mockDelay(220);
   const project = projects.find((p) => p.id === projectId);
   if (!project) throw new Error("Project not found.");
+  if (payload.decision === "build" && project.recommendedDecision !== "build") {
+    throw new Error("Build requires a successful linked test with observed or committed buyer action and a source link.");
+  }
 
   const provenance = {
     verdictReason: payload.reason.trim(),
@@ -382,59 +427,43 @@ export async function recordDecision(projectId: string, payload: RecordDecisionP
 // 4. RESEARCH & EVIDENCE WORKFLOW
 // ==========================================
 
-export async function runMockResearch(projectId: string): Promise<BusinessProject> {
-  await mockDelay(450);
+export async function runResearch(
+  projectId: string,
+  options?: { provider?: "synthetic" | "verified"; focus?: string }
+): Promise<BusinessProject> {
+  await mockDelay(350);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
+  deductCredits(1);
 
-  const newSource: Source = {
-    id: `src-res-${Date.now()}`,
-    projectId,
-    title: "Synthesized Market Research Digest",
-    type: "market_report",
-    publisher: "Analyzr Synthetic Intelligence",
-    capturedAt: new Date().toISOString(),
-    status: "synthetic",
-    note: "Automated analysis of market maturity, competitor overlap, and buyer triggers.",
-  };
-
-  const newClaim: Claim = {
-    id: `cl-res-${Date.now()}`,
-    projectId,
-    text: `Synthetic market research indicates high operational urgency for ${project.targetCustomer}.`,
-    assumptionType: "customer_problem",
-    confidence: 65,
-    status: "synthetic",
-    evidenceIds: [],
-  };
-
-  const newEvidence: Evidence = {
-    id: `ev-res-${Date.now()}`,
-    projectId,
-    claimId: newClaim.id,
-    summary: `Market research confirms segment attractiveness score of ${project.market.segmentAttractiveness}/100 with clear pain signals.`,
-    sourceId: newSource.id,
-    status: "synthetic",
-    strength: "medium",
-    dimension: "customer_problem",
-    capturedAt: new Date().toISOString(),
-  };
-
-  newClaim.evidenceIds.push(newEvidence.id);
+  const provider = getResearchProvider(options?.provider);
+  const result = await provider.executeResearch(project, options);
+  const externallyDiscoveredEvidence = result.sources
+    .filter((source) => source.status === "verified" || source.status === "retrieved")
+    .map((source) => `Externally retrieved: ${source.title}`);
 
   const updated: BusinessProject = updateProjectWithVerdict({
     ...project,
     stage: project.stage === "idea" ? "research" : project.stage,
-    sources: [newSource, ...project.sources],
-    claims: [newClaim, ...project.claims],
-    evidence: [newEvidence, ...project.evidence],
+    analysisContext: project.analysisContext && externallyDiscoveredEvidence.length
+      ? { ...project.analysisContext, externallyDiscoveredEvidence: [...(project.analysisContext.externallyDiscoveredEvidence || []), ...externallyDiscoveredEvidence] }
+      : project.analysisContext,
+    sources: [...result.sources, ...project.sources],
+    claims: [...result.claims, ...project.claims],
+    evidence: [...result.evidence, ...project.evidence],
     timeline: [
       {
         id: `tl-research-${Date.now()}`,
         projectId,
-        timestamp: new Date().toISOString(),
-        label: "Mock research run",
-        detail: "Synthetic market, customer, and risk assumptions refreshed with claim & evidence provenance.",
+        timestamp: result.timestamp,
+        label: result.isSynthetic
+          ? "Synthetic research synthesized"
+          : result.requiresUserSources
+            ? "Verified research check: user sources required"
+            : "Public research retrieved",
+        detail: result.requiresUserSources
+          ? (result.guidanceMessage || "Verified evidence requires linking user-provided sources.")
+          : `${result.providerName}: ${result.claims[0]?.text || "Market intelligence updated."}`,
         type: "research",
       },
       ...project.timeline,
@@ -449,6 +478,9 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
   await mockDelay(220);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
+  const kind = payload.evidenceKind ?? "customer_statement";
+  if (kind === "external_research" && !payload.sourceUrl) throw new Error("External research requires a source URL.");
+  const status = payload.status === "contradictory" ? "contradictory" : "user_supplied";
 
   const sourceId = `src-${Date.now()}`;
   const claimId = `cl-${Date.now()}`;
@@ -462,7 +494,8 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
     publisher: payload.sourcePublisher || "User Supplied",
     url: payload.sourceUrl,
     capturedAt: new Date().toISOString(),
-    status: payload.status,
+    status,
+    kind,
     note: "Evidence recorded directly via evidence ledger.",
   };
 
@@ -471,8 +504,8 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
     projectId,
     text: payload.claimText,
     assumptionType: payload.dimension,
-    confidence: payload.status === "verified" ? 85 : 60,
-    status: payload.status,
+    confidence: 60,
+    status,
     evidenceIds: [evidenceId],
   };
 
@@ -482,7 +515,8 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
     claimId,
     summary: payload.summary,
     sourceId,
-    status: payload.status,
+    status,
+    kind,
     strength: payload.strength,
     dimension: payload.dimension,
     capturedAt: new Date().toISOString(),
@@ -492,13 +526,13 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
   if (payload.hypothesisId) {
     hypotheses = hypotheses.map((h) => {
       if (h.id !== payload.hypothesisId) return h;
-      const isSupport = payload.relationship === "supports" || payload.status === "verified";
-      const isContradict = payload.relationship === "contradicts" || payload.status === "contradictory";
+      const isSupport = payload.relationship === "supports" && status !== "contradictory";
+      const isContradict = payload.relationship === "contradicts" || status === "contradictory";
       return {
         ...h,
         supportingEvidenceIds: isSupport ? [...new Set([...h.supportingEvidenceIds, evidenceId])] : h.supportingEvidenceIds,
         contradictingEvidenceIds: isContradict ? [...new Set([...h.contradictingEvidenceIds, evidenceId])] : h.contradictingEvidenceIds,
-        status: isContradict ? ("contradicted" as const) : isSupport ? ("supported" as const) : h.status,
+        status: isContradict ? ("contradicted" as const) : h.status,
       };
     });
   }
@@ -560,6 +594,10 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
   await mockDelay(200);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
+  const isUnspecifiedDraft = payload !== undefined
+    && payload.assumptionsChanged.length === 0
+    && !payload.changedTargetCustomer?.trim()
+    && !payload.changedValueProposition?.trim();
 
   const branch: Branch = {
     id: `branch-${Date.now()}`,
@@ -567,21 +605,21 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
     parentBranchId: payload?.parentBranchId || project.branches[0]?.id,
     name: payload?.name?.trim() || "Narrower validation branch",
     reason: payload?.reason?.trim() || "Created to test a sharper customer, pain, or positioning assumption before build.",
-    assumptionsChanged: payload?.assumptionsChanged && payload.assumptionsChanged.length > 0 ? payload.assumptionsChanged : ["Target customer", "Positioning"],
+    assumptionsChanged: payload?.assumptionsChanged ?? ["Target customer", "Positioning"],
     changedTargetCustomer: payload?.changedTargetCustomer?.trim(),
     changedValueProposition: payload?.changedValueProposition?.trim(),
     unresolvedQuestion: payload?.unresolvedQuestion?.trim(),
     intendedExperiment: payload?.intendedExperiment?.trim(),
     verdict: "test_demand",
-    status: "testing",
-    confidence: Math.min(85, project.confidence + 5),
+    status: isUnspecifiedDraft ? "paused" : "testing",
+    confidence: isUnspecifiedDraft ? 0 : Math.min(85, project.confidence + 5),
     createdAt: new Date().toISOString(),
   };
 
-  const updated = updateProjectWithVerdict({
+  const withBranch: BusinessProject = {
     ...project,
     branches: [...project.branches, branch],
-    stage: "repositioning",
+    stage: isUnspecifiedDraft ? project.stage : "repositioning",
     timeline: [
       {
         id: `tl-branch-${Date.now()}`,
@@ -593,7 +631,10 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
       },
       ...project.timeline,
     ],
-  });
+  };
+  const updated = isUnspecifiedDraft
+    ? { ...withBranch, updatedAt: new Date().toISOString() }
+    : updateProjectWithVerdict(withBranch);
 
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
@@ -607,6 +648,12 @@ export async function updateBranch(
   await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
+
+  const target = project.branches.find((branch) => branch.id === branchId);
+  if (!target) throw new Error("Branch not found.");
+  if (target.status === "promoted" || target.supportingExperimentId || target.supportingEvidenceId) {
+    throw new Error("A promoted branch is historical and cannot be edited; create a new branch.");
+  }
 
   const branches = project.branches.map((b) => {
     if (b.id !== branchId) return b;
@@ -630,13 +677,20 @@ export async function updateBranch(
 export async function updateBranchStatus(
   projectId: string,
   branchId: string,
-  status: "active" | "testing" | "promoted" | "rejected" | "paused"
+  status: "active" | "testing" | "rejected" | "paused"
 ): Promise<BusinessProject> {
   await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
   const targetBranch = project.branches.find((b) => b.id === branchId);
+  if (!targetBranch) throw new Error("Branch not found.");
+  if (!["active", "testing", "rejected", "paused"].includes(status)) {
+    throw new Error("Invalid branch status; use promotion with linked experiment evidence.");
+  }
+  if (targetBranch.status === "promoted" || targetBranch.supportingExperimentId || targetBranch.supportingEvidenceId) {
+    throw new Error("A promoted branch cannot change status.");
+  }
   const branches = project.branches.map((b) => (b.id === branchId ? { ...b, status } : b));
 
   const updated = updateProjectWithVerdict({
@@ -659,17 +713,30 @@ export async function updateBranchStatus(
   return clone(updated);
 }
 
-export async function promoteBranch(projectId: string, branchId: string): Promise<BusinessProject> {
+export async function promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject> {
   await mockDelay(220);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
   const branch = project.branches.find((b) => b.id === branchId);
   if (!branch) throw new Error("Branch not found.");
+  if (branch.status === "promoted" || branch.supportingExperimentId || branch.supportingEvidenceId) {
+    throw new Error("A previously promoted branch cannot be promoted again; create a new branch.");
+  }
+  const experiment = project.experiments.find((item) => item.id === payload.experimentId && item.projectId === projectId);
+  const evidence = project.evidence.find((item) => item.id === payload.evidenceId && item.projectId === projectId);
+  if (!experiment || experiment.status !== "complete" || !experiment.actualOutcome?.trim()
+      || !experiment.evidenceGenerated.includes(payload.evidenceId) || !evidence
+      || !["customer_statement", "observed_behavior", "committed_value"].includes(evidence.kind ?? "")
+      || !["user_supplied", "contradictory", "verified"].includes(evidence.status)) {
+    throw new Error("Branch promotion requires recorded evidence linked to a completed experiment.");
+  }
 
   const branches = project.branches.map((b) => ({
     ...b,
-    status: b.id === branchId ? ("promoted" as const) : b.status === "promoted" ? ("testing" as const) : b.status,
+    supportingExperimentId: b.id === branchId ? experiment.id : b.supportingExperimentId,
+    supportingEvidenceId: b.id === branchId ? evidence.id : b.supportingEvidenceId,
+    status: b.id === branchId ? ("promoted" as const) : b.status === "promoted" ? ("paused" as const) : b.status,
   }));
 
   const updated = updateProjectWithVerdict({
@@ -701,7 +768,8 @@ export async function updateProspectState(
   projectId: string,
   prospectId: string,
   state: ProspectState,
-  verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+  verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
+  recipientEmail?: string
 ): Promise<BusinessProject> {
   await mockDelay(160);
   const project = projects.find((item) => item.id === projectId);
@@ -709,10 +777,15 @@ export async function updateProspectState(
 
   const prospects = project.prospects.map((p) => {
     if (p.id !== prospectId) return p;
+    const normalizedEmail = recipientEmail?.trim().toLowerCase();
+    if (verificationState === "verified" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail ?? p.recipientEmail ?? "")) {
+      throw new Error("A valid recipient email is required before verification.");
+    }
     return {
       ...p,
       state,
-      verificationState: verificationState ?? p.verificationState,
+      verificationState: verificationState ?? (normalizedEmail !== undefined && normalizedEmail !== p.recipientEmail ? "needs_review" : p.verificationState),
+      recipientEmail: normalizedEmail ?? p.recipientEmail,
     };
   });
 
@@ -942,6 +1015,11 @@ export async function approveCampaign(projectId: string, campaignId: string): Pr
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
+  if (subscription.tier === "free" || subscription.tier === "builder") {
+    throw new Error("Sending outreach emails requires a Pro plan or higher.");
+  }
+  deductCredits(1);
+
   const campaign = project.campaigns.find((c) => c.id === campaignId);
   if (!campaign) throw new Error("Campaign not found.");
 
@@ -991,8 +1069,27 @@ export async function recordCampaignReplies(
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const campaign = project.campaigns.find((c) => c.id === campaignId);
-  if (!campaign) throw new Error("Campaign not found.");
+  let campaign: Campaign | undefined = project.campaigns.find((c) => c.id === campaignId);
+  const updatedCampaigns = [...project.campaigns];
+  if (!campaign) {
+    campaign = {
+      id: campaignId,
+      projectId,
+      name: "Customer Outreach",
+      target: project.targetCustomer,
+      painHypothesis: project.originalIdea,
+      valueProposition: project.originalIdea,
+      ask: "Customer Interview",
+      tone: "curious",
+      batchSize: 20,
+      exclusions: [],
+      status: "approved",
+      readyProspectIds: [],
+      needsReviewProspectIds: [],
+      rejectedProspectIds: [],
+    };
+    updatedCampaigns.push(campaign);
+  }
 
   const newEvidenceItems: Evidence[] = [];
   const newClaims: Claim[] = [];
@@ -1100,6 +1197,7 @@ export async function recordCampaignReplies(
 
   const updated = updateProjectWithVerdict({
     ...project,
+    campaigns: updatedCampaigns,
     prospects: updatedProspects,
     replyInsights: updatedReplyInsights,
     sources: [...newSources, ...project.sources],
@@ -1122,6 +1220,20 @@ export async function recordCampaignReplies(
   return clone(updated);
 }
 
+export async function synthesizeReplies(projectId: string): Promise<BusinessProject> {
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found");
+  const count = project.sources.filter((source) => source.type === "outreach_reply").length;
+  if (!count) throw new Error("No prospect replies to synthesize");
+  const updated = { ...project, replySynthesis: {
+    summary: `${count} prospect replies recorded. Review the quotes and labels before changing the idea.`,
+    ideaAdjustment: "Test the most common objection with the next prospect batch.",
+    replyCount: count,
+  } };
+  projects = projects.map((item) => item.id === projectId ? updated : item);
+  return clone(updated);
+}
+
 // ==========================================
 // 7. EXPERIMENTS WORKFLOW
 // ==========================================
@@ -1138,6 +1250,7 @@ export async function createExperiment(
   const newExp: Experiment = {
     id: expId,
     projectId,
+    hypothesisId: payload.hypothesisId,
     type: payload.type,
     status: payload.status ?? "running",
     hypothesis: payload.hypothesis,
@@ -1154,10 +1267,32 @@ export async function createExperiment(
       },
     ],
     evidenceGenerated: [],
+    decisionRule:
+      payload.successThreshold !== undefined &&
+      payload.failureThreshold !== undefined &&
+      payload.minimumSampleSize !== undefined
+        ? {
+            successThreshold: payload.successThreshold,
+            failureThreshold: payload.failureThreshold,
+            minimumSampleSize: payload.minimumSampleSize,
+            unit: payload.metricUnit ?? "count",
+          }
+        : undefined,
   };
+
+  const hypotheses = payload.hypothesisId
+    ? project.hypotheses.map((hypothesis) =>
+        hypothesis.id === payload.hypothesisId && !hypothesis.relatedExperimentIds.includes(expId)
+          ? { ...hypothesis, relatedExperimentIds: [...hypothesis.relatedExperimentIds, expId] }
+          : hypothesis,
+      )
+    : project.hypotheses;
+  const currentHypothesis = hypotheses.find((hypothesis) => hypothesis.id === project.currentHypothesis.id) ?? project.currentHypothesis;
 
   const updated: BusinessProject = updateProjectWithVerdict({
     ...project,
+    hypotheses,
+    currentHypothesis,
     experiments: [newExp, ...project.experiments],
     timeline: [
       {
@@ -1187,6 +1322,7 @@ export async function updateExperiment(
 
   const targetExp = project.experiments.find((e) => e.id === experimentId);
   if (!targetExp) throw new Error("Experiment not found.");
+  if (targetExp.status !== "draft" && targetExp.status !== "recommended") throw new Error("Experiment rules are locked after the test starts.");
 
   let metrics = targetExp.metrics;
   if (updates.targetMetricLabel !== undefined || updates.targetMetricValue !== undefined) {
@@ -1217,6 +1353,18 @@ export async function updateExperiment(
       audience: updates.audience !== undefined ? updates.audience : e.audience,
       expectedOutcome: updates.expectedOutcome !== undefined ? updates.expectedOutcome : e.expectedOutcome,
       metrics,
+      decisionRule:
+        updates.successThreshold !== undefined ||
+        updates.failureThreshold !== undefined ||
+        updates.minimumSampleSize !== undefined ||
+        updates.metricUnit !== undefined
+          ? {
+              successThreshold: updates.successThreshold ?? e.decisionRule?.successThreshold ?? 1,
+              failureThreshold: updates.failureThreshold ?? e.decisionRule?.failureThreshold ?? 0,
+              minimumSampleSize: updates.minimumSampleSize ?? e.decisionRule?.minimumSampleSize ?? 1,
+              unit: updates.metricUnit ?? e.decisionRule?.unit ?? "count",
+            }
+          : e.decisionRule,
     };
   });
 
@@ -1240,6 +1388,8 @@ export async function updateExperimentStatus(
   if (!isValidExperimentTransition(targetExp.status, status)) {
     throw new Error(`Invalid experiment status transition from "${targetExp.status}" to "${status}".`);
   }
+  if (status === "running" && !targetExp.decisionRule) throw new Error("Set success and failure thresholds before starting the experiment.");
+  if (status === "complete") throw new Error("Record the completed result with its source and evidence.");
 
   const experiments = project.experiments.map((e) => (e.id === experimentId ? { ...e, status } : e));
 
@@ -1326,16 +1476,26 @@ export async function recordExperimentResult(
   const generatedSourceId = `src-exp-${Date.now()}`;
 
   const dimension = payload.dimension || (exp.type === "landing_page" || exp.type === "waitlist" ? "demand" : "customer_problem");
+  const resultOutcome = classifyExperimentResult(exp.decisionRule, payload.observedValue, payload.observedSampleSize) ?? "inconclusive";
+  const resultEvidenceKind = payload.resultEvidenceKind ?? "customer_statement";
+  const decision: DecisionState = resultOutcome === "failure" ? "pivot" : resultOutcome === "success" &&
+    (resultEvidenceKind === "observed_behavior" || resultEvidenceKind === "committed_value") && payload.sourceUrl
+      ? "build" : "test_demand";
+  const decisionReason = exp.decisionRule
+    ? `${payload.observedValue ?? "No measured value"} ${exp.metrics[0]?.label || "actions"} from ${payload.observedSampleSize ?? "unknown"} buyers; success ≥${exp.decisionRule.successThreshold}, failure ≤${exp.decisionRule.failureThreshold}, minimum ${exp.decisionRule.minimumSampleSize}. Outcome: ${resultOutcome || "inconclusive"}. Evidence: ${resultEvidenceKind}${payload.sourceUrl ? " (source linked)" : " (no source link)"}.`
+    : "No predeclared rule exists for this legacy test; test more before deciding.";
 
   const newSource: Source = {
     id: generatedSourceId,
     projectId,
     title: `Result Log: ${exp.type.toUpperCase()} Experiment`,
     type: exp.type === "outreach" ? "outreach_reply" : "analytics_event",
-    publisher: "Analyzr Experiment Suite",
+    publisher: "Anlyzr Experiment Suite",
+    url: payload.sourceUrl,
     capturedAt: new Date().toISOString(),
-    status: "verified",
-    note: payload.interpretation,
+    status: "user_supplied",
+    note: `${payload.interpretation} Recorded by a user; this is not independently verified proof.`,
+    kind: resultEvidenceKind,
   };
 
   const claimText = payload.generatedClaimText || `Experiment "${exp.hypothesis}" yielded outcome: ${payload.actualOutcome}`;
@@ -1345,7 +1505,7 @@ export async function recordExperimentResult(
     text: claimText,
     assumptionType: dimension,
     confidence: 80,
-    status: "verified",
+    status: "user_supplied",
     evidenceIds: [generatedEvidenceId],
   };
 
@@ -1355,10 +1515,11 @@ export async function recordExperimentResult(
     claimId: generatedClaimId,
     summary: `Outcome: ${payload.actualOutcome}. ${payload.interpretation}`,
     sourceId: generatedSourceId,
-    status: "verified",
+    status: "user_supplied",
     strength: payload.evidenceStrength || "strong",
     dimension,
     capturedAt: new Date().toISOString(),
+    kind: resultEvidenceKind,
   };
 
   const updatedExperiments = project.experiments.map((e) =>
@@ -1369,6 +1530,12 @@ export async function recordExperimentResult(
           actualOutcome: payload.actualOutcome,
           interpretation: payload.interpretation,
           evidenceGenerated: [...e.evidenceGenerated, generatedEvidenceId],
+          observedValue: payload.observedValue,
+          observedSampleSize: payload.observedSampleSize,
+          resultOutcome,
+          decision,
+          decisionReason,
+          resultEvidenceKind,
         }
       : e
   );
@@ -1376,6 +1543,16 @@ export async function recordExperimentResult(
   const updated = updateProjectWithVerdict({
     ...project,
     experiments: updatedExperiments,
+    hypotheses: project.hypotheses.map((hypothesis) => hypothesis.id === exp.hypothesisId ? {
+      ...hypothesis,
+      supportingEvidenceIds: resultOutcome === "failure" ? hypothesis.supportingEvidenceIds : [...hypothesis.supportingEvidenceIds, generatedEvidenceId],
+      contradictingEvidenceIds: resultOutcome === "failure" ? [...hypothesis.contradictingEvidenceIds, generatedEvidenceId] : hypothesis.contradictingEvidenceIds,
+    } : hypothesis),
+    currentHypothesis: project.currentHypothesis.id === exp.hypothesisId ? {
+      ...project.currentHypothesis,
+      supportingEvidenceIds: resultOutcome === "failure" ? project.currentHypothesis.supportingEvidenceIds : [...project.currentHypothesis.supportingEvidenceIds, generatedEvidenceId],
+      contradictingEvidenceIds: resultOutcome === "failure" ? [...project.currentHypothesis.contradictingEvidenceIds, generatedEvidenceId] : project.currentHypothesis.contradictingEvidenceIds,
+    } : project.currentHypothesis,
     sources: [newSource, ...project.sources],
     claims: [newClaim, ...project.claims],
     evidence: [newEvidence, ...project.evidence],
@@ -1385,7 +1562,7 @@ export async function recordExperimentResult(
         projectId,
         timestamp: new Date().toISOString(),
         label: `Experiment result recorded (${exp.type})`,
-        detail: `Outcome: "${payload.actualOutcome}" -> generated verified evidence item.`,
+        detail: `Measured outcome: "${payload.actualOutcome}"; source status: founder supplied.`,
         type: "experiment",
       },
       ...project.timeline,
@@ -1409,7 +1586,40 @@ export async function updateLandingPage(
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
-  const updatedLandingPages = project.landingPages.map((lp) => (lp.id === pageId ? { ...lp, ...updates } : lp));
+  const exists = project.landingPages.some((lp) => lp.id === pageId);
+  if (!exists) {
+    if (subscription.tier === "free") {
+      throw new Error("Creating landing pages requires a Builder plan or higher.");
+    }
+    deductCredits(1);
+  }
+  const updatedLandingPages = exists
+    ? project.landingPages.map((lp) => (lp.id === pageId ? { ...lp, ...updates } : lp))
+    : [
+        ...project.landingPages,
+        {
+          id: pageId,
+          projectId,
+          slug: `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}-test`,
+          hypothesis: project.currentHypothesis.statement,
+          audience: project.targetCustomer,
+          headline: `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`,
+          subheadline: `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`,
+          valueProposition: "Eliminate manual overhead. Fast setup. Proven ROI for early adopters.",
+          valuePropBullets: [
+            "Instant setup without code",
+            "Automated evidence tracking",
+            "Direct customer feedback loop",
+          ],
+          cta: "Join waitlist",
+          trustElements: ["SOC2 Type II security", "Zero spam guarantee", "Priority founder pricing"],
+          pricingSignal: "Free during validation beta",
+          state: "draft",
+          visitorCount: 0,
+          signupCount: 0,
+          ...updates,
+        } as ValidationLandingPage,
+      ];
 
   const updated = {
     ...project,
@@ -1425,6 +1635,10 @@ export async function publishLandingPage(projectId: string, pageId: string): Pro
   await mockDelay(200);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
+
+  if (subscription.tier === "free") {
+    throw new Error("Publishing landing pages requires a Builder plan or higher.");
+  }
 
   const lp = project.landingPages.find((p) => p.id === pageId);
   const slug = lp?.slug || lp?.headline.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30) || `validation-${projectId}`;
@@ -1450,6 +1664,40 @@ export async function publishLandingPage(projectId: string, pageId: string): Pro
         timestamp: new Date().toISOString(),
         label: "Landing page published (mock)",
         detail: `Hosted validation page published at /v/${slug}.`,
+        type: "experiment",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function unpublishLandingPage(projectId: string, pageId: string): Promise<BusinessProject> {
+  await mockDelay(150);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updatedLandingPages = project.landingPages.map((p) =>
+    p.id === pageId
+      ? {
+          ...p,
+          state: "draft" as const,
+        }
+      : p
+  );
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    landingPages: updatedLandingPages,
+    timeline: [
+      {
+        id: `tl-lp-unpublish-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Landing page unpublished",
+        detail: "Reverted validation landing page to draft state.",
         type: "experiment",
       },
       ...project.timeline,
@@ -1576,6 +1824,8 @@ export async function getPublicPageBySlug(slug: string): Promise<PublicValidatio
     page: clone(matchedPage),
     projectName: matchedProject.name,
     targetCustomer: matchedProject.targetCustomer,
+    category: matchedProject.validationRoute.category,
+    synthetic: matchedProject.synthetic,
   };
 }
 
@@ -1599,7 +1849,6 @@ export async function recordPublicCtaBySlug(
   slug: string,
   payload: PublicCtaSubmissionPayload
 ): Promise<void> {
-  void payload;
   await mockDelay(160);
   const matchedProject = projects.find((p) =>
     p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
@@ -1608,18 +1857,442 @@ export async function recordPublicCtaBySlug(
   const page = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
   if (!page) return;
 
+  const isSignup = Boolean(payload.email && payload.email.trim());
+
   const updatedLandingPages = matchedProject.landingPages.map((p) =>
     p.id === page.id
       ? {
           ...p,
           ctaClickCount: (p.ctaClickCount || 0) + 1,
-          signupCount: (p.signupCount || 0) + 1,
+          signupCount: isSignup ? (p.signupCount || 0) + 1 : p.signupCount || 0,
         }
       : p
   );
 
+  const emailLabel = payload.email?.trim() || "Anonymous visitor";
+  const newTimelineEvent = {
+    id: `tl-pub-cta-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+    projectId: matchedProject.id,
+    timestamp: new Date().toISOString(),
+    label: "Public conversion recorded",
+    detail: `Visitor converted on /v/${slug} (${emailLabel}) for action '${payload.action || page.cta}'.`,
+    type: "experiment" as const,
+  };
+
+  let updatedSources = matchedProject.sources;
+  let updatedClaims = matchedProject.claims;
+  let updatedEvidence = matchedProject.evidence;
+
+  if (isSignup) {
+    const srcId = `src-pub-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+    const clId = `cl-pub-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+    const evId = `ev-pub-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+
+    const newSource: Source = {
+      id: srcId,
+      projectId: matchedProject.id,
+      title: `Landing Page Conversion: ${page.headline}`,
+      type: "analytics_event",
+      publisher: `Public Landing Page (/v/${slug})`,
+      capturedAt: new Date().toISOString(),
+      status: "verified",
+      note: `Direct visitor conversion: ${emailLabel}`,
+    };
+
+    const newClaim: Claim = {
+      id: clId,
+      projectId: matchedProject.id,
+      text: `Organic/referral visitor converted on ${page.headline} (${payload.action || page.cta})`,
+      assumptionType: "demand",
+      confidence: 85,
+      status: "verified",
+      evidenceIds: [evId],
+    };
+
+    const newEv: Evidence = {
+      id: evId,
+      projectId: matchedProject.id,
+      claimId: clId,
+      sourceId: srcId,
+      dimension: "demand",
+      status: "verified",
+      strength: "medium",
+      summary: `High-intent waitlist conversion by ${emailLabel} for '${payload.action || page.cta}'`,
+      capturedAt: new Date().toISOString(),
+    };
+
+    updatedSources = [newSource, ...updatedSources];
+    updatedClaims = [newClaim, ...updatedClaims];
+    updatedEvidence = [newEv, ...updatedEvidence];
+  }
+
+  const updated = updateProjectWithVerdict({
+    ...matchedProject,
+    landingPages: updatedLandingPages,
+    sources: updatedSources,
+    claims: updatedClaims,
+    evidence: updatedEvidence,
+    timeline: [newTimelineEvent, ...matchedProject.timeline],
+  });
+
+  projects = projects.map((p) => (p.id === matchedProject.id ? updated : p));
+}
+
+function normalizeMockHost(raw: string): string {
+  if (!raw) return "";
+  let clean = raw.trim().toLowerCase();
+  clean = clean.replace(/^[a-z]+:\/\//i, "");
+  if (clean.includes("/")) clean = clean.split("/")[0];
+  if (clean.includes(":")) clean = clean.split(":")[0];
+  return clean.trim();
+}
+
+export async function getPublicPageByDomain(domain: string): Promise<PublicValidationPageDto | null> {
+  await mockDelay(80);
+  const cleanDomain = normalizeMockHost(domain);
+  if (!cleanDomain) return null;
+
+  const matchedProject = projects.find((p) =>
+    p.customDomains?.some(
+      (cd) =>
+        normalizeMockHost(cd.domain) === cleanDomain &&
+        (cd.verificationStatus === "verified" || cd.verificationStatus === "simulated")
+    ) ||
+    p.landingPages?.some(
+      (lp) =>
+        lp.customDomain &&
+        normalizeMockHost(lp.customDomain.domain) === cleanDomain &&
+        (lp.customDomain.verificationStatus === "verified" || lp.customDomain.verificationStatus === "simulated")
+    )
+  );
+
+  if (!matchedProject) return null;
+
+  // Find linked domain if any
+  const domainObj = matchedProject.customDomains?.find(
+    (cd) => normalizeMockHost(cd.domain) === cleanDomain
+  );
+
+  let matchedPage = domainObj?.landingPageId
+    ? matchedProject.landingPages.find((lp) => lp.id === domainObj.landingPageId)
+    : undefined;
+
+  if (!matchedPage) {
+    matchedPage = matchedProject.landingPages[0];
+  }
+  if (!matchedPage) return null;
+
+  return {
+    page: clone(matchedPage),
+    projectName: matchedProject.name,
+    targetCustomer: matchedProject.targetCustomer,
+    category: matchedProject.validationRoute.category,
+    synthetic: matchedProject.synthetic,
+  };
+}
+
+export async function recordPublicPageviewByDomain(domain: string): Promise<void> {
+  const cleanDomain = normalizeMockHost(domain);
+  if (!cleanDomain) return;
+
+  const matchedProject = projects.find((p) =>
+    p.customDomains?.some((cd) => normalizeMockHost(cd.domain) === cleanDomain) ||
+    p.landingPages?.some((lp) => lp.customDomain && normalizeMockHost(lp.customDomain.domain) === cleanDomain)
+  );
+  if (!matchedProject) return;
+
+  const domainObj = matchedProject.customDomains?.find(
+    (cd) => normalizeMockHost(cd.domain) === cleanDomain
+  );
+  let matchedPage = domainObj?.landingPageId
+    ? matchedProject.landingPages.find((lp) => lp.id === domainObj.landingPageId)
+    : undefined;
+
+  if (!matchedPage) {
+    matchedPage = matchedProject.landingPages[0];
+  }
+  if (!matchedPage) return;
+
+  const updatedLandingPages = matchedProject.landingPages.map((p) =>
+    p.id === matchedPage!.id ? { ...p, visitorCount: (p.visitorCount || 0) + 1 } : p
+  );
+
   const updated = { ...matchedProject, landingPages: updatedLandingPages };
   projects = projects.map((p) => (p.id === matchedProject.id ? updated : p));
+}
+
+export async function recordPublicCtaByDomain(
+  domain: string,
+  payload: PublicCtaSubmissionPayload
+): Promise<void> {
+  await mockDelay(160);
+  const cleanDomain = normalizeMockHost(domain);
+  if (!cleanDomain) return;
+
+  const matchedProject = projects.find((p) =>
+    p.customDomains?.some((cd) => normalizeMockHost(cd.domain) === cleanDomain) ||
+    p.landingPages?.some((lp) => lp.customDomain && normalizeMockHost(lp.customDomain.domain) === cleanDomain)
+  );
+  if (!matchedProject) return;
+
+  const domainObj = matchedProject.customDomains?.find(
+    (cd) => normalizeMockHost(cd.domain) === cleanDomain
+  );
+  let matchedPage = domainObj?.landingPageId
+    ? matchedProject.landingPages.find((lp) => lp.id === domainObj.landingPageId)
+    : undefined;
+
+  if (!matchedPage) {
+    matchedPage = matchedProject.landingPages[0];
+  }
+  if (!matchedPage) return;
+
+  const isSignup = Boolean(payload.email && payload.email.trim());
+
+  const updatedLandingPages = matchedProject.landingPages.map((p) =>
+    p.id === matchedPage!.id
+      ? {
+          ...p,
+          ctaClickCount: (p.ctaClickCount || 0) + 1,
+          signupCount: isSignup ? (p.signupCount || 0) + 1 : p.signupCount || 0,
+        }
+      : p
+  );
+
+  const emailLabel = payload.email?.trim() || "Anonymous visitor";
+  const newTimelineEvent = {
+    id: `tl-dom-cta-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`,
+    projectId: matchedProject.id,
+    timestamp: new Date().toISOString(),
+    label: "Custom domain conversion",
+    detail: `Visitor converted on custom domain ${cleanDomain} (${emailLabel}) for action '${payload.action || matchedPage.cta}'.`,
+    type: "experiment" as const,
+  };
+
+  let updatedSources = matchedProject.sources;
+  let updatedClaims = matchedProject.claims;
+  let updatedEvidence = matchedProject.evidence;
+
+  if (isSignup) {
+    const targetUrl = `https://${cleanDomain}`;
+    const existingSource = matchedProject.sources.find(
+      (s) => s.projectId === matchedProject.id && s.url?.toLowerCase() === targetUrl.toLowerCase()
+    );
+
+    let effectiveSourceId: string;
+    if (existingSource) {
+      effectiveSourceId = existingSource.id;
+      const updatedSource: Source = {
+        ...existingSource,
+        note: `Direct visitor signup via '${payload.action || matchedPage.cta}' by ${emailLabel} on custom domain ${cleanDomain}`,
+        capturedAt: new Date().toISOString(),
+      };
+      updatedSources = updatedSources.map((s) =>
+        s.id === existingSource.id ? updatedSource : s
+      );
+    } else {
+      effectiveSourceId = `src-dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+      const newSource: Source = {
+        id: effectiveSourceId,
+        projectId: matchedProject.id,
+        title: `Custom Domain Conversion: ${matchedPage.headline}`,
+        type: "analytics_event",
+        publisher: `Custom Domain (${cleanDomain})`,
+        url: targetUrl,
+        capturedAt: new Date().toISOString(),
+        status: "verified",
+        note: `Direct visitor signup via '${payload.action || matchedPage.cta}' by ${emailLabel} on custom domain ${cleanDomain}`,
+      };
+      updatedSources = [newSource, ...updatedSources];
+    }
+
+    const clId = `cl-dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+    const evId = `ev-dom-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+
+    const newClaim: Claim = {
+      id: clId,
+      projectId: matchedProject.id,
+      text: `Verified custom domain visitor converted on ${cleanDomain} (${payload.action || matchedPage.cta})`,
+      assumptionType: "demand",
+      confidence: 85,
+      status: "verified",
+      evidenceIds: [evId],
+    };
+
+    const newEv: Evidence = {
+      id: evId,
+      projectId: matchedProject.id,
+      claimId: clId,
+      sourceId: effectiveSourceId,
+      dimension: "demand",
+      status: "verified",
+      strength: "medium",
+      summary: `High-intent waitlist signup by ${emailLabel} on custom domain ${cleanDomain} for '${payload.action || matchedPage.cta}'`,
+      capturedAt: new Date().toISOString(),
+    };
+
+    updatedClaims = [newClaim, ...updatedClaims];
+    updatedEvidence = [newEv, ...updatedEvidence];
+  }
+
+  const updated = updateProjectWithVerdict({
+    ...matchedProject,
+    landingPages: updatedLandingPages,
+    sources: updatedSources,
+    claims: updatedClaims,
+    evidence: updatedEvidence,
+    timeline: [newTimelineEvent, ...matchedProject.timeline],
+  });
+
+  projects = projects.map((p) => (p.id === matchedProject.id ? updated : p));
+}
+
+export async function addCustomDomain(
+  projectId: string,
+  payload: AddCustomDomainPayload
+): Promise<CustomDomain> {
+  await mockDelay(120);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const cleanDomain = normalizeMockHost(payload.domain);
+  if (!cleanDomain) throw new Error("Domain name is required.");
+
+  // Check collision across all projects
+  const exists = projects.some((p) =>
+    p.customDomains?.some((cd) => normalizeMockHost(cd.domain) === cleanDomain)
+  );
+  if (exists) {
+    throw new Error(`Domain '${cleanDomain}' is already in use.`);
+  }
+
+  const landingPageId = payload.landingPageId || project.landingPages[0]?.id;
+  const newDomain: CustomDomain = {
+    id: `dom-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    projectId,
+    landingPageId,
+    domain: cleanDomain,
+    verificationStatus: "pending",
+    verificationToken: `token_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+    cnameTarget: "domains.anlyzr.dev",
+    createdAt: new Date().toISOString(),
+  };
+
+  const currentDomains = project.customDomains || [];
+  const updatedDomains = [newDomain, ...currentDomains];
+
+  const updatedLandingPages = project.landingPages.map((lp) =>
+    lp.id === landingPageId ? { ...lp, customDomain: newDomain } : lp
+  );
+
+  const updated: BusinessProject = {
+    ...project,
+    customDomains: updatedDomains,
+    landingPages: updatedLandingPages,
+    updatedAt: new Date().toISOString(),
+  };
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+  return newDomain;
+}
+
+export async function listCustomDomains(projectId: string): Promise<CustomDomain[]> {
+  await mockDelay(60);
+  const project = projects.find((p) => p.id === projectId);
+  return project?.customDomains ? [...project.customDomains] : [];
+}
+
+export async function verifyCustomDomain(
+  projectId: string,
+  domainId: string
+): Promise<VerifyCustomDomainResponse> {
+  await mockDelay(300);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const domain = project.customDomains?.find((d) => d.id === domainId);
+  if (!domain) throw new Error("Domain not found.");
+
+  // In mock mode without real DNS, report pending instructions
+  return {
+    id: domain.id,
+    domain: domain.domain,
+    verificationStatus: domain.verificationStatus,
+    verifiedAt: domain.verifiedAt,
+    errorMessage: domain.verificationStatus === "verified" ? undefined : "CNAME record not detected yet. Use 'Simulate Verify (Dev Mode)' for instant verification.",
+  };
+}
+
+export async function simulateVerifyCustomDomain(
+  projectId: string,
+  domainId: string
+): Promise<VerifyCustomDomainResponse> {
+  await mockDelay(150);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const domain = project.customDomains?.find((d) => d.id === domainId);
+  if (!domain) throw new Error("Domain not found.");
+
+  const verifiedAt = new Date().toISOString();
+  const updatedDomain: CustomDomain = {
+    ...domain,
+    verificationStatus: "simulated",
+    verifiedAt,
+    simulated: true,
+    errorMessage: undefined,
+  };
+
+  const updatedDomains = (project.customDomains || []).map((d) =>
+    d.id === domainId ? updatedDomain : d
+  );
+
+  const updatedLandingPages = project.landingPages.map((lp) =>
+    lp.id === domain.landingPageId || lp.customDomain?.id === domainId
+      ? { ...lp, customDomain: updatedDomain }
+      : lp
+  );
+
+  const updated: BusinessProject = {
+    ...project,
+    customDomains: updatedDomains,
+    landingPages: updatedLandingPages,
+    updatedAt: new Date().toISOString(),
+  };
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
+
+  return {
+    id: updatedDomain.id,
+    domain: updatedDomain.domain,
+    verificationStatus: "simulated",
+    verifiedAt,
+    simulated: true,
+    message: "Domain simulation recorded in development mode; DNS ownership is unverified.",
+  };
+}
+
+export async function deleteCustomDomain(
+  projectId: string,
+  domainId: string
+): Promise<void> {
+  await mockDelay(100);
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updatedDomains = (project.customDomains || []).filter((d) => d.id !== domainId);
+  const updatedLandingPages = project.landingPages.map((lp) =>
+    lp.customDomain?.id === domainId ? { ...lp, customDomain: undefined } : lp
+  );
+
+  const updated: BusinessProject = {
+    ...project,
+    customDomains: updatedDomains,
+    landingPages: updatedLandingPages,
+    updatedAt: new Date().toISOString(),
+  };
+
+  projects = projects.map((p) => (p.id === projectId ? updated : p));
 }
 
 // ==========================================
@@ -1869,29 +2542,25 @@ export async function startAutonomousValidation(
 
 export async function getSubscription(): Promise<Subscription> {
   await mockDelay(60);
+  ensureDailyReset();
   return clone(subscription);
 }
 
 export async function updateSubscription(tier: SubscriptionTier): Promise<Subscription> {
   await mockDelay(180);
+  const total = getDailyCreditsForTier(tier);
   subscription = {
     ...subscription,
     tier,
-    creditsRemaining: tier === "free" ? 18 : tier === "builder" ? 100 : tier === "pro" ? 500 : 2500,
-    creditsTotal: tier === "free" ? 25 : tier === "builder" ? 100 : tier === "pro" ? 500 : 2500,
+    creditsRemaining: total,
+    creditsTotal: total,
+    lastCreditReset: new Date().toISOString().slice(0, 10),
   };
   return clone(subscription);
 }
 
 export async function beginCheckout(payload: CheckoutSessionPayload): Promise<{ checkoutUrl: string; sessionId: string }> {
   await mockDelay(220);
-  const updatedSub = await updateSubscription(payload.tier);
-  if (payload.interval) {
-    subscription = {
-      ...updatedSub,
-      interval: payload.interval,
-    };
-  }
   const intervalParam = payload.interval ? `&interval=${payload.interval}` : "";
   return {
     checkoutUrl: `https://checkout.stripe.mock/pay?tier=${payload.tier}${intervalParam}&session=${Date.now()}`,
@@ -1899,7 +2568,82 @@ export async function beginCheckout(payload: CheckoutSessionPayload): Promise<{ 
   };
 }
 
+export async function openCustomerPortal(): Promise<{ portalUrl: string }> {
+  await mockDelay(150);
+  return {
+    portalUrl: "/settings?portal=mock_session",
+  };
+}
+
 export function resetMockState() {
   projects = clone(mockProjects);
   subscription = clone(mockSubscription);
+}
+
+// ==========================================
+// OUTREACH CAMPAIGN DISPATCH (mock stubs)
+// ==========================================
+
+export async function dispatchCampaign(
+  projectId: string,
+  campaignId: string
+): Promise<import("../contracts").DispatchStartedResult> {
+  await mockDelay(300);
+  const project = projects.find((item) => item.id === projectId);
+  const campaign = project?.campaigns.find((item) => item.id === campaignId);
+  if (!project || !campaign) throw new Error("Campaign not found.");
+  const recipients = campaign.readyProspectIds.map((id) => project.prospects.find((item) => item.id === id));
+  if (recipients.some((prospect) => !prospect?.recipientEmail || prospect.verificationState !== "verified")) {
+    throw new Error("Every ready prospect needs a verified recipient email before dispatch.");
+  }
+  return { campaignId, queuedCount: recipients.length, status: "dispatching" };
+}
+
+export async function getCampaignDeliveryStatus(
+  projectId: string,
+  campaignId: string
+): Promise<import("../contracts").DeliveryLog[]> {
+  await mockDelay(200);
+  const now = new Date().toISOString();
+  return [
+    {
+      id: `dl-${projectId.slice(0, 4)}-${campaignId.slice(0, 4)}-1`,
+      outreachMessageId: "msg-mock-1",
+      toEmail: "finance.ops@acme-corp.example.com",
+      status: "sent",
+      provider: "console",
+      attemptCount: 1,
+      deliveredAt: now,
+      lastAttemptedAt: now,
+      errorMessage: undefined,
+      openCount: 0,
+      clickCount: 0,
+    },
+    {
+      id: "dl-mock-2",
+      outreachMessageId: "msg-mock-2",
+      toEmail: "cfo@globex-inc.example.com",
+      status: "queued",
+      provider: "console",
+      attemptCount: 0,
+      deliveredAt: undefined,
+      lastAttemptedAt: undefined,
+      errorMessage: undefined,
+      openCount: 0,
+      clickCount: 0,
+    },
+    {
+      id: "dl-mock-3",
+      outreachMessageId: "msg-mock-3",
+      toEmail: "ops@initech.example.com",
+      status: "failed",
+      provider: "console",
+      attemptCount: 3,
+      deliveredAt: undefined,
+      lastAttemptedAt: now,
+      errorMessage: "SMTP connection refused (mock)",
+      openCount: 0,
+      clickCount: 0,
+    },
+  ];
 }

@@ -1,4 +1,4 @@
-import type { BusinessProject, ProjectDraft } from "../domain/project";
+import type { AnalysisContext, BusinessProject, ProjectDraft } from "../domain/project";
 import type { BusinessCategory } from "../domain/demand";
 import type { Subscription } from "../domain/subscription";
 
@@ -8,6 +8,7 @@ export const mockSubscription: Subscription = {
   tier: "free",
   creditsRemaining: 18,
   creditsTotal: 25,
+  lastCreditReset: new Date().toISOString().slice(0, 10),
   limits: [
     { key: "research", label: "Basic research runs", included: true },
     { key: "evidence", label: "Synthetic evidence ledger", included: true },
@@ -380,7 +381,7 @@ export const mockProjects: BusinessProject[] = [
         projectId: "proj-b2b",
         title: "Synthetic interview digest",
         type: "interview",
-        publisher: "Analyzr mock fixture",
+        publisher: "Anlyzr mock fixture",
         capturedAt: "2026-08-24T13:00:00.000Z",
         status: "synthetic",
         note: "Fixture data for frontend workflow testing; not a verified transcript.",
@@ -390,7 +391,7 @@ export const mockProjects: BusinessProject[] = [
         projectId: "proj-b2b",
         title: "Mock outreach batch replies",
         type: "outreach_reply",
-        publisher: "Analyzr mock fixture",
+        publisher: "Anlyzr mock fixture",
         capturedAt: "2026-08-26T15:20:00.000Z",
         status: "synthetic",
         note: "Simulated replies used to test reply analysis and evidence update flows.",
@@ -836,7 +837,26 @@ export const mockProjects: BusinessProject[] = [
       { dimension: "demand", score: 18, evidenceIds: [], unresolvedQuestion: "Mock launch metrics are weak." },
     ],
     experiments: [],
-    landingPages: [],
+    landingPages: [
+      {
+        id: "lp-weak-service",
+        projectId: "proj-weak",
+        slug: "agency-retention-audit",
+        hypothesis: "Agency owners will book a client retention audit session to prevent delivery churn.",
+        audience: "Digital Agency Owners & Managing Partners",
+        headline: "Executive Client Retention Audit for Scaling Agencies",
+        subheadline: "Stop blindside client churn before the quarterly renewal conversation.",
+        valueProposition: "A dedicated client-risk audit that spots delivery friction, scope creep, and revenue risk before the client escalates.",
+        cta: "Book discovery call",
+        trustElements: ["Direct partner diagnosis", "Confidential NDA guaranteed", "Limited to 4 agency audits per month"],
+        pricingSignal: "Fixed discovery audit starting at $2,500",
+        state: "published_mock",
+        visitorCount: 64,
+        ctaClickCount: 14,
+        signupCount: 5,
+        publishedAt: "2026-08-28T09:00:00.000Z",
+      },
+    ],
     prospects: [],
     outreachMessages: [],
     campaigns: [],
@@ -972,7 +992,26 @@ export const mockProjects: BusinessProject[] = [
     sources: [],
     evidenceStrength: [{ dimension: "differentiation", score: 57, evidenceIds: [], unresolvedQuestion: "Need direct competitor verification." }],
     experiments: [],
-    landingPages: [],
+    landingPages: [
+      {
+        id: "lp-branched-marketplace",
+        projectId: "proj-branched",
+        slug: "subcontractor-exchange",
+        hypothesis: "Commercial GCs will place tender requests on a direct marketplace with verified trade insurance.",
+        audience: "Commercial General Contractors & Specialty Trades",
+        headline: "Direct Subcontractor Bidding Without Broker Markup",
+        subheadline: "Connect verified commercial trade subcontractors with general contractors in under 24 hours.",
+        valueProposition: "Pre-verified certificates of insurance, transparent trade ratings, and zero broker markups on your first 3 projects.",
+        cta: "Join waitlist",
+        trustElements: ["Verified COI compliance", "Bond status check", "No subscription fee"],
+        pricingSignal: "0% fee during private market beta",
+        state: "published_mock",
+        visitorCount: 112,
+        ctaClickCount: 24,
+        signupCount: 9,
+        publishedAt: "2026-08-28T10:00:00.000Z",
+      },
+    ],
     prospects: [],
     outreachMessages: [],
     campaigns: [],
@@ -996,11 +1035,31 @@ export const mockProjects: BusinessProject[] = [
 
 export function createMockProject(draft: ProjectDraft): BusinessProject {
   const id = `proj-${Date.now()}`;
-  const title = titleFromIdea(draft.idea);
+  const subjectType = draft.subjectType || "IDEA";
+  const isExistingBusiness = subjectType === "EXISTING_BUSINESS";
+  const title = isExistingBusiness ? (draft.businessName?.trim() || titleFromIdea(draft.idea)) : titleFromIdea(draft.idea);
   const target = draft.targetCustomer.trim() || "Target audience";
   const ideaLower = draft.idea.toLowerCase();
   const isB2B = ideaLower.includes("b2b") || ideaLower.includes("invoice") || ideaLower.includes("saas") || ideaLower.includes("agency") || ideaLower.includes("firm") || ideaLower.includes("enterprise") || ideaLower.includes("company");
   const category: BusinessCategory = (draft.categoryHint as BusinessCategory | undefined) || (isB2B ? "b2b_saas" : "b2c_application");
+  const subjectDescription = (draft.description?.trim() || draft.idea.trim() || title);
+  const analysisContext: AnalysisContext = {
+    subjectType,
+    subjectDescription,
+    primaryGoal: draft.primaryGoal || "VALIDATE_DEMAND",
+    ...(isExistingBusiness ? { businessName: title } : {}),
+    ...(draft.website?.trim() ? { website: draft.website.trim() } : {}),
+    ...(draft.geography?.trim() ? { geography: draft.geography.trim() } : {}),
+    userProvidedEvidence: [
+      `User-provided ${isExistingBusiness ? "business" : "idea"} context: ${subjectDescription}`,
+      ...(draft.website?.trim() ? [`User-provided website: ${draft.website.trim()}`] : []),
+    ],
+  };
+  const userSuppliedWebsiteSource = draft.website?.trim() ? [{
+    id: `src-${id}-website`, projectId: id, title: `${title} website (user-provided)`, type: "website" as const,
+    publisher: title, url: draft.website.trim(), capturedAt: new Date().toISOString(), status: "user_supplied" as const,
+    note: "Website supplied by the user. It is context for research, not externally retrieved evidence.",
+  }] : [];
 
   const initialHypothesis = {
     id: `hyp-${id}-1`,
@@ -1014,6 +1073,8 @@ export function createMockProject(draft: ProjectDraft): BusinessProject {
     contradictingEvidenceIds: [],
     relatedExperimentIds: [`exp-${id}-initial`],
     unresolvedQuestion: `Will ${target} commit budget or time to solve this issue?`,
+    riskiest: true,
+    riskRationale: "Buyer commitment is the first assumption that can invalidate the idea before build.",
   };
 
   const demandHypothesis = {
@@ -1035,41 +1096,42 @@ export function createMockProject(draft: ProjectDraft): BusinessProject {
     name: title,
     originalIdea: draft.idea,
     targetCustomer: target,
+    analysisContext,
     currentHypothesis: initialHypothesis,
     hypotheses: [initialHypothesis, demandHypothesis],
-    stage: "research",
-    decision: "research_more",
+    stage: "idea",
+    decision: "test_demand",
     confidence: 28,
     health: "unknown",
     validationRoute: {
       category,
       label: category === "b2b_saas" ? "B2B SaaS" : "B2C application",
       strategy: category === "b2b_saas"
-        ? "Validate problem urgency with targeted B2B prospect discovery and structured validation outreach."
+        ? "Ask 10 target buyers for a concrete pilot commitment before building."
         : "Validate audience urgency with a simple landing page, waitlist, and audience interviews.",
       recommendedTests: category === "b2b_saas"
-        ? ["ICP refinement", "Prospect discovery", "Batch validation outreach"]
+        ? ["One pilot commitment test"]
         : ["Landing page test", "Waitlist signup", "Problem interviews"],
     },
     market: {
       description: `Market assumptions for ${title}. Initial customer urgency and willingness to pay require validation.`,
-      maturity: "growing",
-      trendDirection: "up",
-      signals: ["High interest in domain", "Manual workarounds currently used"],
+      maturity: "unknown",
+      trendDirection: "unclear",
+      signals: [],
       risks: ["Willingness to pay unverified", "Customer acquisition channel unproven"],
-      segmentAttractiveness: 55,
+      segmentAttractiveness: 0,
       unresolvedQuestions: [`Will ${target} commit budget or time to solve this issue?`],
     },
     customer: {
-      icp: `${target} facing recurring operational friction without a dedicated solution.`,
-      pains: [`Time lost on ${title.toLowerCase()}`, "Fragmented manual workarounds"],
-      alternatives: ["Manual spreadsheets", "Generic tools", "Status quo"],
-      urgency: "medium",
+      icp: target,
+      pains: [],
+      alternatives: [],
+      urgency: "low",
       buyer: target,
       user: target,
       willingnessToPay: "Unproven hypothesis; validation required.",
-      buyingTriggers: ["Workflow failure", "New project milestone"],
-      objections: ["Too busy to try new tools", "Uncertain return on investment"],
+      buyingTriggers: [],
+      objections: [],
     },
     competitors: [],
     risks: [
@@ -1095,7 +1157,7 @@ export function createMockProject(draft: ProjectDraft): BusinessProject {
     },
     claims: [],
     evidence: [],
-    sources: [],
+    sources: userSuppliedWebsiteSource,
     evidenceStrength: [
       { dimension: "market", score: 20, evidenceIds: [], unresolvedQuestion: "Initial market hypothesis needs direct customer evidence." },
       { dimension: "demand", score: 0, evidenceIds: [], unresolvedQuestion: "No direct validation signal collected yet." },
@@ -1104,13 +1166,15 @@ export function createMockProject(draft: ProjectDraft): BusinessProject {
       {
         id: `exp-${id}-initial`,
         projectId: id,
-        type: category === "b2b_saas" ? "outreach" : "landing_page",
+        hypothesisId: initialHypothesis.id,
+        type: category === "b2b_saas" ? "pilot" : "landing_page",
         status: "recommended",
-        hypothesis: `${target} will respond to a validation test for ${title}.`,
-        method: category === "b2b_saas" ? "Batch validation outreach to key decision makers." : "Launch a simple validation landing page with waitlist CTA.",
+        hypothesis: initialHypothesis.statement,
+        method: category === "b2b_saas" ? "Ask 10 target buyers for a concrete pilot commitment before building." : "Launch a simple validation landing page with waitlist CTA.",
         audience: target,
-        expectedOutcome: "Signal of active interest or waitlist signups.",
-        metrics: [{ label: "Initial responses", target: "10", current: "0", state: "unknown" }],
+        expectedOutcome: "At least 3 of 10 buyers commit to a pilot; 0 commitments is a failure signal.",
+        metrics: [{ label: "Pilot commitments", target: "3 of 10", current: "0", state: "unknown" }],
+        decisionRule: { successThreshold: 3, failureThreshold: 0, minimumSampleSize: 10, unit: "count" },
         evidenceGenerated: [],
       },
     ],
@@ -1167,4 +1231,3 @@ function titleFromIdea(idea: string) {
   if (!compact) return "Untitled business project";
   return compact.length > 62 ? `${compact.slice(0, 59)}...` : compact;
 }
-

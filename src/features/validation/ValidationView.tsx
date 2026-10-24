@@ -1,24 +1,34 @@
 import {
   Beaker,
   Check,
+  Clock,
+  Coins,
   Compass,
   Copy,
   Edit2,
   Edit3,
   ExternalLink,
   Globe,
+  Lock,
   Mail,
   MailCheck,
   MessageSquare,
   Plus,
+  Sparkles,
+  Target,
   Users,
+  Wand2,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, Prospect, ProspectState } from "../../domain/demand";
-import { type Experiment, type ExperimentStatus, type ValidationLandingPage, VALID_EXPERIMENT_TRANSITIONS } from "../../domain/experiment";
+import { classifyExperimentResult, type Experiment, type ExperimentStatus, type ValidationLandingPage, VALID_EXPERIMENT_TRANSITIONS } from "../../domain/experiment";
+import type { EvidenceKind } from "../../domain/evidence";
 import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { SubscriptionTier } from "../../domain/subscription";
+import type { FeatureKey } from "../../domain/entitlements";
+import { useSubscription } from "../../hooks/useSubscription";
+import { FeatureGateModal } from "../../components/ui/FeatureGate";
 import type {
   BulkUpdateProspectsPayload,
   CreateExperimentPayload,
@@ -30,22 +40,35 @@ import type {
 } from "../../services/contracts";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
+import { OutreachTrackingPanel } from "./components/OutreachTrackingPanel";
+import { usesMockServices } from "../../services/serviceFactory";
 import { FilterBar } from "../../components/ui/FilterBar";
+import { DropdownSelect } from "../../components/ui/DropdownSelect";
 import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
+import { ValidationStudioDrawer } from "./components/ValidationStudioDrawer";
 import { RecordLandingPageMetricsModal } from "./components/RecordLandingPageMetricsModal";
 import { CreateExperimentModal } from "./components/CreateExperimentModal";
 import { EditExperimentModal } from "./components/EditExperimentModal";
 import { EditIcpModal } from "./components/EditIcpModal";
 import { OutreachMessageDrawer } from "./components/OutreachMessageDrawer";
+import { CustomDomainCard } from "./components/CustomDomainCard";
+import { CampaignDeliveryPanel } from "./components/CampaignDeliveryPanel";
+import type { DeliveryLog, DispatchStartedResult } from "../../services/contracts";
 
 interface ValidationViewProps {
   project: BusinessProject;
   isWorking: boolean;
+  canEdit?: boolean;
+  canSend?: boolean;
   onNavigate?: (path: string) => void;
-  onApproveCampaign: (projectId: string, campaignId: string) => Promise<BusinessProject>;
+  onApproveCampaign?: (projectId: string, campaignId: string) => Promise<BusinessProject>;
   onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;
+  onSynthesizeReplies?: (projectId: string) => Promise<BusinessProject>;
   onUpdateLandingPage?: (projectId: string, pageId: string, updates: Partial<ValidationLandingPage>) => Promise<BusinessProject>;
   onPublishLandingPage?: (projectId: string, pageId: string) => Promise<BusinessProject>;
+  onReconcileCampaignDelivery?: (projectId: string, campaignId: string, deliveryId: string, payload: import("../../services/contracts").ReconcileDeliveryPayload) => Promise<void>;
+  onRetryCampaignDelivery?: (projectId: string, campaignId: string, deliveryId: string, attemptCount: number) => Promise<void>;
+  onUnpublishLandingPage?: (projectId: string, pageId: string) => Promise<BusinessProject>;
   onRecordLandingPageMetrics?: (projectId: string, pageId: string, metrics: LandingMetricsPayload) => Promise<BusinessProject>;
   onRecordExperimentResult?: (projectId: string, experimentId: string, payload: RecordExperimentPayload) => Promise<BusinessProject>;
   onCreateExperiment?: (projectId: string, payload: CreateExperimentPayload) => Promise<BusinessProject>;
@@ -56,7 +79,8 @@ interface ValidationViewProps {
     projectId: string,
     prospectId: string,
     state: ProspectState,
-    verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+    verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
+    recipientEmail?: string
   ) => Promise<BusinessProject>;
   onBulkUpdateProspects?: (projectId: string, payload: BulkUpdateProspectsPayload) => Promise<BusinessProject>;
   onSaveOutreachMessage?: (projectId: string, payload: SaveOutreachMessagePayload) => Promise<BusinessProject>;
@@ -67,19 +91,37 @@ interface ValidationViewProps {
   ) => Promise<BusinessProject>;
   onUpdateIcp?: (projectId: string, updates: Partial<IcpProfile>) => Promise<BusinessProject>;
   onUpdateValidationCategory?: (projectId: string, category: BusinessCategory) => Promise<BusinessProject>;
+  onDispatchCampaign?: (projectId: string, campaignId: string) => Promise<DispatchStartedResult>;
+  onGetCampaignDeliveryStatus?: (projectId: string, campaignId: string) => Promise<DeliveryLog[]>;
+  onRefreshProject?: () => Promise<void>;
   onOpenUpgrade?: (tier: SubscriptionTier) => void;
   onNotice: (message: string) => void;
 }
 
 type ValidationTab = "plan" | "prospects" | "outreach" | "replies" | "landing_pages" | "experiments";
 
+const LANDING_PAGE_EXPERIMENT_TYPES: Experiment["type"][] = [
+  "landing_page",
+  "waitlist",
+  "pricing",
+  "ad",
+  "preorder",
+];
+
 export function ValidationView({
   project,
   isWorking,
+  canEdit = true,
+  canSend = true,
   onNavigate,
   onApproveCampaign,
   onRecordCampaignReplies,
+  onSynthesizeReplies,
+  onUpdateLandingPage,
   onPublishLandingPage,
+  onReconcileCampaignDelivery,
+  onRetryCampaignDelivery,
+  onUnpublishLandingPage,
   onRecordLandingPageMetrics,
   onRecordExperimentResult,
   onCreateExperiment,
@@ -92,22 +134,121 @@ export function ValidationView({
   onUpdateOutreachMessageState,
   onUpdateIcp,
   onUpdateValidationCategory,
+  onDispatchCampaign,
+  onGetCampaignDeliveryStatus,
+  onRefreshProject,
   onNotice,
 }: ValidationViewProps) {
-  const [activeTab, setActiveTab] = useState<ValidationTab>("plan");
+  const { subscription, refresh: refreshSubscription } = useSubscription();
+  const [gateFeature, setGateFeature] = useState<FeatureKey | null>(null);
+  const currentTier = project.effectiveTier ?? subscription?.tier ?? "free";
+  const isFreeTier = currentTier === "free";
+
+  const [activeTab, setActiveTab] = useState<ValidationTab>("experiments");
   const [selectedCategory, setSelectedCategory] = useState<BusinessCategory>(project.validationRoute.category);
   const [selectedProspectState, setSelectedProspectState] = useState<string>("all");
   const [prospectSearch, setProspectSearch] = useState("");
+  const [recipientEmailDrafts, setRecipientEmailDrafts] = useState<Record<string, string>>({});
+  const [showBulkEmailPaste, setShowBulkEmailPaste] = useState(false);
+  const [bulkEmailInput, setBulkEmailInput] = useState("");
 
   // Multi-select state for prospects
   const [selectedProspectIds, setSelectedProspectIds] = useState<string[]>([]);
   const [activeDrawerProspect, setActiveDrawerProspect] = useState<Prospect | null>(null);
   const [editingExperiment, setEditingExperiment] = useState<Experiment | null>(null);
 
+  // Delivery log state per campaign
+  const [deliveryLogs, setDeliveryLogs] = useState<Record<string, DeliveryLog[]>>({});
+  const [isLoadingDelivery, setIsLoadingDelivery] = useState<Record<string, boolean>>({});
+  const [deliveryErrors, setDeliveryErrors] = useState<Record<string, boolean>>({});
+  const [isDispatching, setIsDispatching] = useState<Record<string, boolean>>({});
+  const loadedDelivery = useRef(new Set<string>());
+
+  const handleFetchDelivery = useCallback(async (campaignId: string, refreshProject = false) => {
+    if (!onGetCampaignDeliveryStatus) return;
+    setIsLoadingDelivery((prev) => ({ ...prev, [campaignId]: true }));
+    setDeliveryErrors((prev) => ({ ...prev, [campaignId]: false }));
+    try {
+      const logs = await onGetCampaignDeliveryStatus(project.id, campaignId);
+      setDeliveryLogs((prev) => ({ ...prev, [campaignId]: logs }));
+      if (refreshProject) await onRefreshProject?.();
+    } catch (e) {
+      console.error("Failed to load delivery logs for campaign " + campaignId, e);
+      setDeliveryErrors((prev) => ({ ...prev, [campaignId]: true }));
+    } finally {
+      setIsLoadingDelivery((prev) => ({ ...prev, [campaignId]: false }));
+    }
+  }, [onGetCampaignDeliveryStatus, onRefreshProject, project.id]);
+
+  useEffect(() => {
+    if (activeTab !== "outreach" || !onGetCampaignDeliveryStatus) return;
+    for (const campaign of project.campaigns) {
+      const key = `${project.id}:${campaign.id}`;
+      if (loadedDelivery.current.has(key)) continue;
+      loadedDelivery.current.add(key);
+      void handleFetchDelivery(campaign.id);
+    }
+  }, [activeTab, handleFetchDelivery, onGetCampaignDeliveryStatus, project.campaigns, project.id]);
+
+  async function handleDispatch(campaignId: string) {
+    if (!onDispatchCampaign) return;
+    const campaign = project.campaigns.find((item) => item.id === campaignId);
+    if (campaign && hasUnverifiedRecipients(campaign)) {
+      onNotice("Enter and verify a recipient email for every ready prospect before dispatch.");
+      return;
+    }
+    setIsDispatching((prev) => ({ ...prev, [campaignId]: true }));
+    try {
+      const result = await onDispatchCampaign(project.id, campaignId);
+      onNotice(`Outreach dispatch started: ${result.queuedCount} emails enqueued.`);
+      await handleFetchDelivery(campaignId);
+    } catch (err: unknown) {
+      onNotice(`Dispatch failed: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setIsDispatching((prev) => ({ ...prev, [campaignId]: false }));
+    }
+  }
+
+  function hasUnverifiedRecipients(campaign: BusinessProject["campaigns"][number]) {
+    return campaign.readyProspectIds.some((id) => {
+      const prospect = project.prospects.find((item) => item.id === id);
+      const unsavedEmail = recipientEmailDrafts[id];
+      return !prospect?.recipientEmail || prospect.verificationState !== "verified" ||
+        (unsavedEmail !== undefined && unsavedEmail.trim().toLowerCase() !== prospect.recipientEmail.toLowerCase());
+    });
+  }
+
   // Modals state
   const [ingestReplyModal, setIngestReplyModal] = useState<{ campaignId: string } | null>(null);
   const [replyLabelSelect, setReplyLabelSelect] = useState<ReplyPayload["label"]>("interview_accepted");
   const [replyQuoteText, setReplyQuoteText] = useState("");
+
+  function detectReplyLabelFromQuote(text: string): ReplyPayload["label"] | null {
+    const q = text.toLowerCase();
+    if (!q.trim()) return null;
+    if (/\b(price|pricing|expensive|budget|cost|too high|afford)\b/.test(q)) {
+      return "price_concern";
+    }
+    if (/\b(not now|next quarter|next year|later|timing|bandwidth|busy right now|revisit)\b/.test(q)) {
+      return "timing_concern";
+    }
+    if (/\b(unsubscribe|remove me|stop emailing|not interested|no thanks|pass on this|do not contact)\b/.test(q)) {
+      return "negative";
+    }
+    if (/\b(wrong person|not my role|reach out to|talk to my colleague|no longer at|different department)\b/.test(q)) {
+      return "wrong_person";
+    }
+    if (/\b(pilot|trial|test it|poc|sandbox|try it out|sign us up|beta)\b/.test(q)) {
+      return "pilot_interest";
+    }
+    if (/\b(tuesday|wednesday|thursday|monday|friday|call|chat|meet|zoom|15 min|schedule|calendar|let's talk)\b/.test(q)) {
+      return "interview_accepted";
+    }
+    if (/\b(interested|sounds good|love this|relevant|struggle with this|helpful)\b/.test(q)) {
+      return "positive";
+    }
+    return null;
+  }
 
   const [recordLpMetricsModal, setRecordLpMetricsModal] = useState<{ pageId: string } | null>(null);
   const [isCreateExpOpen, setIsCreateExpOpen] = useState(false);
@@ -117,15 +258,81 @@ export function ValidationView({
   const [confirmApproveBatchId, setConfirmApproveBatchId] = useState<string | null>(null);
   const [expOutcomeInput, setExpOutcomeInput] = useState("");
   const [expInterpretationInput, setExpInterpretationInput] = useState("");
+  const [observedValue, setObservedValue] = useState(0);
+  const [observedSampleSize, setObservedSampleSize] = useState(0);
+  const [resultEvidenceKind, setResultEvidenceKind] = useState<EvidenceKind>("customer_statement");
+  const [resultSourceUrl, setResultSourceUrl] = useState("");
+  const selectedResultExperiment = project.experiments.find((experiment) => experiment.id === recordExpResultModal?.experimentId);
+  const measuredOutcome = classifyExperimentResult(selectedResultExperiment?.decisionRule, observedValue, observedSampleSize);
   const [copiedSlug, setCopiedSlug] = useState(false);
+
+  function buildExperimentOutcomeDefaults(exp: Experiment, val: number, sample: number) {
+    const rate = sample > 0 ? ((val / sample) * 100).toFixed(1) : "0.0";
+    const ruleResult = classifyExperimentResult(exp.decisionRule, val, sample);
+    const metricLabel = exp.metrics?.[0]?.label || exp.type.replaceAll("_", " ");
+    const outcomeText = `${val} out of ${sample} target buyers (${rate}%) completed ${metricLabel.toLowerCase()}.`;
+    const interpretationText =
+      ruleResult === "success"
+        ? `Meets the predeclared success threshold (≥${exp.decisionRule?.successThreshold ?? val}). Validates demand for "${exp.hypothesis}".`
+        : ruleResult === "failure"
+        ? `Falls at or below the failure threshold (≤${exp.decisionRule?.failureThreshold ?? 0}). Suggests "${exp.hypothesis}" needs a positioning or ICP pivot.`
+        : `Captured ${val}/${sample} positive actions; additional buyer sample volume is needed for a conclusive decision.`;
+    return { outcomeText, interpretationText };
+  }
+
+  function openRecordExperimentModal(exp: Experiment) {
+    const lp = project.landingPages[0];
+    let defaultVal = exp.decisionRule?.successThreshold ?? 3;
+    let defaultSample = exp.decisionRule?.minimumSampleSize ?? 10;
+
+    if (LANDING_PAGE_EXPERIMENT_TYPES.includes(exp.type) && lp && ((lp.visitorCount ?? 0) > 0 || (lp.signupCount ?? 0) > 0)) {
+      defaultSample = lp.visitorCount || defaultSample;
+      defaultVal = lp.signupCount ?? 0;
+    } else if (project.replyInsights.length > 0 || project.prospects.some((p) => p.state === "contacted" || p.state === "interested")) {
+      const positiveReplies = project.replyInsights
+        .filter((r) => ["interview_accepted", "pilot_interest", "positive"].includes(r.label))
+        .reduce((sum, r) => sum + r.count, 0);
+      const totalContacted =
+        project.prospects.filter((p) => p.state === "contacted" || p.state === "interested").length ||
+        project.replyInsights.reduce((sum, r) => sum + r.count, 0);
+      if (totalContacted > 0) {
+        defaultVal = positiveReplies;
+        defaultSample = totalContacted;
+      }
+    }
+
+    const { outcomeText, interpretationText } = buildExperimentOutcomeDefaults(exp, defaultVal, defaultSample);
+    setObservedValue(defaultVal);
+    setObservedSampleSize(defaultSample);
+    setExpOutcomeInput(exp.actualOutcome || outcomeText);
+    setExpInterpretationInput(exp.interpretation || interpretationText);
+    setRecordExpResultModal({
+      experimentId: exp.id,
+      hypothesis: exp.hypothesis,
+    });
+  }
 
   // Centralized Validation Strategy
   const strategyProfile = getValidationStrategy(project.validationRoute.category);
   const isProspectWorkflow = strategyProfile.supportsProspectWorkflow;
   const selectedStrategy = getValidationStrategy(selectedCategory);
+  const signalMatch = selectedStrategy.primarySignal.match(/^([^(]+)(?:\((.*)\))?$/);
+  const signalRating = signalMatch ? signalMatch[1].trim() : selectedStrategy.primarySignal;
+  const signalDetail = signalMatch && signalMatch[2] ? signalMatch[2].trim() : "";
 
   // Landing page editing state
   const firstPage = project.landingPages[0];
+  const hasCustomerSignals = project.replyInsights.some((insight) => insight.count > 0);
+  const shouldPromptOutreach = Boolean(
+    isProspectWorkflow && project.icp && project.prospects.length > 0 && !hasCustomerSignals
+  );
+  const hasDemandExperiment = project.experiments.some(
+    (experiment) =>
+      LANDING_PAGE_EXPERIMENT_TYPES.includes(experiment.type) && experiment.status !== "complete"
+  );
+  const isReadyForLandingPage = project.decision === "test_demand" || hasDemandExperiment;
+  const hasLiveLandingPage = firstPage?.state === "published" || firstPage?.state === "published_mock";
+  const shouldPromptLandingPage = isReadyForLandingPage && !hasLiveLandingPage;
   const defaultCta: ValidationLandingPage["cta"] = strategyProfile.defaultCta;
   const defaultPricing = strategyProfile.defaultPricing;
 
@@ -135,6 +342,29 @@ export function ValidationView({
   const editingValueProp = firstPage?.valueProposition || "Eliminate manual overhead. Fast setup. Proven ROI for early adopters.";
   const editingCta = firstPage?.cta || defaultCta;
   const editingPricingSignal = firstPage?.pricingSignal || defaultPricing;
+
+  // Validation Studio Drawer state
+  const [isStudioDrawerOpen, setIsStudioDrawerOpen] = useState(false);
+  const [studioInitialTab, setStudioInitialTab] = useState<"copy" | "brand">("copy");
+  const [liveStudioDraft, setLiveStudioDraft] = useState<Partial<{
+    headline: string;
+    subheadline: string;
+    audience: string;
+    valueProposition: string;
+    cta: ValidationLandingPage["cta"];
+    pricingSignal: string;
+  }>>({});
+
+  function openEditPageModal() {
+    if (!firstPage) return;
+    setStudioInitialTab("copy");
+    setIsStudioDrawerOpen(true);
+  }
+
+  function openBrandContextStudio() {
+    setStudioInitialTab("brand");
+    setIsStudioDrawerOpen(true);
+  }
 
   // Filter prospects
   const filteredProspects = project.prospects.filter((p) => {
@@ -199,29 +429,24 @@ export function ValidationView({
 
   return (
     <div className="workspace-stack">
-      {/* Sub-navigation Filter Bar */}
+      {/* Guided validation steps. Less-used tools live in the final selector. */}
+      {/* Guided validation steps. Less-used tools live in the final selector. */}
       <nav
         className="tab-bar validation-sub-tabs"
-        aria-label="Validation sub-tabs"
+        aria-label="Validation workflow"
         style={{
-          padding: "4px",
-          background: "var(--surface)",
-          borderRadius: "12px",
-          border: "1px solid var(--line)",
-          display: "flex",
-          gap: "4px",
-          overflowX: "auto",
           marginBottom: "18px",
+          alignItems: "center",
         }}
       >
         <button
           type="button"
           className={`press-spring ${activeTab === "plan" ? "is-active" : ""}`}
           onClick={() => setActiveTab("plan")}
-          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <Compass size={14} style={{ opacity: activeTab === "plan" ? 1 : 0.7 }} />
-          <span>Validation Strategy</span>
+          <span>1. Configure test</span>
         </button>
 
         {isProspectWorkflow && (
@@ -229,11 +454,12 @@ export function ValidationView({
             type="button"
             className={`press-spring ${activeTab === "prospects" ? "is-active" : ""}`}
             onClick={() => setActiveTab("prospects")}
-            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
             <Users size={14} style={{ opacity: activeTab === "prospects" ? 1 : 0.7 }} />
-            <span>Prospects</span>
+            <span>2. Choose audience</span>
             <span
+              className="tabular"
               style={{
                 fontSize: "11px",
                 padding: "1px 6px",
@@ -242,6 +468,7 @@ export function ValidationView({
                 color: activeTab === "prospects" ? "var(--accent, #0071e3)" : "var(--muted)",
                 fontWeight: 700,
                 marginLeft: "2px",
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               {project.prospects.length}
@@ -249,16 +476,17 @@ export function ValidationView({
           </button>
         )}
 
-        {isProspectWorkflow && (
+        {isProspectWorkflow && project.icp && (
           <button
             type="button"
             className={`press-spring ${activeTab === "outreach" ? "is-active" : ""}`}
             onClick={() => setActiveTab("outreach")}
-            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
             <Mail size={14} style={{ opacity: activeTab === "outreach" ? 1 : 0.7 }} />
-            <span>Outreach Batches</span>
+            <span>3. Launch outreach</span>
             <span
+              className="tabular"
               style={{
                 fontSize: "11px",
                 padding: "1px 6px",
@@ -267,6 +495,7 @@ export function ValidationView({
                 color: activeTab === "outreach" ? "var(--accent, #0071e3)" : "var(--muted)",
                 fontWeight: 700,
                 marginLeft: "2px",
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               {project.campaigns.length}
@@ -279,11 +508,12 @@ export function ValidationView({
             type="button"
             className={`press-spring ${activeTab === "replies" ? "is-active" : ""}`}
             onClick={() => setActiveTab("replies")}
-            style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
             <MessageSquare size={14} style={{ opacity: activeTab === "replies" ? 1 : 0.7 }} />
-            <span>Replies & Signals</span>
+            <span>4. Read signals</span>
             <span
+              className="tabular"
               style={{
                 fontSize: "11px",
                 padding: "1px 6px",
@@ -292,6 +522,7 @@ export function ValidationView({
                 color: activeTab === "replies" ? "var(--accent, #0071e3)" : "var(--muted)",
                 fontWeight: 700,
                 marginLeft: "2px",
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               {project.replyInsights.length}
@@ -303,11 +534,12 @@ export function ValidationView({
           type="button"
           className={`press-spring ${activeTab === "landing_pages" ? "is-active" : ""}`}
           onClick={() => setActiveTab("landing_pages")}
-          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <Globe size={14} style={{ opacity: activeTab === "landing_pages" ? 1 : 0.7 }} />
-          <span>Validation Landing Page</span>
+          <span>Landing page</span>
           <span
+            className="tabular"
             style={{
               fontSize: "11px",
               padding: "1px 6px",
@@ -316,9 +548,10 @@ export function ValidationView({
               color: activeTab === "landing_pages" ? "var(--accent, #0071e3)" : "var(--muted)",
               fontWeight: 700,
               marginLeft: "2px",
+              fontVariantNumeric: "tabular-nums",
             }}
           >
-            {firstPage ? "1" : "0"}
+            {project.landingPages.length}
           </span>
         </button>
 
@@ -326,11 +559,12 @@ export function ValidationView({
           type="button"
           className={`press-spring ${activeTab === "experiments" ? "is-active" : ""}`}
           onClick={() => setActiveTab("experiments")}
-          style={{ padding: "8px 14px", fontSize: "13px", borderRadius: "8px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <Beaker size={14} style={{ opacity: activeTab === "experiments" ? 1 : 0.7 }} />
           <span>Experiments</span>
           <span
+            className="tabular"
             style={{
               fontSize: "11px",
               padding: "1px 6px",
@@ -339,11 +573,38 @@ export function ValidationView({
               color: activeTab === "experiments" ? "var(--accent, #0071e3)" : "var(--muted)",
               fontWeight: 700,
               marginLeft: "2px",
+              fontVariantNumeric: "tabular-nums",
             }}
           >
             {project.experiments.length}
           </span>
         </button>
+
+        {/* Visually hidden native select preserving legacy test selector contract */}
+        <select
+          aria-label="More validation tools"
+          value={activeTab === "landing_pages" ? "landing_pages" : ""}
+          onChange={(e) => {
+            if (e.target.value) setActiveTab(e.target.value as ValidationTab);
+          }}
+          tabIndex={-1}
+          style={{
+            position: "absolute",
+            width: "1px",
+            height: "1px",
+            padding: 0,
+            margin: "-1px",
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            border: 0,
+            opacity: 0,
+            pointerEvents: "none",
+          }}
+        >
+          <option value="">More tools</option>
+          <option value="landing_pages">Landing page</option>
+        </select>
       </nav>
 
       {/* 1. VALIDATION STRATEGY */}
@@ -352,52 +613,187 @@ export function ValidationView({
           <header className="panel-header">
             <div>
               <h2>Validation Strategy</h2>
-              <span>Category recommendations</span>
+              <span>Category recommendations & test blueprint</span>
             </div>
-            <span className="status status-promising">{project.validationRoute.label}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span className="status status-promising">{project.validationRoute.label}</span>
+              {selectedStrategy.supportsProspectWorkflow && project.icp && (
+                <span className="status status-promising" style={{ fontSize: "11px" }}>
+                  Outreach Ready
+                </span>
+              )}
+            </div>
           </header>
-          <div style={{ padding: "16px 20px" }}>
-            <label className="category-select">
-              <span>Validation category</span>
-              <select
-                value={selectedCategory}
-                onChange={(event) => {
-                  const nextCategory = event.target.value as BusinessCategory;
-                  setSelectedCategory(nextCategory);
-                  if (onUpdateValidationCategory) {
-                    void onUpdateValidationCategory(project.id, nextCategory).then(() =>
-                      onNotice("Business category updated.")
-                    );
-                  }
+
+          <div className="panel-body" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", gap: "16px" }}>
+            {/* Category Selector Control Bar */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "16px",
+                flexWrap: "wrap",
+                padding: "12px 16px",
+                background: "var(--surface-subtle)",
+                borderRadius: "12px",
+                border: "1px solid var(--line)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" }}>
+                    Validation Category
+                  </span>
+                  <span style={{ fontSize: "12px", color: "var(--faint)" }}>
+                    Tune archetype & recommended tests
+                  </span>
+                </div>
+                <div style={{ width: "260px" }}>
+                  <DropdownSelect
+                    value={selectedCategory}
+                    onChange={(val) => {
+                      const nextCategory = val as BusinessCategory;
+                      setSelectedCategory(nextCategory);
+                      if (onUpdateValidationCategory) {
+                        void onUpdateValidationCategory(project.id, nextCategory).then(() =>
+                          onNotice("Business category updated.")
+                        );
+                      }
+                    }}
+                    options={categories.map((cat) => {
+                      const strat = getValidationStrategy(cat.id);
+                      return {
+                        value: cat.id,
+                        label: cat.label,
+                        badge: strat.strategyType.toUpperCase(),
+                        badgeColor:
+                          strat.strategyType === "b2b"
+                            ? "#0071e3"
+                            : strat.strategyType === "b2c"
+                            ? "#34c759"
+                            : strat.strategyType === "marketplace"
+                            ? "#ff9500"
+                            : "#af52de",
+                        description: strat.primaryMethod,
+                      };
+                    })}
+                    variant="default"
+                    size="sm"
+                    ariaLabel="Validation category selector"
+                  />
+                </div>
+              </div>
+
+              {/* Actionable Strategy Context */}
+              <div style={{ flex: "1 1 300px", minWidth: "240px" }}>
+                <p style={{ margin: 0, fontSize: "12.5px", lineHeight: 1.45, color: "var(--ink)" }}>
+                  <strong style={{ fontWeight: 600, color: "var(--accent)" }}>Focus: </strong>
+                  {selectedStrategy.strategy}
+                </p>
+              </div>
+            </div>
+
+            {/* 4 Focused Strategy Metric Cards with perfect fitment */}
+            <div className="summary-grid compact">
+              <div className="metric">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span>Best Test</span>
+                  <Target size={14} style={{ color: "var(--accent)", opacity: 0.8 }} />
+                </div>
+                <strong style={{ fontSize: "15px" }}>{selectedStrategy.primaryMethod}</strong>
+                <small className="metric-hint">Primary validation vehicle</small>
+              </div>
+
+              <div className="metric">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span>Signal Quality</span>
+                  <Sparkles size={14} style={{ color: "var(--good)", opacity: 0.8 }} />
+                </div>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    <span
+                      className={`status status-${
+                        signalRating.toLowerCase().includes("high")
+                          ? "promising"
+                          : signalRating.toLowerCase().includes("medium")
+                          ? "unknown"
+                          : "weak"
+                      }`}
+                      style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px" }}
+                    >
+                      {signalRating}
+                    </span>
+                    {signalDetail && (
+                      <span style={{ fontSize: "12px", color: "var(--ink)", fontWeight: 600 }}>
+                        {signalDetail}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <small className="metric-hint">Confidence level & source</small>
+              </div>
+
+              <div className="metric">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span>Estimated Cost</span>
+                  <Coins size={14} style={{ color: "var(--muted)", opacity: 0.8 }} />
+                </div>
+                <strong>$0</strong>
+                <small className="metric-hint">Zero-budget organic validation</small>
+              </div>
+
+              <div className="metric">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <span>Effort & Turnaround</span>
+                  <Clock size={14} style={{ color: "var(--warn)", opacity: 0.8 }} />
+                </div>
+                <strong>{selectedStrategy.cycleTime}</strong>
+                <small className="metric-hint">Target cycle to decision</small>
+              </div>
+            </div>
+
+            {/* Recommended Test Sequence */}
+            {selectedStrategy.recommendedTests.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                  padding: "10px 14px",
+                  background: "rgba(255, 255, 255, 0.5)",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
                 }}
               >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
-              <small>Changing this updates the recommended tests below.</small>
-            </label>
-
-            <div className="summary-grid compact" style={{ marginTop: "16px" }}>
-              <div className="metric">
-                <span>Best test</span>
-                <strong>{selectedStrategy.primaryMethod}</strong>
+                <span style={{ fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" }}>
+                  Recommended Steps:
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  {selectedStrategy.recommendedTests.map((test, idx) => (
+                    <span
+                      key={test}
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        padding: "3px 10px",
+                        background: "var(--surface-solid)",
+                        border: "1px solid var(--line)",
+                        borderRadius: "999px",
+                        color: "var(--ink)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <span style={{ fontSize: "10px", fontWeight: 700, color: "var(--accent)" }}>{idx + 1}</span>
+                      {test}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div className="metric">
-                <span>Signal</span>
-                <strong>{selectedStrategy.primarySignal}</strong>
-              </div>
-              <div className="metric">
-                <span>Cost</span>
-                <strong>$0 (Estimated)</strong>
-              </div>
-              <div className="metric">
-                <span>Effort</span>
-                <strong>{selectedStrategy.cycleTime}</strong>
-              </div>
-            </div>
+            )}
           </div>
         </section>
       )}
@@ -427,19 +823,19 @@ export function ValidationView({
               <div className="icp-grid">
                 <div className="metric">
                   <span>Company Size</span>
-                  <strong>{project.icp.companySize}</strong>
+                  <strong style={{ fontSize: "14.5px" }}>{project.icp.companySize}</strong>
                 </div>
                 <div className="metric">
                   <span>Geography</span>
-                  <strong>{project.icp.geography}</strong>
+                  <strong style={{ fontSize: "14.5px" }}>{project.icp.geography}</strong>
                 </div>
                 <div className="metric">
                   <span>Buyer Role</span>
-                  <strong>{project.icp.buyerRole}</strong>
+                  <strong style={{ fontSize: "14.5px" }}>{project.icp.buyerRole}</strong>
                 </div>
                 <div className="metric">
                   <span>Revenue</span>
-                  <strong>{project.icp.revenueRange}</strong>
+                  <strong style={{ fontSize: "14.5px" }}>{project.icp.revenueRange}</strong>
                 </div>
               </div>
               <p className="panel-copy" style={{ padding: "0 20px 16px 20px", margin: 0 }}>
@@ -448,14 +844,126 @@ export function ValidationView({
             </section>
           )}
 
+          {shouldPromptOutreach && (
+            <section
+              className="panel"
+              aria-labelledby="outreach-next-step-title"
+              style={{
+                padding: "16px 20px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "16px",
+                flexWrap: "wrap",
+                borderColor: "rgba(0, 113, 227, 0.28)",
+                background: "var(--accent-soft, rgba(0, 113, 227, 0.06))",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: "1 1 360px" }}>
+                <Mail size={18} color="var(--accent)" aria-hidden="true" style={{ marginTop: "2px", flex: "0 0 auto" }} />
+                <div>
+                  <strong id="outreach-next-step-title" style={{ display: "block", fontSize: "14px", marginBottom: "3px" }}>
+                    Turn your ICP into customer conversations
+                  </strong>
+                  <span style={{ display: "block", fontSize: "12.5px", color: "var(--muted)", lineHeight: 1.45 }}>
+                    Contact matched prospects to collect direct problem, urgency, and buying-intent signals.
+                  </span>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                icon={<Mail size={14} />}
+                onClick={() => setActiveTab("outreach")}
+              >
+                Start outreach
+              </Button>
+            </section>
+          )}
+
           {project.prospects.length > 0 && (
             <section className="panel">
-              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                 <div>
                   <h2>Prospect Directory</h2>
                   <span>{project.prospects.length} total prospects</span>
                 </div>
+                {onUpdateProspectState && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={<Mail size={12} />}
+                    style={{ fontSize: "12px", padding: "4px 10px" }}
+                    onClick={() => setShowBulkEmailPaste((prev) => !prev)}
+                  >
+                    Bulk paste emails
+                  </Button>
+                )}
               </header>
+
+              {showBulkEmailPaste && onUpdateProspectState && (
+                <div
+                  style={{
+                    margin: "12px 20px 0 20px",
+                    padding: "12px 16px",
+                    background: "var(--surface-subtle)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "10px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "12.5px" }}>Bulk paste recipient emails</strong>
+                    <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
+                      Paste comma- or newline-separated emails to assign &amp; verify in row order
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      aria-label="Bulk paste emails input"
+                      placeholder="e.g. cfo@acme.com, finance@globex.io, ops@initech.com"
+                      value={bulkEmailInput}
+                      onChange={(e) => setBulkEmailInput(e.target.value)}
+                      style={{ flex: "1 1 320px", fontSize: "12.5px", padding: "6px 10px" }}
+                    />
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={!canEdit || isWorking || !bulkEmailInput.trim()}
+                      style={{ fontSize: "12px", padding: "5px 12px" }}
+                      onClick={async () => {
+                        const emails = bulkEmailInput
+                          .split(/[\s,;]+/)
+                          .map((item) => item.trim())
+                          .filter((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item));
+                        if (emails.length === 0) {
+                          onNotice("No valid email addresses found in pasted text.");
+                          return;
+                        }
+                        const targets = filteredProspects.slice(0, emails.length);
+                        const nextDrafts = { ...recipientEmailDrafts };
+                        for (let i = 0; i < targets.length; i++) {
+                          const p = targets[i];
+                          const email = emails[i];
+                          nextDrafts[p.id] = email;
+                          const nextState: ProspectState =
+                            p.state === "discovered" || p.state === "qualified" ? "approved" : p.state;
+                          await onUpdateProspectState(project.id, p.id, nextState, "verified", email);
+                        }
+                        setRecipientEmailDrafts(nextDrafts);
+                        setBulkEmailInput("");
+                        setShowBulkEmailPaste(false);
+                        onNotice(`Verified and approved ${targets.length} prospect email(s).`);
+                      }}
+                    >
+                      Apply &amp; Verify ({bulkEmailInput.split(/[\s,;]+/).filter((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.trim())).length})
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div style={{ padding: "16px 20px 0 20px" }}>
                 <FilterBar
@@ -489,7 +997,7 @@ export function ValidationView({
                     gap: "10px",
                   }}
                 >
-                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--accent)" }} className="tabular">
                     {selectedProspectIds.length} selected
                   </span>
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -497,7 +1005,7 @@ export function ValidationView({
                       type="button"
                       variant="secondary"
                       onClick={() => void handleBulkAction("approve")}
-                      disabled={isWorking}
+                      disabled={!canEdit || isWorking}
                       style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Approve Selected
@@ -506,7 +1014,7 @@ export function ValidationView({
                       type="button"
                       variant="danger"
                       onClick={() => void handleBulkAction("reject")}
-                      disabled={isWorking}
+                      disabled={!canEdit || isWorking}
                       style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Reject Selected
@@ -515,7 +1023,7 @@ export function ValidationView({
                       type="button"
                       variant="secondary"
                       onClick={() => void handleBulkAction("needs_review")}
-                      disabled={isWorking}
+                      disabled={!canEdit || isWorking}
                       style={{ fontSize: "12px", padding: "4px 10px" }}
                     >
                       Mark Needs Review
@@ -525,7 +1033,7 @@ export function ValidationView({
                         type="button"
                         variant="primary"
                         onClick={() => void handleBulkAction("add_to_campaign")}
-                        disabled={isWorking}
+                        disabled={!canEdit || isWorking}
                         style={{ fontSize: "12px", padding: "4px 10px" }}
                       >
                         Add to Batch ({project.campaigns[0].name})
@@ -537,14 +1045,33 @@ export function ValidationView({
 
               {/* Prospect Rows */}
               <div className="project-table" style={{ padding: "16px 20px 20px 20px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", paddingBottom: "10px", borderBottom: "1px solid var(--line)", fontSize: "12px", color: "var(--muted)" }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "24px 1.4fr 125px 125px 75px 130px",
+                    gap: "12px",
+                    alignItems: "center",
+                    paddingBottom: "10px",
+                    borderBottom: "1px solid var(--line)",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "var(--muted)",
+                  }}
+                >
                   <input
                     type="checkbox"
                     checked={allFilteredSelected}
                     onChange={toggleSelectAll}
                     style={{ cursor: "pointer" }}
+                    aria-label="Select all visible prospects"
                   />
-                  <span>Select all {filteredProspects.length} visible</span>
+                  <span>Prospect ({filteredProspects.length})</span>
+                  <span>Validation State</span>
+                  <span>Outreach Draft</span>
+                  <span>Fit Score</span>
+                  <span style={{ textAlign: "right" }}>Action</span>
                 </div>
 
                 {filteredProspects.map((prospect) => {
@@ -557,8 +1084,8 @@ export function ValidationView({
                       key={prospect.id}
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "24px 1fr auto auto auto",
-                        gap: "14px",
+                        gridTemplateColumns: "24px 1.4fr 125px 125px 75px 130px",
+                        gap: "12px",
                         alignItems: "center",
                         padding: "12px 0",
                         borderBottom: "1px solid var(--line)",
@@ -569,13 +1096,47 @@ export function ValidationView({
                         checked={isChecked}
                         onChange={() => toggleSelectProspect(prospect.id)}
                         style={{ cursor: "pointer" }}
+                        aria-label={`Select prospect ${prospect.company}`}
                       />
 
                       <div>
-                        <strong style={{ fontSize: "14px" }}>{prospect.company}</strong>
+                        <strong style={{ fontSize: "13.5px" }}>{prospect.company}</strong>
                         <span style={{ fontSize: "12px", color: "var(--muted)", display: "block" }}>
                           {prospect.reasonForFit} · Buyer: <strong>{prospect.suggestedBuyer}</strong>
                         </span>
+                        {onUpdateProspectState && (
+                          <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
+                            <input
+                              type="email"
+                              aria-label={`Recipient email for ${prospect.company}`}
+                              placeholder="Verified recipient email"
+                              value={recipientEmailDrafts[prospect.id] ?? prospect.recipientEmail ?? ""}
+                              onChange={(event) => setRecipientEmailDrafts((drafts) => ({ ...drafts, [prospect.id]: event.target.value }))}
+                              style={{ minWidth: 180, maxWidth: "100%" }}
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={!canEdit || isWorking || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((recipientEmailDrafts[prospect.id] ?? prospect.recipientEmail ?? "").trim())}
+                              onClick={() => {
+                                const email = (recipientEmailDrafts[prospect.id] ?? prospect.recipientEmail ?? "").trim();
+                                const nextState: ProspectState =
+                                  prospect.state === "discovered" || prospect.state === "qualified"
+                                    ? "approved"
+                                    : prospect.state;
+                                void onUpdateProspectState(project.id, prospect.id, nextState, "verified", email)
+                                  .then(() => onNotice(`Recipient email marked manually verified for ${prospect.company}.`))
+                                  .catch((error: unknown) => onNotice(error instanceof Error ? error.message : "Could not save recipient email."));
+                              }}
+                            >
+                              Save & mark manually verified
+                            </Button>
+                            {prospect.verificationState === "verified" && prospect.recipientEmail &&
+                              (recipientEmailDrafts[prospect.id] === undefined || recipientEmailDrafts[prospect.id].trim().toLowerCase() === prospect.recipientEmail.toLowerCase()) && (
+                              <span className="status status-promising">Manually verified recipient</span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {onUpdateProspectState ? (
@@ -588,8 +1149,10 @@ export function ValidationView({
                               e.target.value as ProspectState
                             ).then(() => onNotice(`Prospect state updated to ${e.target.value}.`))
                           }
-                          style={{ fontSize: "11.5px", padding: "2px 6px", borderRadius: "4px" }}
+                          style={{ fontSize: "11.5px", padding: "4px 8px", borderRadius: "6px", height: "30px" }}
                         >
+                          <option value="discovered">Discovered</option>
+                          <option value="qualified">Qualified</option>
                           <option value="approved">Approved</option>
                           <option value="needs_review">Needs Review</option>
                           <option value="rejected">Rejected</option>
@@ -625,17 +1188,21 @@ export function ValidationView({
                         </span>
                       )}
 
-                      <span className="num">{prospect.fitScore} fit</span>
+                      <span className="num" style={{ fontSize: "12.5px", fontWeight: 600 }}>
+                        {prospect.fitScore} fit
+                      </span>
 
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        icon={<Mail size={12} />}
-                        style={{ padding: "4px 10px", fontSize: "12px" }}
-                        onClick={() => setActiveDrawerProspect(prospect)}
-                      >
-                        {prospectMsg ? "Edit message" : "Draft message"}
-                      </Button>
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          icon={<Mail size={12} />}
+                          style={{ padding: "4px 10px", fontSize: "12px" }}
+                          onClick={() => setActiveDrawerProspect(prospect)}
+                        >
+                          {prospectMsg ? "Edit message" : "Draft message"}
+                        </Button>
+                      </div>
                     </div>
                   );
                 })}
@@ -652,50 +1219,107 @@ export function ValidationView({
             <section className="panel" key={campaign.id}>
               <header className="panel-header">
                 <div>
-                  <h2>Outreach Campaign Batch</h2>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>Batch dispatch state</span>
+                  <h2>{campaign.name}</h2>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>Outreach campaign batch dispatch</span>
                 </div>
-                <span className={`status status-${campaign.status === "approved" ? "promising" : "unknown"}`}>
-                  {campaign.status.toUpperCase()}
+                <span className={`status status-${campaign.status === "complete" ? "strong" : campaign.status === "failed" ? "weak" : campaign.status === "approved" || campaign.status === "dispatching" ? "promising" : "unknown"}`}>
+                  {campaign.status.replaceAll("_", " ").toUpperCase()}
                 </span>
               </header>
               <div className="campaign-grid">
-                <div>
-                  <strong>{campaign.name}</strong>
-                  <p style={{ margin: "6px 0", fontSize: "13px" }}>{campaign.valueProposition}</p>
-                  <small style={{ color: "var(--muted)" }}>Ask: {campaign.ask}</small>
+                <div className="campaign-summary">
+                  <p>{campaign.valueProposition}</p>
+                  <div className="campaign-ask-badge">
+                    <Target size={13} />
+                    <span><strong>Validation Ask:</strong> {campaign.ask}</span>
+                  </div>
                 </div>
-                <div className="review-columns">
-                  <div className="metric">
+                <div className="campaign-metrics">
+                  <div className="metric metric-promising">
                     <span>Ready / Approved</span>
                     <strong>{campaign.readyProspectIds.length}</strong>
                   </div>
-                  <div className="metric">
+                  <div className="metric metric-warn">
                     <span>Needs Review</span>
                     <strong>{campaign.needsReviewProspectIds.length}</strong>
                   </div>
-                  <div className="metric">
+                  <div className="metric metric-neutral">
                     <span>Rejected</span>
                     <strong>{campaign.rejectedProspectIds.length}</strong>
                   </div>
                 </div>
               </div>
-              <div style={{ display: "flex", gap: "12px", marginTop: "16px", flexWrap: "wrap", alignItems: "center" }}>
+              <footer className="campaign-footer" style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                {["draft", "ready", "paused", "approved"].includes(campaign.status) && (
                 <Button
                   type="button"
                   variant="primary"
-                  icon={<MailCheck size={16} />}
-                  disabled={isWorking || campaign.status === "approved" || campaign.readyProspectIds.length === 0}
-                  onClick={() => setConfirmApproveBatchId(campaign.id)}
+                  icon={isFreeTier ? <Lock size={16} /> : <MailCheck size={16} />}
+                  disabled={!canSend || isWorking || campaign.status === "approved" || (!isFreeTier && campaign.readyProspectIds.length === 0)}
+                  onClick={() => {
+                    if (isFreeTier || currentTier === "builder") {
+                      setGateFeature("outreach_campaign_approval");
+                      return;
+                    }
+                    setConfirmApproveBatchId(campaign.id);
+                  }}
                 >
-                  {campaign.status === "approved" ? "Batch approved & dispatched" : `Approve ready batch (${campaign.readyProspectIds.length})`}
+                  {isFreeTier
+                    ? "Upgrade to Pro to Dispatch Emails"
+                    : campaign.status === "approved"
+                    ? "Batch approved"
+                    : `Approve ready batch (${campaign.readyProspectIds.length})`}
                 </Button>
-                {campaign.readyProspectIds.length === 0 && campaign.status !== "approved" && (
-                  <span style={{ fontSize: "12px", color: "var(--warn)" }}>
+                )}
+
+                {!isFreeTier && onDispatchCampaign && (campaign.status === "approved" || campaign.status === "ready") && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={<Mail size={15} />}
+                    disabled={!canSend || isWorking || isDispatching[campaign.id] || hasUnverifiedRecipients(campaign)}
+                    onClick={() => void handleDispatch(campaign.id)}
+                  >
+                    {isDispatching[campaign.id] ? "Enqueuing Dispatch..." : "Dispatch Campaign Emails"}
+                  </Button>
+                )}
+
+                {isFreeTier && (
+                  <span className="campaign-footer-notice">
+                    Sending outreach emails is disabled on the Free tier.
+                  </span>
+                )}
+                {!isFreeTier && campaign.readyProspectIds.length === 0 && ["draft", "ready", "paused"].includes(campaign.status) && (
+                  <span className="campaign-footer-notice" style={{ color: "var(--warn)" }}>
                     Approve prospect messages before batch dispatch.
                   </span>
                 )}
-              </div>
+                {["draft", "ready", "paused", "approved"].includes(campaign.status) && hasUnverifiedRecipients(campaign) && (
+                  <span className="campaign-footer-notice" style={{ color: "var(--warn)" }}>
+                    Enter and verify a recipient email for every ready prospect before dispatch.
+                  </span>
+                )}
+              </footer>
+
+              {!usesMockServices && <OutreachTrackingPanel canEdit={canEdit} projectId={project.id} campaignId={campaign.id} />}
+              {/* Delivery Tracking Panel */}
+              <CampaignDeliveryPanel
+                campaignId={campaign.id}
+                logs={deliveryLogs[campaign.id] || []}
+                onRetry={onRetryCampaignDelivery ? async (delivery) => {
+                  await onRetryCampaignDelivery(project.id, campaign.id, delivery.id, delivery.attemptCount);
+                  await handleFetchDelivery(campaign.id, true);
+                } : undefined}
+                onReconcile={onReconcileCampaignDelivery ? async (delivery, outcome) => {
+                  await onReconcileCampaignDelivery(project.id, campaign.id, delivery.id, {
+                    outcome, attemptCount: delivery.attemptCount, finalProviderReview: true,
+                  });
+                  await handleFetchDelivery(campaign.id, true);
+                } : undefined}
+                isLoading={isLoadingDelivery[campaign.id] || Boolean(onGetCampaignDeliveryStatus && deliveryLogs[campaign.id] === undefined && !deliveryErrors[campaign.id])}
+                error={deliveryErrors[campaign.id]}
+                onRefresh={() => void handleFetchDelivery(campaign.id, true)}
+              />
             </section>
           ))}
 
@@ -704,7 +1328,7 @@ export function ValidationView({
             <header className="panel-header">
               <div>
                 <h2>Outreach Messages & Approvals</h2>
-                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                <span style={{ fontSize: "12px", color: "var(--muted)" }} className="tabular">
                   {project.outreachMessages.length} personalized messages tracked
                 </span>
               </div>
@@ -789,7 +1413,7 @@ export function ValidationView({
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "approved").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} approved.`)
-                                )
+                                ).catch((error: unknown) => onNotice(error instanceof Error ? error.message : "Could not approve message."))
                               }
                             >
                               Approve
@@ -804,7 +1428,7 @@ export function ValidationView({
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "needs_review").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} moved to review.`)
-                                )
+                                ).catch((error: unknown) => onNotice(error instanceof Error ? error.message : "Could not update message review."))
                               }
                             >
                               To Review
@@ -819,7 +1443,7 @@ export function ValidationView({
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "rejected").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} rejected.`)
-                                )
+                                ).catch((error: unknown) => onNotice(error instanceof Error ? error.message : "Could not reject message."))
                               }
                             >
                               Reject
@@ -844,19 +1468,53 @@ export function ValidationView({
               <h2>Outreach Replies & Insights</h2>
               <span>Inbound validation signals</span>
             </div>
-            {onRecordCampaignReplies && project.campaigns[0] && (
+            {onRecordCampaignReplies && (
               <Button
                 type="button"
                 variant="primary"
                 icon={<Plus size={14} />}
                 style={{ fontSize: "12px", padding: "4px 10px" }}
-                onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0].id })}
+                onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0]?.id || "campaign-primary" })}
               >
                 Log reply signal
               </Button>
             )}
+            {onSynthesizeReplies && project.replyInsights.length > 0 && (
+              <Button type="button" variant="secondary" disabled={!canEdit || isWorking}
+                onClick={async () => {
+                  try {
+                    await onSynthesizeReplies(project.id);
+                    onNotice("Prospect feedback synthesized.");
+                  } catch (error) {
+                    onNotice(error instanceof Error ? error.message : "Could not synthesize replies.");
+                  }
+                }}>
+                Synthesize feedback
+              </Button>
+            )}
           </header>
           <div className="panel-body">
+            {project.replySynthesis && (
+              <div className="metric" style={{ marginBottom: 20 }}>
+                <strong>Patterns across {project.replySynthesis.replyCount} replies</strong>
+                {project.sources.filter((source) => source.type === "outreach_reply").length > project.replySynthesis.replyCount &&
+                  <p>New replies arrived. Synthesize feedback again to include them.</p>}
+                <p>{project.replySynthesis.summary}</p>
+                <strong>Idea change to test</strong>
+                <p>{project.replySynthesis.ideaAdjustment}</p>
+              </div>
+            )}
+            {project.sources.some((source) => source.type === "outreach_reply") && (
+              <div style={{ marginBottom: 20 }}>
+                <h3>What prospects said</h3>
+                {project.sources.filter((source) => source.type === "outreach_reply").slice(0, 5).map((source) => (
+                  <div className="metric" key={source.id} style={{ marginBottom: 8 }}>
+                    <strong>{source.title.replace("Outreach Reply: ", "").replaceAll("_", " ")}</strong>
+                    <p>{source.note}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             {project.replyInsights.length === 0 ? (
               <p className="empty-inline">No replies logged yet. Log inbound customer responses to test demand and willingness to pay.</p>
             ) : (
@@ -869,6 +1527,9 @@ export function ValidationView({
                 ))}
               </div>
             )}
+            {project.replyInsights.length > 0 && project.recommendedProvenance?.nextRecommendedAction && (
+              <p><strong>Next step from prospect feedback:</strong> {project.recommendedProvenance.nextRecommendedAction}</p>
+            )}
           </div>
         </section>
       )}
@@ -878,28 +1539,84 @@ export function ValidationView({
         <div className="workspace-stack" style={{ gap: "20px" }}>
           {firstPage ? (
             <section className="panel">
-              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                 <div>
-                  <h2>Validation Landing Page</h2>
-                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-                    State: <strong>{firstPage.state}</strong>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <h2 style={{ margin: 0 }}>Validation Landing Page</h2>
+                    <span
+                      className={`status status-${
+                        firstPage.state === "published"
+                          ? "strong"
+                          : firstPage.state === "published_mock"
+                          ? "promising"
+                          : "weak"
+                      }`}
+                      style={{ fontSize: "11px", textTransform: "capitalize" }}
+                    >
+                      {firstPage.state === "published"
+                        ? "Published Live"
+                        : firstPage.state === "published_mock"
+                        ? "Demo Preview"
+                        : "Draft"}
+                    </span>
+                  </div>
+                  <span style={{ fontSize: "12px", color: "var(--muted)", marginTop: "2px", display: "block" }}>
+                    {firstPage.state === "published"
+                      ? "Actively hosted and accepting public conversion traffic."
+                      : firstPage.state === "published_mock"
+                      ? "Accessible at public slug in simulated developer mode."
+                      : "Unpublished draft. Content is only visible in workspace preview."}
                   </span>
                 </div>
 
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  {onPublishLandingPage && firstPage.state !== "published_mock" && (
+                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                  {onPublishLandingPage && firstPage.state !== "published" && firstPage.state !== "published_mock" && (
                     <Button
                       type="button"
                       variant="primary"
-                      icon={<Globe size={14} />}
+                      icon={isFreeTier ? <Lock size={14} /> : <Globe size={14} />}
+                      style={{ fontSize: "12px", padding: "4px 12px" }}
+                      onClick={() => {
+                        if (isFreeTier) {
+                          setGateFeature("landing_pages_publish");
+                          return;
+                        }
+                        void onPublishLandingPage(project.id, firstPage.id).then(() => {
+                          void refreshSubscription();
+                          onNotice("Landing page published to public validation route.");
+                        });
+                      }}
+                    >
+                      {isFreeTier ? "Upgrade to Publish" : "Publish Live"}
+                    </Button>
+                  )}
+
+                  {onUnpublishLandingPage && (firstPage.state === "published" || firstPage.state === "published_mock") && (
+                    <Button
+                      type="button"
+                      variant="secondary"
                       style={{ fontSize: "12px", padding: "4px 10px" }}
+                      disabled={!canEdit || isWorking}
                       onClick={() =>
-                        void onPublishLandingPage(project.id, firstPage.id).then(() =>
-                          onNotice("Landing page published to public validation route.")
-                        )
+                        void onUnpublishLandingPage(project.id, firstPage.id).then(() =>
+                          onNotice("Landing page reverted to draft state.")
+                        ).catch((error: unknown) => onNotice(error instanceof Error ? error.message : "Could not unpublish landing page. Try again."))
                       }
                     >
-                      Publish Page
+                      Revert to Draft
+                    </Button>
+                  )}
+
+                  {onUpdateLandingPage && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      icon={<Sparkles size={12} />}
+                      aria-label="Validation Studio — Edit Content & Brand Look"
+                      style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 700, borderRadius: "980px" }}
+                      onClick={openEditPageModal}
+                    >
+                      Validation Studio
                     </Button>
                   )}
 
@@ -986,21 +1703,132 @@ export function ValidationView({
                 </div>
               </div>
 
+              {/* Custom Domain Management Card */}
+              <div style={{ padding: "0 20px" }}>
+                <CustomDomainCard
+                  projectId={project.id}
+                  landingPageId={firstPage.id}
+                  customDomain={firstPage.customDomain}
+                  customDomains={project.customDomains}
+                  onNotice={onNotice}
+                />
+              </div>
+
               {/* Preview Frame */}
               <div style={{ padding: "20px" }}>
                 <LandingPagePreviewFrame
-                  headline={editingHeadline}
-                  subheadline={editingSubheadline}
-                  audience={editingAudience}
-                  valueProposition={editingValueProp}
-                  cta={editingCta}
-                  pricingSignal={editingPricingSignal}
+                  page={firstPage}
+                  headline={liveStudioDraft.headline || editingHeadline}
+                  subheadline={liveStudioDraft.subheadline || editingSubheadline}
+                  audience={liveStudioDraft.audience || editingAudience}
+                  valueProposition={liveStudioDraft.valueProposition || editingValueProp}
+                  cta={liveStudioDraft.cta || editingCta}
+                  pricingSignal={liveStudioDraft.pricingSignal || editingPricingSignal}
                   trustElements={firstPage.trustElements}
+                  onOpenContextModal={openBrandContextStudio}
                 />
               </div>
             </section>
+          ) : isFreeTier ? (
+            <div className="apple-glass-card" style={{ padding: "48px 28px", textAlign: "center", background: "#ffffff" }}>
+              <div
+                style={{
+                  width: "52px",
+                  height: "52px",
+                  borderRadius: "14px",
+                  background: "rgba(0, 113, 227, 0.08)",
+                  color: "#0071e3",
+                  display: "grid",
+                  placeItems: "center",
+                  margin: "0 auto 16px auto",
+                }}
+              >
+                <Lock size={26} />
+              </div>
+              <h3 style={{ fontSize: "20px", fontWeight: 800, margin: "0 0 8px 0", color: "#1d1d1f" }}>
+                Landing Page Creation Locked
+              </h3>
+              <p style={{ fontSize: "14px", color: "var(--muted)", maxWidth: "480px", margin: "0 auto 24px auto", lineHeight: 1.55 }}>
+                Creating hosted validation landing pages with live waitlists and conversion telemetry requires a <strong>Builder</strong> plan or higher.
+              </p>
+              <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<Sparkles size={14} />}
+                  onClick={() => setGateFeature("landing_pages_create")}
+                >
+                  Upgrade to Builder to Create Landing Pages
+                </Button>
+              </div>
+            </div>
           ) : (
-            <p className="empty-inline">No landing page defined for this project.</p>
+            <div className="apple-glass-card" style={{ padding: "48px 28px", textAlign: "center", background: "#ffffff" }}>
+              <div
+                style={{
+                  width: "52px",
+                  height: "52px",
+                  borderRadius: "14px",
+                  background: "rgba(0, 113, 227, 0.08)",
+                  color: "#0071e3",
+                  display: "grid",
+                  placeItems: "center",
+                  margin: "0 auto 16px auto",
+                }}
+              >
+                <Sparkles size={26} />
+              </div>
+              <h3 style={{ fontSize: "20px", fontWeight: 800, margin: "0 0 8px 0", color: "#1d1d1f" }}>
+                No Validation Landing Page Yet
+              </h3>
+              <p style={{ fontSize: "14px", color: "var(--muted)", maxWidth: "480px", margin: "0 auto 24px auto", lineHeight: 1.55 }}>
+                Launch a modern, fluidly animated landing page with an idea presentation, waitlist, and signature Anlyzr verification to test real customer demand for <strong>{project.name}</strong>.
+              </p>
+              {onUpdateLandingPage && (
+                <div style={{ display: "flex", justifyContent: "center", gap: "10px", flexWrap: "wrap" }}>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    icon={<Sparkles size={14} />}
+                    onClick={() => {
+                      const newPageId = `lp-${Date.now().toString(36)}`;
+                      void onUpdateLandingPage(project.id, newPageId, {
+                        headline: `Validate ${project.name}: Built for ${project.targetCustomer}`,
+                        subheadline: `Solving critical workflow friction for ${project.targetCustomer}. ${project.currentHypothesis.statement}`,
+                        valueProposition: "Automate manual tasks and gain high-confidence clarity in minutes.",
+                        valuePropBullets: [
+                          "Instant setup without code",
+                          "Automated evidence tracking",
+                          "Direct customer feedback loop",
+                        ],
+                        cta: defaultCta,
+                        pricingSignal: defaultPricing,
+                        audience: project.targetCustomer,
+                        trustElements: ["SOC2 Type II security", "Zero spam guarantee", "Priority founder pricing"],
+                        state: "draft",
+                      }).then(() => {
+                        void refreshSubscription();
+                        onNotice("Validation landing page generated successfully.");
+                      });
+                    }}
+                  >
+                    Generate Landing Page with Anlyzr
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={<Wand2 size={14} color="var(--accent)" />}
+                    onClick={() => {
+                      setStudioInitialTab("brand");
+                      setIsStudioDrawerOpen(true);
+                    }}
+                  >
+                    Dictate Look with Context Window
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1016,7 +1844,7 @@ export function ValidationView({
             {onCreateExperiment && (
               <Button
                 type="button"
-                variant="primary"
+                variant={shouldPromptLandingPage ? "secondary" : "primary"}
                 icon={<Plus size={14} />}
                 style={{ fontSize: "12px", padding: "4px 12px" }}
                 onClick={() => setIsCreateExpOpen(true)}
@@ -1025,6 +1853,45 @@ export function ValidationView({
               </Button>
             )}
           </div>
+
+          {shouldPromptLandingPage && (
+            <section
+              className="panel"
+              aria-labelledby="landing-page-next-step-title"
+              style={{
+                padding: "16px 20px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "16px",
+                flexWrap: "wrap",
+                borderColor: "rgba(0, 113, 227, 0.28)",
+                background: "var(--accent-soft, rgba(0, 113, 227, 0.06))",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: "1 1 360px" }}>
+                <Globe size={18} color="var(--accent)" aria-hidden="true" style={{ marginTop: "2px", flex: "0 0 auto" }} />
+                <div>
+                  <strong id="landing-page-next-step-title" style={{ display: "block", fontSize: "14px", marginBottom: "3px" }}>
+                    {firstPage ? "Your demand test is ready to publish" : "Measure demand with a focused test page"}
+                  </strong>
+                  <span style={{ display: "block", fontSize: "12.5px", color: "var(--muted)", lineHeight: 1.45 }}>
+                    {firstPage
+                      ? "Publish your draft to start measuring visitor interest, CTA clicks, and signups."
+                      : "Create a focused page to measure visitor interest, CTA clicks, and signups."}
+                  </span>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                icon={<Globe size={14} />}
+                onClick={() => setActiveTab("landing_pages")}
+              >
+                {firstPage ? "Review and publish landing page" : "Create test landing page"}
+              </Button>
+            </section>
+          )}
 
           <div className="card-list">
             {project.experiments.map((exp) => {
@@ -1054,7 +1921,7 @@ export function ValidationView({
                           style={{ fontSize: "11px", padding: "2px 6px", borderRadius: "4px" }}
                         >
                           <option value={exp.status}>{exp.status.toUpperCase()} (Current)</option>
-                          {VALID_EXPERIMENT_TRANSITIONS[exp.status].map((target) => (
+                          {VALID_EXPERIMENT_TRANSITIONS[exp.status].filter((target) => target !== "complete").map((target) => (
                             <option key={target} value={target}>
                               → {target.replaceAll("_", " ").toUpperCase()}
                             </option>
@@ -1074,11 +1941,13 @@ export function ValidationView({
 
                   <div style={{ background: "var(--surface-subtle)", padding: "10px 14px", borderRadius: "8px", border: "1px solid var(--line)", fontSize: "12.5px" }}>
                     <span>Expected: <strong>{exp.expectedOutcome}</strong></span>
+                    {exp.decisionRule && <span style={{ display: "block", marginTop: 4 }}>Predeclared rule: success ≥{exp.decisionRule.successThreshold}; failure ≤{exp.decisionRule.failureThreshold}; minimum {exp.decisionRule.minimumSampleSize} buyers.</span>}
                     {exp.actualOutcome && (
                       <span style={{ display: "block", marginTop: "4px", color: "var(--ink)" }}>
                         Outcome: <strong>{exp.actualOutcome}</strong> {exp.interpretation && `— ${exp.interpretation}`}
                       </span>
                     )}
+                    {exp.resultOutcome && <span style={{ display: "block", marginTop: 4 }}>Measured result: <strong>{exp.resultOutcome}</strong> · Decision: <strong>{exp.decision?.replaceAll("_", " ") || "test more"}</strong></span>}
                   </div>
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "12px" }}>
@@ -1087,7 +1956,7 @@ export function ValidationView({
                     </span>
 
                     <div style={{ display: "flex", gap: "8px" }}>
-                      {onUpdateExperiment && !isComplete && (
+                      {onUpdateExperiment && (exp.status === "draft" || exp.status === "recommended") && (
                         <Button
                           type="button"
                           variant="secondary"
@@ -1110,17 +1979,12 @@ export function ValidationView({
                         </Button>
                       )}
 
-                      {onRecordExperimentResult && !isComplete && (
+                      {onRecordExperimentResult && (isRunning || exp.status === "needs_review") && (
                         <Button
                           type="button"
                           variant="primary"
                           style={{ fontSize: "11.5px", padding: "3px 10px" }}
-                          onClick={() =>
-                            setRecordExpResultModal({
-                              experimentId: exp.id,
-                              hypothesis: exp.hypothesis,
-                            })
-                          }
+                          onClick={() => openRecordExperimentModal(exp)}
                         >
                           Record Outcome
                         </Button>
@@ -1151,6 +2015,7 @@ export function ValidationView({
       )}
       {activeDrawerProspect && (
         <OutreachMessageDrawer
+          canEdit={canEdit}
           isOpen={Boolean(activeDrawerProspect)}
           prospect={activeDrawerProspect}
           message={matchedDrawerMessage}
@@ -1204,6 +2069,8 @@ export function ValidationView({
           pageTitle={firstPage?.headline || project.name}
           hypothesisStatement={project.currentHypothesis.statement}
           pricingSignal={firstPage?.pricingSignal || ""}
+          initialVisitors={firstPage?.visitorCount}
+          initialSignups={firstPage?.signupCount}
           isWorking={isWorking}
           onClose={() => setRecordLpMetricsModal(null)}
           onSubmit={async (payload) => {
@@ -1237,6 +2104,23 @@ export function ValidationView({
             className="form-grid"
           >
             <label>
+              <span>Prospect Quote (Optional — auto-detects classification)</span>
+              <textarea
+                rows={3}
+                value={replyQuoteText}
+                onChange={(e) => {
+                  const nextText = e.target.value;
+                  setReplyQuoteText(nextText);
+                  const detected = detectReplyLabelFromQuote(nextText);
+                  if (detected) {
+                    setReplyLabelSelect(detected);
+                  }
+                }}
+                placeholder="e.g. 'We struggle with this during month-end close. Let's talk Tuesday.'"
+              />
+            </label>
+
+            <label>
               <span>Response Classification</span>
               <select
                 value={replyLabelSelect}
@@ -1245,27 +2129,18 @@ export function ValidationView({
                 <option value="interview_accepted">Interview Accepted (High demand proof)</option>
                 <option value="pilot_interest">Pilot Interest (High WTP proof)</option>
                 <option value="price_concern">Price Concern (WTP friction / contradiction)</option>
+                <option value="timing_concern">Timing Concern / Not Now (Deferred demand)</option>
                 <option value="positive">General Positive (Warm signal)</option>
-                <option value="negative">Negative / Not interested</option>
+                <option value="negative">Negative / Not interested / Unsubscribe</option>
                 <option value="wrong_person">Wrong Person / Referral</option>
               </select>
-            </label>
-
-            <label>
-              <span>Prospect Quote (Optional)</span>
-              <textarea
-                rows={3}
-                value={replyQuoteText}
-                onChange={(e) => setReplyQuoteText(e.target.value)}
-                placeholder="e.g. 'We struggle with this during month-end close. Let's talk Tuesday.'"
-              />
             </label>
 
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
               <Button type="button" variant="secondary" onClick={() => setIngestReplyModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={isWorking}>
+              <Button type="submit" variant="primary" disabled={!canEdit || isWorking}>
                 Save Reply Signal
               </Button>
             </div>
@@ -1283,18 +2158,75 @@ export function ValidationView({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const fallbackDefaults = selectedResultExperiment
+                ? buildExperimentOutcomeDefaults(selectedResultExperiment, observedValue, observedSampleSize)
+                : { outcomeText: `${observedValue} of ${observedSampleSize} completed target action.`, interpretationText: "Recorded measured experiment result." };
               await onRecordExperimentResult(project.id, recordExpResultModal.experimentId, {
                 status: "complete",
-                actualOutcome: expOutcomeInput.trim(),
-                interpretation: expInterpretationInput.trim(),
+                actualOutcome: expOutcomeInput.trim() || fallbackDefaults.outcomeText,
+                interpretation: expInterpretationInput.trim() || fallbackDefaults.interpretationText,
+                observedValue,
+                observedSampleSize,
+                resultEvidenceKind,
+                sourceUrl: resultSourceUrl.trim() || undefined,
               });
               setRecordExpResultModal(null);
               setExpOutcomeInput("");
               setExpInterpretationInput("");
-              onNotice("Experiment outcome recorded and verified evidence created.");
+              onNotice("Measured result and its source were recorded. Review the decision on the project overview.");
             }}
             className="form-grid"
           >
+            {selectedResultExperiment?.decisionRule && <p style={{ margin: 0, color: "var(--muted)", fontSize: 12 }}>Predeclared: success ≥{selectedResultExperiment.decisionRule.successThreshold}; failure ≤{selectedResultExperiment.decisionRule.failureThreshold}; minimum {selectedResultExperiment.decisionRule.minimumSampleSize} buyers.</p>}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <label>
+                <span>Observed commitments or actions</span>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={observedValue}
+                  onChange={(event) => {
+                    const nextVal = Number(event.target.value);
+                    setObservedValue(nextVal);
+                    if (selectedResultExperiment) {
+                      const { outcomeText, interpretationText } = buildExperimentOutcomeDefaults(
+                        selectedResultExperiment,
+                        nextVal,
+                        observedSampleSize
+                      );
+                      setExpOutcomeInput(outcomeText);
+                      setExpInterpretationInput(interpretationText);
+                    }
+                  }}
+                />
+              </label>
+              <label>
+                <span>Buyers contacted or observed</span>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={observedSampleSize}
+                  onChange={(event) => {
+                    const nextSample = Number(event.target.value);
+                    setObservedSampleSize(nextSample);
+                    if (selectedResultExperiment) {
+                      const { outcomeText, interpretationText } = buildExperimentOutcomeDefaults(
+                        selectedResultExperiment,
+                        observedValue,
+                        nextSample
+                      );
+                      setExpOutcomeInput(outcomeText);
+                      setExpInterpretationInput(interpretationText);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 12 }}>Rule outcome: {measuredOutcome || "No structured rule"}. A source link is required before a passed test can recommend build.</p>
+            <label><span>What did you record?</span><select value={resultEvidenceKind} onChange={(event) => setResultEvidenceKind(event.target.value as EvidenceKind)}><option value="customer_statement">Customer said they would act</option><option value="observed_behavior">Observed customer action</option><option value="committed_value">Money, signed pilot, or other committed value</option></select></label>
+            <label><span>Result source link {resultEvidenceKind === "customer_statement" ? "(optional)" : "(required for build recommendation)"}</span><input type="url" value={resultSourceUrl} onChange={(event) => setResultSourceUrl(event.target.value)} placeholder="https://..." /></label>
             <label>
               <span>Actual Outcome</span>
               <textarea
@@ -1313,7 +2245,7 @@ export function ValidationView({
                 rows={2}
                 value={expInterpretationInput}
                 onChange={(e) => setExpInterpretationInput(e.target.value)}
-                placeholder="e.g. Strong demand verified; next step is pricing discovery."
+                placeholder="What does the result suggest, and what remains unknown?"
               />
             </label>
 
@@ -1321,8 +2253,8 @@ export function ValidationView({
               <Button type="button" variant="secondary" onClick={() => setRecordExpResultModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={isWorking}>
-                Save Outcome & Evidence
+              <Button type="submit" variant="primary" disabled={!canEdit || isWorking}>
+                Save measured result
               </Button>
             </div>
           </form>
@@ -1347,12 +2279,14 @@ export function ValidationView({
               <Button
                 type="button"
                 variant="primary"
-                disabled={isWorking}
+                disabled={!canSend || isWorking}
                 onClick={async () => {
+                  if (!canSend || !onApproveCampaign) return;
                   const targetId = confirmApproveBatchId;
                   setConfirmApproveBatchId(null);
                   if (targetId) {
-                    await onApproveCampaign(project.id, targetId);
+                    await onApproveCampaign?.(project.id, targetId);
+                    void refreshSubscription();
                     onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
                   }
                 }}
@@ -1362,6 +2296,75 @@ export function ValidationView({
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* Consolidated Validation Studio Drawer */}
+      {firstPage && (
+        <ValidationStudioDrawer
+          isOpen={isStudioDrawerOpen}
+          onClose={() => {
+            setIsStudioDrawerOpen(false);
+            setLiveStudioDraft({});
+          }}
+          initialTab={studioInitialTab}
+          projectName={project.name}
+          targetCustomer={project.targetCustomer}
+          currentHypothesis={project.currentHypothesis.statement}
+          initialHeadline={firstPage.headline}
+          initialSubheadline={firstPage.subheadline}
+          initialAudience={firstPage.audience || project.targetCustomer}
+          initialValueProposition={firstPage.valueProposition}
+          initialValuePropBullets={firstPage.valuePropBullets}
+          initialCta={firstPage.cta || defaultCta}
+          initialPricingSignal={firstPage.pricingSignal || defaultPricing}
+          initialTrustElements={firstPage.trustElements}
+          initialVariant="b2b"
+          onSaveContent={async (saved) => {
+            if (!onUpdateLandingPage) return;
+            await onUpdateLandingPage(project.id, firstPage.id, saved);
+            setLiveStudioDraft({});
+            onNotice("Landing page content updated successfully.");
+          }}
+          onApplySynthesis={async (customized) => {
+            if (isFreeTier) {
+              setIsStudioDrawerOpen(false);
+              setGateFeature("landing_pages_create");
+              return;
+            }
+            if (onUpdateLandingPage) {
+              await onUpdateLandingPage(project.id, firstPage.id, {
+                headline: customized.headline,
+                subheadline: customized.subheadline,
+                audience: customized.audience,
+                valueProposition: customized.valueProposition,
+                valuePropBullets: customized.narrativeStages,
+                cta: customized.cta,
+                pricingSignal: customized.pricingSignal,
+                trustElements: customized.trustElements,
+                state: firstPage.state || "draft",
+              });
+              void refreshSubscription();
+              setLiveStudioDraft({});
+              onNotice("Landing page visual narrative updated from context window.");
+            }
+          }}
+          onLiveChange={(draft) => {
+            setLiveStudioDraft(draft);
+          }}
+        />
+      )}
+
+      {gateFeature && (
+        <FeatureGateModal
+          isOpen={Boolean(gateFeature)}
+          feature={gateFeature}
+          currentTier={currentTier}
+          onClose={() => setGateFeature(null)}
+          onOpenUpgrade={(targetTier) => {
+            setGateFeature(null);
+            onNavigate?.(`/settings?upgrade=${targetTier || "builder"}`);
+          }}
+        />
       )}
     </div>
   );

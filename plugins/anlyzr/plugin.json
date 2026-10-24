@@ -1,0 +1,10 @@
+{
+  "name": "anlyzr",
+  "displayName": "Anlyzr Business Validation",
+  "description": "Business validation control plane: decompose startup ideas into testable hypotheses, run validation boards, check certainty scores, branch pivots, and export build specs.",
+  "suggestedPrompts": [
+    "Validate this business idea with Anlyzr: AI cold outreach for dentists",
+    "Check the validation verdict and certainty score for my current project in Anlyzr",
+    "Export the build specification for my validated project in Anlyzr"
+  ]
+}

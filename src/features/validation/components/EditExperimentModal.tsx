@@ -27,12 +27,15 @@ export function EditExperimentModal({
   const [expectedOutcome, setExpectedOutcome] = useState(experiment.expectedOutcome);
   const [targetLabel, setTargetLabel] = useState(experiment.metrics[0]?.label || "Target Conversion Rate");
   const [targetValue, setTargetValue] = useState(experiment.metrics[0]?.target || "10%");
+  const [successThreshold, setSuccessThreshold] = useState(experiment.decisionRule?.successThreshold ?? 3);
+  const [failureThreshold, setFailureThreshold] = useState(experiment.decisionRule?.failureThreshold ?? 0);
+  const [minimumSampleSize, setMinimumSampleSize] = useState(experiment.decisionRule?.minimumSampleSize ?? 10);
 
   if (!isOpen) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!hypothesis.trim() || !method.trim() || !audience.trim() || !expectedOutcome.trim()) return;
+    if (!hypothesis.trim() || !method.trim() || !audience.trim() || !expectedOutcome.trim() || successThreshold <= failureThreshold || minimumSampleSize < 1) return;
 
     await onSave({
       hypothesis: hypothesis.trim(),
@@ -41,6 +44,10 @@ export function EditExperimentModal({
       expectedOutcome: expectedOutcome.trim(),
       targetMetricLabel: targetLabel.trim() || undefined,
       targetMetricValue: targetValue.trim() || undefined,
+      successThreshold,
+      failureThreshold,
+      minimumSampleSize,
+      metricUnit: "count",
     });
 
     onNotice?.("Validation experiment updated.");
@@ -102,6 +109,12 @@ export function EditExperimentModal({
               placeholder="e.g. Cold email sequence (30 contacts)"
             />
           </label>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+          <label><span>Success if at least</span><input type="number" min={1} required value={successThreshold} onChange={(event) => setSuccessThreshold(Number(event.target.value))} /></label>
+          <label><span>Failure if at most</span><input type="number" min={0} required value={failureThreshold} onChange={(event) => setFailureThreshold(Number(event.target.value))} /></label>
+          <label><span>Minimum buyers</span><input type="number" min={1} required value={minimumSampleSize} onChange={(event) => setMinimumSampleSize(Number(event.target.value))} /></label>
         </div>
 
         <label>

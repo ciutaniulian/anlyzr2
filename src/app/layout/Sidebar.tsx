@@ -1,27 +1,20 @@
-import {
-  Activity,
-  Boxes,
-  CheckCircle2,
-  ChevronDown,
-  FileText,
-  GitBranch,
-  Home,
-  Search,
-  Settings,
-  ShieldAlert,
-  Sparkles,
-  Users,
-} from "lucide-react";
+import { Boxes, ChevronDown, Home, Search, Settings } from "lucide-react";
+import type { Ref } from "react";
 import type { BusinessProject } from "../../domain/project";
+import type { AuthUser } from "../../domain/auth";
 import type { Subscription } from "../../domain/subscription";
 import type { Route } from "../routes";
+import { DropdownSelect } from "../../components/ui/DropdownSelect";
 
 interface SidebarProps {
   route: Route;
   projects: BusinessProject[];
   activeProject?: BusinessProject;
   subscription: Subscription | null;
+  user?: AuthUser | null;
   isNavOpen: boolean;
+  isMobile?: boolean;
+  navRef?: Ref<HTMLElement>;
   onNavigate: (path: string) => void;
   onCommandOpen?: () => void;
 }
@@ -31,19 +24,24 @@ export function Sidebar({
   projects,
   activeProject,
   subscription,
+  user,
   isNavOpen,
+  isMobile = false,
+  navRef,
   onNavigate,
   onCommandOpen,
 }: SidebarProps) {
-  const creditsRemaining = subscription?.creditsRemaining ?? 850;
-  const creditsTotal = subscription?.creditsTotal ?? 1000;
-  const creditPercent = Math.round((creditsRemaining / creditsTotal) * 100);
+  const creditsRemaining = subscription?.creditsRemaining ?? 25;
+  const creditsTotal = subscription?.creditsTotal ?? 25;
+  const creditPercent = creditsTotal > 0 ? Math.round((creditsRemaining / creditsTotal) * 100) : 0;
 
   // Target project resolution outside JSX
   const currentProject = activeProject || (route.name === "project" ? projects.find((p) => p.id === route.projectId) : undefined);
 
   return (
-    <aside className={`sidebar ${isNavOpen ? "is-open" : ""}`} aria-label="Workspace navigation">
+    <aside id="workspace-navigation" ref={navRef} className={`sidebar ${isNavOpen ? "is-open" : ""}`}
+      aria-label="Workspace navigation" inert={isMobile && !isNavOpen}
+      role={isMobile && isNavOpen ? "dialog" : undefined} aria-modal={isMobile && isNavOpen ? true : undefined}>
       {/* Top Brand & Workspace Switcher */}
       <div className="sidebar-header-wrapper">
         <button
@@ -55,7 +53,7 @@ export function Sidebar({
           <div className="workspace-switcher-brand">
             <div className="workspace-logo-mark">A</div>
             <div className="workspace-switcher-info">
-              <span className="workspace-title">Analyzr OS</span>
+              <span className="workspace-title">Anlyzr OS</span>
               <small className="workspace-subtitle">Validation Workspace</small>
             </div>
           </div>
@@ -77,7 +75,7 @@ export function Sidebar({
           className={route.name === "projects" ? "nav-item is-active" : "nav-item"}
           onClick={() => onNavigate("/projects")}
         >
-          <Boxes size={16} /> Business Scenarios
+          <Boxes size={16} /> Projects
         </button>
         <button
           type="button"
@@ -89,65 +87,33 @@ export function Sidebar({
         </button>
       </nav>
 
-      {/* Validation Suite Section (Active project tools or prompt to select scenario) */}
-      <section className="sidebar-section" aria-label="Validation Suite">
+      {/* The project itself is selected here; its sections live in the project page. */}
+      <section className="sidebar-section" aria-label="Current project">
         <header className="sidebar-section-header">
-          <span>{currentProject ? `Active: ${currentProject.name}` : "Validation Tools"}</span>
+          <span>{currentProject ? "Current project" : "Validation tools"}</span>
         </header>
 
         <div className="sidebar-project-suite">
           {currentProject ? (
-            <>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "overview" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}`)}
-              >
-                <Activity size={15} /> Overview <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>1</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "research" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/research`)}
-              >
-                <Sparkles size={15} /> Market Research <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>2</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "evidence" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/evidence`)}
-              >
-                <CheckCircle2 size={15} /> Evidence Ledger <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>3</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "validate" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/validate`)}
-              >
-                <Users size={15} /> Validation Suite <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>4</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "branches" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/branches`)}
-              >
-                <GitBranch size={15} /> Hypothesis Branches <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>5</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "diagnosis" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/diagnosis`)}
-              >
-                <ShieldAlert size={15} /> Business Health <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>6</kbd>
-              </button>
-              <button
-                type="button"
-                className={route.name === "project" && route.tab === "history" ? "nav-item is-active" : "nav-item"}
-                onClick={() => onNavigate(`/projects/${currentProject.id}/history`)}
-              >
-                <FileText size={15} /> Event History <kbd className="kbd-badge" style={{ marginLeft: "auto", opacity: 0.7 }}>7</kbd>
-              </button>
-            </>
+            <div style={{ padding: "0 4px", minWidth: 0, width: "100%", boxSizing: "border-box" }}>
+              <DropdownSelect
+                ariaLabel="Switch project"
+                value={currentProject.id}
+                onChange={(projId) => onNavigate(`/projects/${projId}`)}
+                variant="default"
+                options={projects.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  badge: `${p.confidence ?? 35}%`,
+                  badgeColor: (p.confidence ?? 35) >= 70 ? "#34c759" : "#0071e3",
+                }))}
+                footerAction={{
+                  label: "Browse all scenarios",
+                  icon: <Boxes size={14} />,
+                  onClick: () => onNavigate("/projects"),
+                }}
+              />
+            </div>
           ) : (
             <div className="sidebar-no-active-project" style={{ padding: "10px 12px", background: "var(--surface-subtle)", borderRadius: "var(--radius)", border: "1px dashed var(--line)" }}>
               <small style={{ color: "var(--muted)", display: "block", marginBottom: "8px", fontSize: "11.5px" }}>
@@ -166,10 +132,10 @@ export function Sidebar({
         </div>
       </section>
 
-      {/* Business Scenarios Recents */}
-      <section className="sidebar-section" aria-label="Recent Scenarios">
+      {/* Keep the full recent-project list on global pages; project pages use the selector above. */}
+      {!currentProject && <section className="sidebar-section" aria-label="Recent Projects">
         <header className="sidebar-section-header">
-          <span>Recent Scenarios</span>
+          <span>Recent Projects</span>
           <button
             type="button"
             className="sidebar-section-action"
@@ -185,7 +151,7 @@ export function Sidebar({
               <button
                 type="button"
                 key={project.id}
-                className={activeProject?.id === project.id ? "project-link is-active" : "project-link"}
+                className="project-link"
                 onClick={() => onNavigate(`/projects/${project.id}`)}
               >
                 <div>
@@ -202,7 +168,7 @@ export function Sidebar({
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
       {/* Subscription & User Profile Footer */}
       <footer className="sidebar-footer">
@@ -214,10 +180,10 @@ export function Sidebar({
         >
           <div className="subscription-row">
             <span className="subscription-plan-title">
-              {subscription?.tier ?? "pro"} Plan
+              {subscription?.tier ?? "free"} Plan
             </span>
             <strong className="subscription-credits-count">
-              {creditsRemaining}/{creditsTotal} credits
+              {creditsRemaining}/{creditsTotal} daily credits
             </strong>
           </div>
           <div className="subscription-meter-bar">
@@ -231,9 +197,9 @@ export function Sidebar({
         {/* User Profile & Settings Quick Action */}
         <div className="user-profile-bar">
           <div className="user-profile-info">
-            <div className="user-avatar">A</div>
+            <div className="user-avatar">{user?.name?.charAt(0).toUpperCase() ?? "A"}</div>
             <div>
-              <strong className="user-name">Analyzr Demo</strong>
+              <strong className="user-name">{user?.name ?? "Workspace"}</strong>
               <span className="user-workspace-tag">Validation Workspace</span>
             </div>
           </div>
@@ -251,4 +217,3 @@ export function Sidebar({
     </aside>
   );
 }
-

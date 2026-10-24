@@ -60,6 +60,7 @@ export interface Prospect {
   reasonForFit: string;
   probablePain: string;
   suggestedBuyer: string;
+  recipientEmail?: string | null;
   contacts: Contact[];
   state: ProspectState;
   verificationState: "synthetic" | "needs_review" | "verified" | "failed";
@@ -76,7 +77,7 @@ export interface Campaign {
   tone: "direct" | "curious" | "operator" | "technical";
   batchSize: number;
   exclusions: string[];
-  status: "draft" | "ready" | "approved" | "paused" | "complete";
+  status: "draft" | "ready" | "approved" | "dispatching" | "needs_review" | "failed" | "paused" | "complete";
   readyProspectIds: string[];
   needsReviewProspectIds: string[];
   rejectedProspectIds: string[];

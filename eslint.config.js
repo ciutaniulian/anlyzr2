@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import globals from "globals";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -10,18 +11,19 @@ export default tseslint.config(
       "dist/**",
       "node_modules/**",
       ".agents/**",
+      "plugins/**",
       "graphify-out/**",
       "scratch/**",
       "output/**",
       ".playwright-cli/**",
-      "src/components/**",
-      "src/types/analysis.ts",
-      "src/data/mockAnalyses.ts",
-      "src/services/analysisService.ts",
     ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  {
+    files: ["scripts/**/*.{js,mjs,ts}"],
+    languageOptions: { globals: globals.node },
+  },
   {
     files: ["src/**/*.{ts,tsx}"],
     plugins: {

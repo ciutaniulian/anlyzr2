@@ -9,6 +9,8 @@ import {
   recordLandingPageMetrics,
   resetMockState,
   updateExperimentStatus,
+  updateExperiment,
+  updateSubscription,
   updateValidationCategory,
 } from "./projectService";
 
@@ -35,6 +37,14 @@ describe("Frontend Domain Learning Loop Integration", () => {
     expect(campaign.readyProspectIds).toContain("pros-b2b-1");
     expect(campaign.needsReviewProspectIds).toContain("pros-b2b-2");
     expect(campaign.rejectedProspectIds).toContain("pros-b2b-3");
+
+    // Free tier is blocked
+    await expect(approveCampaign("proj-b2b", campaign.id)).rejects.toThrow(
+      "Sending outreach emails requires a Pro plan or higher."
+    );
+
+    // Upgrade to Pro
+    await updateSubscription("pro");
 
     const updated = await approveCampaign("proj-b2b", campaign.id);
     const p1 = updated.prospects.find((p) => p.id === "pros-b2b-1");
@@ -75,6 +85,7 @@ describe("Frontend Domain Learning Loop Integration", () => {
 
   it("Experiment result loop: recording experiment outcome generates claim/evidence and updates verdict", async () => {
     resetMockState();
+    await updateExperiment("proj-fresh", "exp-fresh-landing", { successThreshold: 30, failureThreshold: 5, minimumSampleSize: 100, metricUnit: "count" });
     await updateExperimentStatus("proj-fresh", "exp-fresh-landing", "running");
     const updated = await recordExperimentResult("proj-fresh", "exp-fresh-landing", {
       actualOutcome: "45 waitlist signups from 320 targeted student visits",
@@ -82,6 +93,10 @@ describe("Frontend Domain Learning Loop Integration", () => {
       interpretation: "High student demand confirmed before housing lottery.",
       dimension: "demand",
       evidenceStrength: "strong",
+      observedValue: 45,
+      observedSampleSize: 320,
+      resultEvidenceKind: "observed_behavior",
+      sourceUrl: "https://example.com/waitlist-report",
     });
 
     const exp = updated.experiments.find((e) => e.id === "exp-fresh-landing");
@@ -108,7 +123,7 @@ describe("Frontend Domain Learning Loop Integration", () => {
     });
 
     const hyp = updated.hypotheses.find((h) => h.id === hypId);
-    expect(hyp?.status).toBe("supported");
+    expect(hyp?.status).toBe("untested");
     expect(hyp?.supportingEvidenceIds.length).toBeGreaterThan(0);
     expect(updated.confidence).toBeGreaterThan(initial!.confidence);
   });

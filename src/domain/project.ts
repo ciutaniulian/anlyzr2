@@ -1,6 +1,8 @@
 import type { Campaign, IcpProfile, OutreachMessage, Prospect, ReplyInsight, ValidationRoute } from "./demand";
 import type { Claim, Evidence, EvidenceScore, Source } from "./evidence";
 import type { Experiment, ValidationLandingPage } from "./experiment";
+import type { CustomDomain } from "../types/customDomain";
+import type { SubscriptionTier } from "./subscription";
 
 export type ProjectStage =
   | "idea"
@@ -15,6 +17,30 @@ export type ProjectStage =
 
 export type DecisionState = "research_more" | "test_demand" | "build" | "pivot" | "pause" | "stop";
 
+/** The subject belongs to a project, not a user: one person can analyze either. */
+export type AnalysisSubjectType = "IDEA" | "EXISTING_BUSINESS";
+export type AnalysisGoal =
+  | "FIND_GROWTH_OPPORTUNITIES"
+  | "ENTER_NEW_MARKET"
+  | "LAUNCH_NEW_PRODUCT"
+  | "VALIDATE_DEMAND"
+  | "ANALYZE_POSITIONING"
+  | "ANALYZE_COMPETITION"
+  | "OTHER";
+
+export interface AnalysisContext {
+  subjectType: AnalysisSubjectType;
+  subjectDescription: string;
+  primaryGoal: AnalysisGoal;
+  businessName?: string;
+  website?: string;
+  geography?: string;
+  /** Context stated by the user; never treated as public research. */
+  userProvidedEvidence?: string[];
+  /** Public material retrieved by a research provider, not confirmed company fact. */
+  externallyDiscoveredEvidence?: string[];
+}
+
 export type HypothesisCategory = "problem" | "demand" | "willingness_to_pay" | "acquisition" | "positioning";
 export type HypothesisStatus = "untested" | "weak" | "supported" | "contradicted" | "invalidated";
 export type AutonomousValidationGoal =
@@ -22,7 +48,7 @@ export type AutonomousValidationGoal =
   | "find_strongest_positioning"
   | "stress_test_business_model"
   | "explore_pivot_options";
-export type AutonomousValidationStatus = "queued" | "running" | "completed" | "stopped";
+export type AutonomousValidationStatus = "queued" | "running" | "completed" | "failed" | "stopped";
 export type AutonomousValidationStage =
   | "decomposition"
   | "assumptions"
@@ -44,6 +70,8 @@ export interface BusinessHypothesis {
   contradictingEvidenceIds: string[];
   relatedExperimentIds: string[];
   unresolvedQuestion: string;
+  riskiest?: boolean;
+  riskRationale?: string;
   changedFromParent?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -59,7 +87,7 @@ export interface DecisionProvenance {
 
 export interface MarketAnalysis {
   description: string;
-  maturity: "nascent" | "growing" | "mature" | "contracting";
+  maturity: "unknown" | "nascent" | "growing" | "mature" | "contracting";
   trendDirection: "up" | "flat" | "down" | "unclear";
   signals: string[];
   risks: string[];
@@ -121,6 +149,7 @@ export interface Branch {
   parentBranchId?: string;
   name: string;
   reason: string;
+  strategicIntent?: string;
   assumptionsChanged: string[];
   changedTargetCustomer?: string;
   changedValueProposition?: string;
@@ -130,6 +159,8 @@ export interface Branch {
   status: "active" | "testing" | "promoted" | "rejected" | "paused";
   confidence: number;
   createdAt?: string;
+  supportingExperimentId?: string;
+  supportingEvidenceId?: string;
 }
 
 export interface AutonomousValidationRun {
@@ -149,7 +180,7 @@ export interface AutonomousValidationRun {
   recommendedNextAction?: string;
   recommendedDecision?: DecisionState;
   recommendedNextExperiment?: string;
-  evidenceStatus: "mock_unverified";
+  evidenceStatus: "mock_unverified" | "unverified";
 }
 
 export interface MarketingIteration {
@@ -184,10 +215,18 @@ export interface TimelineEvent {
 
 export interface BusinessProject {
   id: string;
+  /** Owner of the workspace containing this project, supplied by the API. */
+  workspaceOwnerId?: string;
+  /** Current plan of the project's billing owner, supplied by the API. */
+  effectiveTier?: SubscriptionTier;
   name: string;
   originalIdea: string;
   targetCustomer: string;
+  /** Optional so existing serialized projects remain valid as IDEA projects. */
+  analysisContext?: AnalysisContext;
   currentHypothesis: BusinessHypothesis;
+  /** Optional for legacy Idea projects; fall back to currentHypothesis when absent. */
+  riskiestHypothesisId?: string;
   hypotheses: BusinessHypothesis[];
   stage: ProjectStage;
   decision: DecisionState;
@@ -210,11 +249,13 @@ export interface BusinessProject {
   sources: Source[];
   experiments: Experiment[];
   landingPages: ValidationLandingPage[];
+  customDomains?: CustomDomain[];
   icp?: IcpProfile;
   prospects: Prospect[];
   outreachMessages: OutreachMessage[];
   campaigns: Campaign[];
   replyInsights: ReplyInsight[];
+  replySynthesis?: { summary: string; ideaAdjustment: string; replyCount: number };
   branches: Branch[];
   autonomousRuns?: AutonomousValidationRun[];
   marketingIterations: MarketingIteration[];
@@ -223,11 +264,19 @@ export interface BusinessProject {
   updatedAt: string;
   isArchived?: boolean;
   archivedAt?: string;
-  synthetic: true;
+  synthetic: boolean;
 }
 
 export interface ProjectDraft {
   idea: string;
   targetCustomer: string;
+  workspaceOwnerId?: string;
   categoryHint?: string;
+  category?: string;
+  subjectType?: AnalysisSubjectType;
+  businessName?: string;
+  website?: string;
+  description?: string;
+  geography?: string;
+  primaryGoal?: AnalysisGoal;
 }

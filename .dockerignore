@@ -1,0 +1,18 @@
+# Git metadata, local configuration, and generated output are not build inputs.
+.git
+.github
+.agents
+.env
+.env.*
+node_modules
+dist
+graphify-out
+backend
+output
+test-results
+scratch
+*.pem
+*.key
+*.p12
+*.pfx
+secrets

@@ -2,6 +2,7 @@ import type { BusinessProject, DecisionState, ProjectStage } from "../../domain/
 import type { SubscriptionTier } from "../../domain/subscription";
 
 export function decisionLabel(decision: DecisionState) {
+  if (decision === "test_demand") return "TEST MORE";
   return decision.replaceAll("_", " ").toUpperCase();
 }
 
@@ -21,5 +22,5 @@ export function tierCopy(tier: SubscriptionTier) {
   if (tier === "free") return "Basic research and limited synthetic scenarios.";
   if (tier === "builder") return "Landing pages, experiments, exports, and deeper research.";
   if (tier === "pro") return "Demand validation, prospects, outreach, and reply analysis.";
-  return "Shared workspaces, collaboration, and client workflows.";
+  return "Shared Team workspace, Pro workflows, and 2,500 daily credits.";
 }

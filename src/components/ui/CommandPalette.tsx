@@ -21,7 +21,7 @@ import { useScrollLock } from "../../hooks/useScrollLock";
 interface CommandItem {
   id: string;
   label: string;
-  category: "Active Project" | "Navigation" | "Projects" | "Actions";
+  category: "Quick Actions" | "Lifecycle Stages" | "Project Views" | "Active Project" | "Navigation" | "Projects" | "Actions";
   path: string;
   icon: React.ReactNode;
   shortcut?: string;
@@ -51,69 +51,112 @@ export function CommandPalette({
   const allCommands = useMemo<CommandItem[]>(() => {
     const items: CommandItem[] = [];
 
-    // 1. If an active project is present, rank its tabs at the very top!
+    // 1. Lifecycle Stages for the active project with shortcuts 1-4
     if (activeProject) {
       items.push(
         {
-          id: `p-${activeProject.id}-overview`,
-          label: `${activeProject.name} — Overview`,
-          category: "Active Project",
+          id: `p-${activeProject.id}-stage-strategy`,
+          label: `${activeProject.name} — 1. Overview & Strategy`,
+          category: "Lifecycle Stages",
           path: `/projects/${activeProject.id}`,
           icon: <Activity size={15} />,
           shortcut: "1",
         },
         {
-          id: `p-${activeProject.id}-research`,
-          label: `${activeProject.name} — Market Research`,
-          category: "Active Project",
-          path: `/projects/${activeProject.id}/research`,
-          icon: <Sparkles size={15} />,
+          id: `p-${activeProject.id}-stage-discovery`,
+          label: `${activeProject.name} — 2. Evidence & Market Discovery`,
+          category: "Lifecycle Stages",
+          path: `/projects/${activeProject.id}/evidence`,
+          icon: <CheckCircle2 size={15} />,
           shortcut: "2",
         },
         {
-          id: `p-${activeProject.id}-evidence`,
-          label: `${activeProject.name} — Evidence Ledger`,
-          category: "Active Project",
-          path: `/projects/${activeProject.id}/evidence`,
-          icon: <CheckCircle2 size={15} />,
+          id: `p-${activeProject.id}-stage-validation`,
+          label: `${activeProject.name} — 3. Validation & Experiments`,
+          category: "Lifecycle Stages",
+          path: `/projects/${activeProject.id}/board`,
+          icon: <Users size={15} />,
           shortcut: "3",
         },
         {
-          id: `p-${activeProject.id}-validate`,
-          label: `${activeProject.name} — Validation Suite`,
-          category: "Active Project",
+          id: `p-${activeProject.id}-stage-verdict`,
+          label: `${activeProject.name} — 4. Verdict & Dossier`,
+          category: "Lifecycle Stages",
+          path: `/projects/${activeProject.id}/dossier`,
+          icon: <FileText size={15} />,
+          shortcut: "4",
+        }
+      );
+
+      // 2. Direct jumps for all 9 individual project views
+      items.push(
+        {
+          id: `p-${activeProject.id}-view-overview`,
+          label: `${activeProject.name} — Overview`,
+          category: "Project Views",
+          path: `/projects/${activeProject.id}`,
+          icon: <Activity size={15} />,
+        },
+        {
+          id: `p-${activeProject.id}-view-research`,
+          label: `${activeProject.name} — Market Research`,
+          category: "Project Views",
+          path: `/projects/${activeProject.id}/research`,
+          icon: <Sparkles size={15} />,
+        },
+        {
+          id: `p-${activeProject.id}-view-evidence`,
+          label: `${activeProject.name} — Evidence Ledger`,
+          category: "Project Views",
+          path: `/projects/${activeProject.id}/evidence`,
+          icon: <CheckCircle2 size={15} />,
+        },
+        {
+          id: `p-${activeProject.id}-view-validate`,
+          label: `${activeProject.name} — Active Experiments & Studio`,
+          category: "Project Views",
           path: `/projects/${activeProject.id}/validate`,
           icon: <Users size={15} />,
-          shortcut: "4",
         },
         {
-          id: `p-${activeProject.id}-branches`,
+          id: `p-${activeProject.id}-view-board`,
+          label: `${activeProject.name} — Validation Board Courtroom`,
+          category: "Project Views",
+          path: `/projects/${activeProject.id}/board`,
+          icon: <Activity size={15} />,
+        },
+        {
+          id: `p-${activeProject.id}-view-branches`,
           label: `${activeProject.name} — Hypothesis Branches`,
-          category: "Active Project",
+          category: "Project Views",
           path: `/projects/${activeProject.id}/branches`,
           icon: <GitBranch size={15} />,
-          shortcut: "5",
         },
         {
-          id: `p-${activeProject.id}-diagnosis`,
+          id: `p-${activeProject.id}-view-diagnosis`,
           label: `${activeProject.name} — Business Diagnosis`,
-          category: "Active Project",
+          category: "Project Views",
           path: `/projects/${activeProject.id}/diagnosis`,
           icon: <ShieldAlert size={15} />,
-          shortcut: "6",
         },
         {
-          id: `p-${activeProject.id}-history`,
-          label: `${activeProject.name} — Event History`,
-          category: "Active Project",
+          id: `p-${activeProject.id}-view-dossier`,
+          label: `${activeProject.name} — Audited Dossier Memo`,
+          category: "Project Views",
+          path: `/projects/${activeProject.id}/dossier`,
+          icon: <FileText size={15} />,
+        },
+        {
+          id: `p-${activeProject.id}-view-history`,
+          label: `${activeProject.name} — Audit Timeline History`,
+          category: "Project Views",
           path: `/projects/${activeProject.id}/history`,
           icon: <FileText size={15} />,
-          shortcut: "7",
         }
       );
     }
 
-    // 2. Global Actions & Navigation
+    // 2. Global Navigation & Actions (grouped contiguously to prevent duplicate category headers)
     items.push(
       {
         id: "nav-home",
@@ -124,10 +167,17 @@ export function CommandPalette({
       },
       {
         id: "nav-projects",
-        label: "Go to Business Scenarios",
+        label: "Go to Projects",
         category: "Navigation",
         path: "/projects",
         icon: <Boxes size={15} />,
+      },
+      {
+        id: "nav-settings",
+        label: "Go to Settings & Subscription",
+        category: "Navigation",
+        path: "/settings",
+        icon: <Settings size={15} />,
       },
       {
         id: "nav-new",
@@ -136,13 +186,30 @@ export function CommandPalette({
         path: "/onboarding",
         icon: <Plus size={15} />,
       },
-      {
-        id: "nav-settings",
-        label: "Go to Settings & Subscription",
-        category: "Navigation",
-        path: "/settings",
-        icon: <Settings size={15} />,
-      }
+      ...(activeProject ? [
+        {
+          id: "action-evidence-quick",
+          label: `${activeProject.name} — Quick Capture Evidence`,
+          category: "Actions" as const,
+          path: `/projects/${activeProject.id}/evidence?quick=true`,
+          icon: <Plus size={15} />,
+          shortcut: "E",
+        },
+        {
+          id: "action-board-run",
+          label: `${activeProject.name} — Run AI Validation Board`,
+          category: "Actions" as const,
+          path: `/projects/${activeProject.id}/board`,
+          icon: <Activity size={15} />,
+        },
+        {
+          id: "action-dossier-review",
+          label: `${activeProject.name} — Review & Export Dossier`,
+          category: "Actions" as const,
+          path: `/projects/${activeProject.id}/dossier`,
+          icon: <FileText size={15} />,
+        }
+      ] : [])
     );
 
     // 3. Search other projects
@@ -222,11 +289,13 @@ export function CommandPalette({
         style={{
           maxWidth: "560px",
           width: "100%",
-          borderRadius: "14px",
+          borderRadius: "20px",
           overflow: "hidden",
-          background: "var(--surface-solid, #ffffff)",
-          boxShadow: "0 24px 64px rgba(0, 0, 0, 0.2)",
-          border: "1px solid var(--line)",
+          background: "rgba(255, 255, 255, 0.88)",
+          backdropFilter: "blur(32px) saturate(190%)",
+          WebkitBackdropFilter: "blur(32px) saturate(190%)",
+          boxShadow: "0 24px 60px rgba(0, 0, 0, 0.18)",
+          border: "1px solid rgba(255, 255, 255, 0.9)",
         }}
       >
         <div
@@ -298,6 +367,11 @@ export function CommandPalette({
                 )}
                 <button
                   type="button"
+                  ref={(el) => {
+                    if (isSelected && el && typeof el.scrollIntoView === "function") {
+                      el.scrollIntoView({ block: "nearest" });
+                    }
+                  }}
                   className={isSelected ? "is-selected" : ""}
                   onMouseEnter={() => setSelectedIndex(index)}
                   onClick={() => {

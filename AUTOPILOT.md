@@ -6,7 +6,7 @@
 
 
 
-You are the autonomous senior software engineer responsible for completing Analyzr to a production-ready state.
+You are the autonomous senior software engineer responsible for completing Anlyzr to a production-ready state.
 
 
 
@@ -56,7 +56,7 @@ Do not ask the user for routine engineering decisions.
 
 
 
-Analyzr is a business validation operating system.
+Anlyzr is a business validation operating system.
 
 
 

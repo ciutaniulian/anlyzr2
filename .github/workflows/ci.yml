@@ -1,32 +1,165 @@
-name: CI
+﻿name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 jobs:
   frontend:
+    name: Frontend — Typecheck, Build & Test
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build (production)
+        run: npm run build
+        env:
+          VITE_APP_MODE: production
+
+      - name: Test
+        run: npm test
+        env:
+          VITE_APP_MODE: test
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser journeys across five viewport sizes
+        run: npm run e2e
+        env:
+          VITE_APP_MODE: demo
+
+      - name: Validate local Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+        env:
+          POSTGRES_PASSWORD: local-ci-config-check-password
+          JWT_SECRET: local-ci-config-check-jwt-secret-at-least-32-bytes
+
+      - name: Validate production Nginx configuration
+        run: |
+          docker build -t anlyzr-frontend:ci .
+          docker run --rm --add-host backend:127.0.0.1 anlyzr-frontend:ci nginx -t
+
+      - name: Validate local sandbox staging configuration
+        run: |
+          npm run staging:init
+          npm run staging:check
+          docker compose --project-name anlyzr-staging --env-file .env.staging -f docker-compose.yml -f docker-compose.staging.yml config --quiet
+        env:
+          STRIPE_API_KEY: sk_test_ciFixture
+          STRIPE_WEBHOOK_SECRET: whsec_ciFixture
+          STRIPE_PRICE_BUILDER_MONTHLY: price_BM
+          STRIPE_PRICE_BUILDER_YEARLY: price_BY
+          STRIPE_PRICE_PRO_MONTHLY: price_PM
+          STRIPE_PRICE_PRO_YEARLY: price_PY
+          STRIPE_PRICE_TEAM_MONTHLY: price_TM
+          STRIPE_PRICE_TEAM_YEARLY: price_TY
+          EMAIL_FROM: sender@example.test
+          SENDGRID_API_KEY: ciEmailFixture
+          ANLYZR_BOARD_OPENAI_API_KEY: ciOpenaiFixture
+          TAVILY_API_KEY: ciSearchFixture
+
+  backend:
+    name: Backend — Build & Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anlyzr_test
+          POSTGRES_USER: anlyzr
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+
+      - name: Build and test
+        working-directory: backend
+        run: mvn -B verify
+        env:
+          SPRING_PROFILES_ACTIVE: test
+          DATABASE_URL: jdbc:postgresql://localhost:5432/anlyzr_test
+          DATABASE_USERNAME: anlyzr
+          DATABASE_PASSWORD: testpassword
+          JWT_SECRET: test-jwt-secret-for-ci-minimum-32-chars-long
+          CORS_ALLOWED_ORIGINS: http://localhost:3000
+
+  fullstack:
+    name: Browser API contract and PostgreSQL persistence
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anlyzr_e2e
+          POSTGRES_USER: anlyzr
+          POSTGRES_PASSWORD: local-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
-
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
+          java-version: "21"
           distribution: temurin
-          java-version: '21'
           cache: maven
-      - run: mvn -B verify
-        working-directory: backend
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify local PostgreSQL client
+        run: psql --version
+      - name: Verify browser to API contracts and persisted project
+        run: npm run test:fullstack
+        env:
+          ANLYZR_E2E_MANAGED_POSTGRES: "true"
+          ANLYZR_E2E_DATABASE: postgres
+          ANLYZR_E2E_POSTGRES_CLIENT: psql
+          ANLYZR_E2E_POSTGRES_DB: anlyzr_e2e
+          ANLYZR_E2E_POSTGRES_USER: anlyzr
+          ANLYZR_E2E_POSTGRES_PASSWORD: local-ci-password
+          ANLYZR_E2E_POSTGRES_HOST: 127.0.0.1
+          ANLYZR_E2E_POSTGRES_PORT: "5432"
+          SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/anlyzr_e2e
+          SPRING_DATASOURCE_USERNAME: anlyzr
+          SPRING_DATASOURCE_PASSWORD: local-ci-password
+          CORS_ALLOWED_ORIGINS: http://127.0.0.1:5173

@@ -1,11 +1,15 @@
 import {
   CheckCircle2,
+  CheckSquare,
+  Link2,
   Plus,
+  Square,
+  Zap,
   XCircle,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BusinessProject } from "../../domain/project";
-import type { Evidence, EvidenceDimension, EvidenceStatus, Source } from "../../domain/evidence";
+import { EVIDENCE_KIND_LABELS, type Evidence, type EvidenceDimension, type Source } from "../../domain/evidence";
 import type { AddEvidencePayload } from "../../services/contracts";
 import { FilterBar } from "../../components/ui/FilterBar";
 import { Modal } from "../../components/ui/Modal";
@@ -13,6 +17,7 @@ import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { EvidenceSourceDrawer } from "../../components/ui/EvidenceSourceDrawer";
+import { AddEvidenceModal } from "./components/AddEvidenceModal";
 
 interface EvidenceLedgerViewProps {
   project: BusinessProject;
@@ -39,6 +44,31 @@ type DimensionFilter =
 
 type RelationshipFilter = "all" | "supports" | "contradicts";
 
+function inferQuickRelationship(text: string): "supports" | "contradicts" {
+  const lower = text.toLowerCase();
+  if (/(?:\bwon't\b|\bwont\b|\bexpensive\b|\balready use\b|\bno budget\b|\bnot interested\b)/.test(lower)) {
+    return "contradicts";
+  }
+  return "supports";
+}
+
+function resolveQuickHypothesisId(project: BusinessProject, dimension: EvidenceDimension): string {
+  const categoryMap: Record<EvidenceDimension, string> = {
+    customer_problem: "problem",
+    demand: "demand",
+    willingness_to_pay: "willingness_to_pay",
+    differentiation: "positioning",
+    acquisition: "acquisition",
+    economics: "willingness_to_pay",
+    market: "demand",
+  };
+  const targetCategory = categoryMap[dimension];
+  const matched = project.hypotheses?.find(
+    (h) => h.category === targetCategory || (h.category as string) === dimension
+  );
+  return matched?.id ?? project.currentHypothesis.id;
+}
+
 export function EvidenceLedgerView({
   project,
   isWorking,
@@ -50,6 +80,20 @@ export function EvidenceLedgerView({
   const [activeDimension, setActiveDimension] = useState<DimensionFilter>("all");
   const [relationshipFilter, setRelationshipFilter] = useState<RelationshipFilter>("all");
 
+  // Multi-select batch operations state
+  const [selectedClaimIds, setSelectedClaimIds] = useState<Set<string>>(new Set());
+  const [batchHypothesisId, setBatchHypothesisId] = useState<string>(project.hypotheses?.[0]?.id ?? "");
+  const [batchRelationship, setBatchRelationship] = useState<"supports" | "contradicts">("supports");
+  const [isBatchLinking, setIsBatchLinking] = useState(false);
+
+  // Quick Capture Bar state
+  const quickInputRef = useRef<HTMLInputElement>(null);
+  const [quickSummary, setQuickSummary] = useState("");
+  const [quickDimension, setQuickDimension] = useState<EvidenceDimension>("customer_problem");
+  const [quickRelationship, setQuickRelationship] = useState<"supports" | "contradicts">("supports");
+  const [quickSourceTitle, setQuickSourceTitle] = useState("");
+  const [isQuickLogging, setIsQuickLogging] = useState(false);
+
   // Drawer state
   const [drawerEvidence, setDrawerEvidence] = useState<Evidence | null>(null);
   const [drawerSource, setDrawerSource] = useState<Source | null>(null);
@@ -60,18 +104,37 @@ export function EvidenceLedgerView({
   const [attachHypothesisId, setAttachHypothesisId] = useState<string>(project.hypotheses?.[0]?.id ?? "");
   const [attachRelationship, setAttachRelationship] = useState<"supports" | "contradicts">("supports");
 
-  // Form State
-  const [claimText, setClaimText] = useState("");
-  const [dimension, setDimension] = useState<EvidenceDimension>("customer_problem");
-  const [summary, setSummary] = useState("");
-  const [sourceTitle, setSourceTitle] = useState("");
-  const [sourceType, setSourceType] = useState<AddEvidencePayload["sourceType"]>("interview");
-  const [sourcePublisher, setSourcePublisher] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [status, setStatus] = useState<EvidenceStatus>("verified");
-  const [strength, setStrength] = useState<"weak" | "medium" | "strong">("strong");
-  const [selectedHypothesisId, setSelectedHypothesisId] = useState<string>(project.hypotheses?.[0]?.id ?? "");
-  const [relationship, setRelationship] = useState<"supports" | "contradicts">("supports");
+  // Global hotkey E and URL ?quick=true support
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("quick") === "true") {
+        quickInputRef.current?.focus();
+      }
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.key === "e" || e.key === "E") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        quickInputRef.current?.focus();
+        quickInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   function openDrawer(ev: Evidence) {
     const src = project.sources.find((s) => s.id === ev.sourceId) ?? null;
@@ -85,32 +148,69 @@ export function EvidenceLedgerView({
     setDrawerSource(source);
   }
 
-  async function handleAddEvidenceSubmit(e: React.FormEvent) {
+  async function handleQuickCapture(e: React.FormEvent) {
     e.preventDefault();
-    if (!claimText.trim() || !summary.trim() || !sourceTitle.trim() || !onAddEvidence) return;
+    if (!quickSummary.trim() || !onAddEvidence || isQuickLogging) return;
+
+    const targetHypothesisId = resolveQuickHypothesisId(project, quickDimension);
     try {
+      setIsQuickLogging(true);
       await onAddEvidence(project.id, {
-        claimText: claimText.trim(),
-        dimension,
-        summary: summary.trim(),
-        sourceTitle: sourceTitle.trim(),
-        sourceType,
-        sourcePublisher: sourcePublisher.trim() || undefined,
-        sourceUrl: sourceUrl.trim() || undefined,
-        status,
-        strength,
-        hypothesisId: selectedHypothesisId || undefined,
-        relationship,
+        claimText: quickSummary.trim(),
+        dimension: quickDimension,
+        summary: quickSummary.trim(),
+        sourceTitle: quickSourceTitle.trim() || "Discovery Note",
+        sourceType: "interview",
+        status: quickRelationship === "contradicts" ? "contradictory" : "user_supplied",
+        evidenceKind: "customer_statement",
+        strength: "strong",
+        hypothesisId: targetHypothesisId,
+        relationship: quickRelationship,
       });
-      setIsAddModalOpen(false);
-      onNotice?.("Evidence item logged and verdict recalculated.");
-      setClaimText("");
-      setSummary("");
-      setSourceTitle("");
-      setSourcePublisher("");
-      setSourceUrl("");
-    } catch {
-      // handled
+      setQuickSummary("");
+      onNotice?.("Quick evidence captured and linked to active hypothesis.");
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : "Failed to capture quick evidence. Please try again.");
+    } finally {
+      setIsQuickLogging(false);
+    }
+  }
+
+  // Batch actions
+  function toggleSelectClaim(id: string) {
+    setSelectedClaimIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    if (selectedClaimIds.size === filteredClaims.length) {
+      setSelectedClaimIds(new Set());
+    } else {
+      setSelectedClaimIds(new Set(filteredClaims.map((c) => c.id)));
+    }
+  }
+
+  async function handleBatchLinkHypothesis() {
+    if (!onAttachEvidenceToHypothesis || !batchHypothesisId || selectedClaimIds.size === 0) return;
+    try {
+      setIsBatchLinking(true);
+      const selectedClaims = project.claims.filter((c) => selectedClaimIds.has(c.id));
+      const evidenceIdsToLink = Array.from(new Set(selectedClaims.flatMap((c) => c.evidenceIds)));
+
+      for (const evId of evidenceIdsToLink) {
+        await onAttachEvidenceToHypothesis(project.id, batchHypothesisId, evId, batchRelationship);
+      }
+
+      onNotice?.(`Batch linked ${evidenceIdsToLink.length} evidence items across ${selectedClaimIds.size} claims to hypothesis.`);
+      setSelectedClaimIds(new Set());
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : "Failed to batch link evidence. Please try again.");
+    } finally {
+      setIsBatchLinking(false);
     }
   }
 
@@ -135,15 +235,158 @@ export function EvidenceLedgerView({
 
   const supportingCount = project.evidence.filter((e) => e.status !== "contradictory").length;
   const contradictingCount = project.evidence.filter((e) => e.status === "contradictory").length;
+  const provenanceCounts = {
+    assumption: project.evidence.filter((e) => !e.kind || e.kind === "assumption").length,
+    external_research: project.evidence.filter((e) => e.kind === "external_research").length,
+    customer_statement: project.evidence.filter((e) => e.kind === "customer_statement").length,
+    direct: project.evidence.filter((e) => e.kind === "observed_behavior" || e.kind === "committed_value").length,
+  };
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
+      {/* 0. RAPID QUICK-CAPTURE BAR */}
+      <section
+        className="panel"
+        style={{
+          borderRadius: "14px",
+          padding: "16px 20px",
+          background: "linear-gradient(135deg, rgba(0, 113, 227, 0.05) 0%, rgba(175, 82, 222, 0.04) 100%)",
+          border: "1px solid rgba(0, 113, 227, 0.2)",
+          boxShadow: "0 2px 12px rgba(0, 113, 227, 0.04)",
+        }}
+      >
+        <form onSubmit={handleQuickCapture} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.6px",
+                  color: "var(--accent)",
+                  background: "var(--accent-soft)",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                }}
+              >
+                <Zap size={12} /> Quick Capture (Press E)
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                Fast customer quote & interview entry directly to active hypothesis
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 340px", minWidth: "260px" }}>
+              <input
+                ref={quickInputRef}
+                type="text"
+                required
+                value={quickSummary}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setQuickSummary(val);
+                  setQuickRelationship(inferQuickRelationship(val));
+                }}
+                placeholder='Quote or observation, e.g. "Buyer unwilling to switch without SSO integration"'
+                style={{
+                  width: "100%",
+                  padding: "10px 14px",
+                  fontSize: "13.5px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "var(--surface-solid, #ffffff)",
+                  color: "var(--ink)",
+                }}
+              />
+            </div>
+
+            <select
+              value={quickDimension}
+              onChange={(e) => setQuickDimension(e.target.value as EvidenceDimension)}
+              style={{
+                padding: "10px 12px",
+                fontSize: "12.5px",
+                fontWeight: 600,
+                borderRadius: "10px",
+                border: "1px solid var(--line)",
+                background: "var(--surface-solid, #ffffff)",
+                color: "var(--ink)",
+                cursor: "pointer",
+              }}
+            >
+              <option value="customer_problem">Problem Urgency</option>
+              <option value="demand">Demand Signal</option>
+              <option value="willingness_to_pay">Willingness to Pay</option>
+              <option value="differentiation">Differentiation</option>
+              <option value="acquisition">Acquisition</option>
+              <option value="economics">Unit Economics</option>
+              <option value="market">Market Size</option>
+            </select>
+
+            <input
+              type="text"
+              value={quickSourceTitle}
+              onChange={(e) => setQuickSourceTitle(e.target.value)}
+              placeholder="Discovery Note (default)"
+              style={{
+                width: "160px",
+                padding: "10px 12px",
+                fontSize: "12.5px",
+                borderRadius: "10px",
+                border: "1px solid var(--line)",
+                background: "var(--surface-solid, #ffffff)",
+                color: "var(--ink)",
+              }}
+            />
+
+            <button
+              type="button"
+              aria-label={`Toggle evidence relationship, currently ${quickRelationship}`}
+              aria-pressed={quickRelationship === "supports"}
+              onClick={() => setQuickRelationship((prev) => (prev === "supports" ? "contradicts" : "supports"))}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "9px 14px",
+                borderRadius: "10px",
+                border: `1px solid ${quickRelationship === "supports" ? "rgba(52, 199, 89, 0.4)" : "rgba(255, 59, 48, 0.4)"}`,
+                background: quickRelationship === "supports" ? "var(--good-soft)" : "var(--bad-soft)",
+                color: quickRelationship === "supports" ? "var(--good)" : "var(--bad)",
+                fontSize: "12.5px",
+                fontWeight: 700,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+            >
+              {quickRelationship === "supports" ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+              {quickRelationship === "supports" ? "Supports" : "Contradicts"}
+            </button>
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!quickSummary.trim() || isQuickLogging}
+              style={{ padding: "10px 18px", fontSize: "13px", borderRadius: "10px" }}
+            >
+              {isQuickLogging ? "Logging..." : "Quick Log"}
+            </Button>
+          </div>
+        </form>
+      </section>
+
       {/* 1. Header & Quick Summary */}
       <section className="panel" style={{ borderRadius: "14px" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
           <div>
             <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Claims & Evidence Ledger</h2>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }} className="tabular">
               {project.claims.length} claims · {supportingCount} supporting sources · {contradictingCount} conflicting sources
             </span>
           </div>
@@ -157,11 +400,18 @@ export function EvidenceLedgerView({
                 style={{ fontSize: "12px", padding: "6px 12px" }}
                 onClick={() => setIsAddModalOpen(true)}
               >
-                Log evidence
+                Detailed log
               </Button>
             )}
           </div>
         </header>
+
+        <div style={{ padding: "0 24px 14px", display: "flex", flexWrap: "wrap", gap: 8 }} aria-label="Evidence provenance lanes">
+          <span className="chip tabular">Assumptions / synthetic {provenanceCounts.assumption}</span>
+          <span className="chip tabular">External research {provenanceCounts.external_research}</span>
+          <span className="chip tabular">Customer statements {provenanceCounts.customer_statement}</span>
+          <span className="chip tabular">Observed behavior / committed value {provenanceCounts.direct}</span>
+        </div>
 
         {/* Filters Bar & Polarity Selector */}
         <div style={{ padding: "0 24px 16px 24px", display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -220,7 +470,7 @@ export function EvidenceLedgerView({
                   gap: "4px",
                 }}
               >
-                <CheckCircle2 size={12} /> Supporting ({supportingCount})
+                <CheckCircle2 size={12} /> Supporting <span className="tabular">({supportingCount})</span>
               </button>
               <button
                 type="button"
@@ -240,11 +490,161 @@ export function EvidenceLedgerView({
                   gap: "4px",
                 }}
               >
-                <XCircle size={12} /> Contradicting ({contradictingCount})
+                <XCircle size={12} /> Contradicting <span className="tabular">({contradictingCount})</span>
               </button>
             </div>
           </div>
+
+          {/* Master Select All Row */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "6px" }}>
+            <button
+              type="button"
+              onClick={toggleSelectAll}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                background: "none",
+                border: "none",
+                color: "var(--muted)",
+                fontSize: "12px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {selectedClaimIds.size === filteredClaims.length && filteredClaims.length > 0 ? (
+                <CheckSquare size={14} color="var(--accent)" />
+              ) : (
+                <Square size={14} />
+              )}
+              {selectedClaimIds.size === filteredClaims.length && filteredClaims.length > 0
+                ? "Deselect All Claims"
+                : <span>Select All <span className="tabular">({filteredClaims.length})</span></span>}
+            </button>
+
+            {selectedClaimIds.size > 0 && (
+              <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--accent)" }} className="tabular">
+                {selectedClaimIds.size} of {filteredClaims.length} selected
+              </span>
+            )}
+          </div>
         </div>
+
+        {/* BATCH OPERATIONS STICKY TOOLBAR */}
+        {selectedClaimIds.size > 0 && (
+          <div
+            style={{
+              margin: "0 24px 16px 24px",
+              padding: "12px 18px",
+              borderRadius: "12px",
+              background: "var(--ink, #1d1d1f)",
+              color: "#ffffff",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span
+                className="tabular"
+                style={{
+                  background: "rgba(255,255,255,0.2)",
+                  padding: "3px 9px",
+                  borderRadius: "980px",
+                  fontSize: "12px",
+                  fontWeight: 750,
+                }}
+              >
+                {selectedClaimIds.size} Selected
+              </span>
+              <span style={{ fontSize: "12.5px", color: "rgba(255,255,255,0.8)" }}>
+                Batch Actions:
+              </span>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              {project.hypotheses && project.hypotheses.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <select
+                    value={batchHypothesisId}
+                    onChange={(e) => setBatchHypothesisId(e.target.value)}
+                    style={{
+                      background: "rgba(255,255,255,0.12)",
+                      color: "#ffffff",
+                      border: "1px solid rgba(255,255,255,0.25)",
+                      borderRadius: "6px",
+                      padding: "5px 8px",
+                      fontSize: "12px",
+                      maxWidth: "200px",
+                    }}
+                  >
+                    {project.hypotheses.map((h) => (
+                      <option key={h.id} value={h.id} style={{ color: "#1d1d1f" }}>
+                        [{h.category.toUpperCase()}] {h.statement}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={batchRelationship}
+                    onChange={(e) => setBatchRelationship(e.target.value as "supports" | "contradicts")}
+                    style={{
+                      background: "rgba(255,255,255,0.12)",
+                      color: "#ffffff",
+                      border: "1px solid rgba(255,255,255,0.25)",
+                      borderRadius: "6px",
+                      padding: "5px 8px",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <option value="supports" style={{ color: "#1d1d1f" }}>Supports</option>
+                    <option value="contradicts" style={{ color: "#1d1d1f" }}>Contradicts</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={handleBatchLinkHypothesis}
+                    disabled={isBatchLinking}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      background: "var(--accent, #0071e3)",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: "6px",
+                      padding: "6px 12px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Link2 size={13} /> {isBatchLinking ? "Linking..." : "Link All to Hypothesis"}
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedClaimIds(new Set())}
+                style={{
+                  background: "transparent",
+                  color: "rgba(255,255,255,0.7)",
+                  border: "1px solid rgba(255,255,255,0.2)",
+                  borderRadius: "6px",
+                  padding: "5px 10px",
+                  fontSize: "11.5px",
+                  cursor: "pointer",
+                }}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Claims Table / List */}
         <div className="ledger" style={{ padding: "0 24px 24px 24px" }}>
@@ -261,6 +661,7 @@ export function EvidenceLedgerView({
               const claimEvidence = claim.evidenceIds
                 .map((id) => project.evidence.find((item) => item.id === id))
                 .filter((e): e is Evidence => Boolean(e));
+              const isSelected = selectedClaimIds.has(claim.id);
 
               return (
                 <article
@@ -269,33 +670,53 @@ export function EvidenceLedgerView({
                   style={{
                     padding: "16px",
                     borderRadius: "12px",
-                    background: "var(--surface)",
-                    border: "1px solid var(--line)",
+                    background: isSelected ? "var(--accent-soft, rgba(0,113,227,0.06))" : "var(--surface)",
+                    border: isSelected ? "1px solid var(--accent)" : "1px solid var(--line)",
+                    boxShadow: isSelected ? "0 0 0 1px var(--accent)" : "none",
                     marginBottom: "12px",
+                    transition: "all 0.12s ease",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "8px" }}>
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                        <span className="chip" style={{ fontSize: "10.5px", textTransform: "uppercase" }}>
-                          {claim.assumptionType.replaceAll("_", " ")}
-                        </span>
-                        <strong style={{ fontSize: "12px", color: "var(--accent)" }}>
-                          {claim.confidence}% confidence
-                        </strong>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "12px", flex: 1, minWidth: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectClaim(claim.id)}
+                        aria-label={isSelected ? `Deselect claim ${claim.text}` : `Select claim ${claim.text}`}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          padding: "2px",
+                          marginTop: "2px",
+                          color: isSelected ? "var(--accent)" : "var(--muted)",
+                        }}
+                      >
+                        {isSelected ? <CheckSquare size={16} /> : <Square size={16} />}
+                      </button>
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                          <span className="chip" style={{ fontSize: "10.5px", textTransform: "uppercase" }}>
+                            {claim.assumptionType.replaceAll("_", " ")}
+                          </span>
+                          <strong style={{ fontSize: "12px", color: "var(--accent)" }} className="tabular">
+                            {claim.confidence}% confidence
+                          </strong>
+                        </div>
+                        <h3 style={{ fontSize: "15px", fontWeight: 700, margin: 0, color: "var(--ink)", lineHeight: 1.4, wordBreak: "break-word", overflowWrap: "break-word" }}>
+                          {claim.text}
+                        </h3>
                       </div>
-                      <h3 style={{ fontSize: "15px", fontWeight: 700, margin: 0, color: "var(--ink)", lineHeight: 1.4 }}>
-                        {claim.text}
-                      </h3>
                     </div>
 
                     <ProvenanceBadge state={claim.status} />
                   </div>
 
                   {/* Connected Citation Pills & Citations */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "10px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "10px", paddingLeft: "28px" }}>
                     <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                      Connected Evidence ({claimEvidence.length} sources)
+                      Connected Evidence (<span className="tabular">{claimEvidence.length}</span> sources)
                     </span>
 
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
@@ -323,13 +744,14 @@ export function EvidenceLedgerView({
                               transition: "all 0.12s ease",
                             }}
                           >
-                            <span style={{ fontWeight: 700, color: "var(--accent)" }}>
+                            <span style={{ fontWeight: 700, color: "var(--accent)" }} className="tabular">
                               [{idx + 1}]
                             </span>
                             <span style={{ maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {src?.title ?? ev.summary}
                             </span>
                             <ProvenanceBadge state={ev.status} />
+                            <span>{EVIDENCE_KIND_LABELS[ev.kind ?? "assumption"]}</span>
                           </button>
                         );
                       })}
@@ -348,7 +770,7 @@ export function EvidenceLedgerView({
           <header className="panel-header" style={{ padding: "16px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <h2 style={{ fontSize: "15px", margin: 0 }}>Citations & Source Index</h2>
-              <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.sources.length} total source references</span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }} className="tabular">{project.sources.length} total source references</span>
             </div>
           </header>
 
@@ -374,7 +796,7 @@ export function EvidenceLedgerView({
                   border: "1px solid var(--line)",
                 }}
               >
-                <span style={{ fontWeight: 700, color: "var(--accent)", fontSize: "12px" }}>
+                <span style={{ fontWeight: 700, color: "var(--accent)", fontSize: "12px" }} className="tabular">
                   [{index + 1}]
                 </span>
                 <div>
@@ -383,7 +805,7 @@ export function EvidenceLedgerView({
                     {source.publisher} · {source.type.replaceAll("_", " ")}
                   </span>
                 </div>
-                <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                <span style={{ fontSize: "12px", color: "var(--muted)" }} className="tabular">
                   {new Date(source.capturedAt).toLocaleDateString()}
                 </span>
                 <ProvenanceBadge state={source.status} />
@@ -408,153 +830,15 @@ export function EvidenceLedgerView({
         }}
       />
 
-      {/* 4. Add Evidence Modal */}
+      {/* 4. Progressive Add Evidence Slide-Over Drawer */}
       {isAddModalOpen && onAddEvidence && (
-        <Modal
+        <AddEvidenceModal
           isOpen={isAddModalOpen}
-          title="Log new evidence"
-          subtitle="Record customer quotes, discovery notes, survey metrics, or report findings."
+          project={project}
           onClose={() => setIsAddModalOpen(false)}
-          maxWidth="640px"
-        >
-          <form onSubmit={handleAddEvidenceSubmit} className="form-grid">
-            <label>
-              <span>Associated Claim / Conclusion</span>
-              <input
-                required
-                value={claimText}
-                onChange={(e) => setClaimText(e.target.value)}
-                placeholder="e.g. 8 out of 10 controllers experience 4+ days of invoice review delays"
-              />
-            </label>
-
-            <label>
-              <span>Dimension</span>
-              <select value={dimension} onChange={(e) => setDimension(e.target.value as EvidenceDimension)}>
-                <option value="customer_problem">Customer Problem Urgency</option>
-                <option value="demand">Market Demand</option>
-                <option value="willingness_to_pay">Willingness to Pay</option>
-                <option value="market">Market Size & Growth</option>
-                <option value="differentiation">Differentiation</option>
-                <option value="acquisition">Customer Acquisition</option>
-                <option value="economics">Unit Economics</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Evidence Observation / Quote</span>
-              <textarea
-                required
-                rows={3}
-                value={summary}
-                onChange={(e) => setSummary(e.target.value)}
-                placeholder="Direct quote, observed workflow difficulty, or metric..."
-              />
-            </label>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Source Name / Title</span>
-                <input
-                  required
-                  value={sourceTitle}
-                  onChange={(e) => setSourceTitle(e.target.value)}
-                  placeholder="e.g. Interview #3 — Construction CFO"
-                />
-              </label>
-
-              <label>
-                <span>Source Type</span>
-                <select value={sourceType} onChange={(e) => setSourceType(e.target.value as AddEvidencePayload["sourceType"])}>
-                  <option value="interview">Customer Interview</option>
-                  <option value="market_report">Market Report</option>
-                  <option value="website">Public Web Source / G2</option>
-                  <option value="outreach_reply">Outreach Reply</option>
-                  <option value="uploaded_document">Uploaded Document</option>
-                  <option value="analytics_event">Analytics Telemetry</option>
-                  <option value="user_observation">User Observation</option>
-                  <option value="dataset">Industry Dataset</option>
-                </select>
-              </label>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Publisher / Contact (optional)</span>
-                <input
-                  value={sourcePublisher}
-                  onChange={(e) => setSourcePublisher(e.target.value)}
-                  placeholder="e.g. Acme Builders, Gartner"
-                />
-              </label>
-
-              <label>
-                <span>URL Reference (optional)</span>
-                <input
-                  type="url"
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://..."
-                />
-              </label>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <label>
-                <span>Verification State</span>
-                <select value={status} onChange={(e) => setStatus(e.target.value as EvidenceStatus)}>
-                  <option value="verified">Verified First-Party</option>
-                  <option value="user_supplied">User Supplied</option>
-                  <option value="discovered">Discovered Research</option>
-                  <option value="contradictory">Contradictory Signal</option>
-                  <option value="unverified">Unverified</option>
-                </select>
-              </label>
-
-              <label>
-                <span>Evidence Strength</span>
-                <select value={strength} onChange={(e) => setStrength(e.target.value as "weak" | "medium" | "strong")}>
-                  <option value="strong">Strong (Decisive signal)</option>
-                  <option value="medium">Medium (Moderate signal)</option>
-                  <option value="weak">Weak (Anecdotal)</option>
-                </select>
-              </label>
-            </div>
-
-            {project.hypotheses && project.hypotheses.length > 0 && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                <label>
-                  <span>Link to Hypothesis</span>
-                  <select value={selectedHypothesisId} onChange={(e) => setSelectedHypothesisId(e.target.value)}>
-                    <option value="">None</option>
-                    {project.hypotheses.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        [{h.category.replaceAll("_", " ").toUpperCase()}] {h.statement}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  <span>Relationship</span>
-                  <select value={relationship} onChange={(e) => setRelationship(e.target.value as "supports" | "contradicts")}>
-                    <option value="supports">Supports Hypothesis</option>
-                    <option value="contradicts">Contradicts Hypothesis</option>
-                  </select>
-                </label>
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-              <Button type="button" variant="secondary" onClick={() => setIsAddModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" disabled={isWorking}>
-                {isWorking ? "Saving..." : "Save Evidence Record"}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+          onAddEvidence={onAddEvidence}
+          onNotice={onNotice}
+        />
       )}
 
       {/* 5. Link Hypothesis Modal */}

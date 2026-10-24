@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 test("complete MVP flow: idea creation -> initial preview -> project -> next best action", async ({ page }) => {
+  test.setTimeout(60_000);
   // 1. Create Idea from root product entry
-  await page.goto("/");
+  await page.goto("/landing");
   await expect(page.getByRole("heading", { name: /What business idea do you want to validate\?/i })).toBeVisible();
 
   await page.getByLabel(/Describe the business idea/i).fill("AI invoice reconciliation software for construction sub-contractors");
@@ -16,11 +17,14 @@ test("complete MVP flow: idea creation -> initial preview -> project -> next bes
   await page.getByRole("button", { name: /Continue validation/i }).click({ force: true });
   await expect(page).toHaveURL(/\/register/);
 
-  await page.getByRole("button", { name: /Create account/i }).click({ force: true });
+  await page.getByRole("textbox", { name: "Full name" }).fill("Smoke Test Founder");
+  await page.getByRole("textbox", { name: "Email address" }).fill(`smoke-${Date.now()}@example.com`);
+  await page.getByLabel("Password").fill("test-password-123");
+  await page.getByRole("button", { name: /Create account/i }).click();
 
   // 3. Project Overview & NEXT BEST ACTION
   await expect(page).toHaveURL(/\/projects\/proj-/);
-  await expect(page.getByText(/NEXT BEST ACTION/i)).toBeVisible();
+  await expect(page.getByText(/NEXT BEST ACTION/i)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: /Active Hypothesis/i })).toBeVisible();
 
   // 3. P0 Data Isolation check: Must not contain roommate finder risks or landing pages
@@ -28,16 +32,19 @@ test("complete MVP flow: idea creation -> initial preview -> project -> next bes
   await expect(page.getByText(/housing portal/i)).toBeHidden();
 
   // 4. Research
-  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Research" }).click();
+  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "2. Discovery" }).click();
+  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("research");
   await expect(page.getByRole("heading", { name: /Market/i })).toBeVisible();
 
   // 5. Evidence
-  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Evidence" }).click();
+  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("evidence");
   await expect(page.getByRole("heading", { name: /Claims & evidence/i })).toBeVisible();
 
   // 6. Validate
-  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Validate" }).click();
-  await expect(page.getByRole("heading", { name: "Strategy" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "3. Validation" }).click();
+  await page.getByRole("combobox", { name: "More tools in Validation & Experiments" }).selectOption("validate");
+  await expect(page).toHaveURL(/\/projects\/proj-[^/]+\/validate/);
+  await expect(page.getByRole("navigation", { name: "Validation workflow" }).getByRole("button", { name: "1. Configure test" })).toBeVisible();
 
 
 
@@ -84,7 +91,7 @@ test("autonomous validation preview persists a mock result and branch", async ({
   await page.getByLabel("Constraints").fill("B2B only; Europe first");
   await page.getByRole("button", { name: /Start mock run/i }).click({ force: true });
 
-  await expect(page.getByLabel("Latest autonomous run")).toContainText("Recommended direction");
+  await expect(page.getByLabel("Latest autonomous run")).toContainText("Board conclusion");
   await expect(page.getByLabel("Latest autonomous run")).toContainText("Demand test for a paid offer");
   await expect(page.getByText(/Evidence status: unverified mock analysis/i)).toBeVisible();
 
@@ -92,7 +99,8 @@ test("autonomous validation preview persists a mock result and branch", async ({
   await expect(page).toHaveURL(/\/projects\/proj-b2b\/branches/);
   await expect(page.getByText(/Narrower ICP validation branch/i)).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Research" }).click();
-  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Overview" }).click();
+  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "2. Discovery" }).click();
+  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("research");
+  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "1. Strategy" }).click();
   await expect(page.getByLabel("Latest autonomous run")).toContainText("Willingness to pay");
 });

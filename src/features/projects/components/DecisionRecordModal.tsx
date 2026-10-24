@@ -3,7 +3,9 @@ import type { BusinessProject, DecisionState } from "../../../domain/project";
 import type { RecordDecisionPayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 import { Button } from "../../../components/ui/Button";
+import { DropdownSelect } from "../../../components/ui/DropdownSelect";
 import { RotateCcw } from "lucide-react";
+import { decisionLabel } from "../projectCopy";
 
 interface DecisionRecordModalProps {
   isOpen: boolean;
@@ -23,7 +25,8 @@ export function DecisionRecordModal({
   const recommendedDecision = project.recommendedDecision ?? project.decision;
   const provenance = project.decisionProvenance;
 
-  const [decision, setDecision] = useState<DecisionState>(project.userDecision ?? recommendedDecision);
+  const canBuild = recommendedDecision === "build";
+  const [decision, setDecision] = useState<DecisionState>(project.userDecision === "build" && !canBuild ? "test_demand" : project.userDecision ?? recommendedDecision);
   const [reason, setReason] = useState(provenance?.verdictReason ?? "");
   const [strongestSupport, setStrongestSupport] = useState(provenance?.strongestSupport ?? "");
   const [strongestContradiction, setStrongestContradiction] = useState(provenance?.strongestContradiction ?? "");
@@ -57,7 +60,7 @@ export function DecisionRecordModal({
     <Modal
       isOpen={isOpen}
       title="Record validation decision"
-      subtitle="Explicitly record your verdict and provenance. User decisions override engine calculations."
+      subtitle="Record your next step and why. A build decision requires a linked buyer-action result."
       onClose={onClose}
       maxWidth="640px"
     >
@@ -81,7 +84,7 @@ export function DecisionRecordModal({
             <span>
               System Recommended Verdict:{" "}
               <strong style={{ textTransform: "uppercase", color: "var(--accent)" }}>
-                {recommendedDecision.replaceAll("_", " ")}
+                {decisionLabel(recommendedDecision)}
               </strong>
             </span>
             <span style={{ color: "var(--muted)", fontSize: "11.5px", marginLeft: "8px" }}>
@@ -102,17 +105,26 @@ export function DecisionRecordModal({
           )}
         </div>
 
-        <label>
-          <span>Confirmed User Decision</span>
-          <select value={decision} onChange={(e) => setDecision(e.target.value as DecisionState)}>
-            <option value="research_more">RESEARCH MORE — Need initial customer problem proof</option>
-            <option value="test_demand">TEST DEMAND — Early signals promising, test WTP & acquisition</option>
-            <option value="build">BUILD — Verified demand & willingness to pay; proceed to MVP</option>
-            <option value="pivot">PIVOT — Core assumptions contradicted; change segment or offer</option>
-            <option value="pause">PAUSE — Missing critical inputs; hold experiment execution</option>
-            <option value="stop">STOP — High contradiction density; archive or abandon concept</option>
-          </select>
-        </label>
+        <div>
+          <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)", display: "block", marginBottom: "6px" }}>
+            Confirmed User Decision
+          </span>
+          <DropdownSelect
+            value={decision}
+            onChange={(val) => setDecision(val as DecisionState)}
+            variant="default"
+            options={[
+              { value: "research_more", label: "RESEARCH MORE", badge: "EXPLORE", badgeColor: "#0071e3", description: "Need initial customer problem proof" },
+              { value: "test_demand", label: "TEST MORE", badge: "TEST", badgeColor: "#0071e3", description: "Run another small buyer test before building" },
+              ...(canBuild ? [{ value: "build", label: "BUILD", badge: "PROCEED", badgeColor: "#34c759", description: "Linked buyer action cleared the predeclared test" }] : []),
+              { value: "pivot", label: "PIVOT", badge: "ITERATE", badgeColor: "#ff9500", description: "Core assumptions contradicted; change segment or offer" },
+              { value: "pause", label: "PAUSE", badge: "HOLD", badgeColor: "#8e8e93", description: "Missing critical inputs; hold experiment execution" },
+              { value: "stop", label: "STOP", badge: "HALT", badgeColor: "#ff3b30", description: "Stop work on this version of the idea" },
+            ]}
+            ariaLabel="Confirmed User Decision"
+          />
+          {!canBuild && <p style={{ fontSize: "12px", color: "var(--muted)" }}>Build becomes available after a linked test passes with observed or committed buyer action and a source link.</p>}
+        </div>
 
         <label>
           <span>Decision Reason / Rationale</span>
@@ -125,47 +137,70 @@ export function DecisionRecordModal({
           />
         </label>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-          <label>
-            <span>Strongest Supporting Signal</span>
-            <textarea
-              rows={2}
-              value={strongestSupport}
-              onChange={(e) => setStrongestSupport(e.target.value)}
-              placeholder="Verified evidence item or interview quote"
-            />
-          </label>
+        <details
+          style={{
+            border: "1px solid var(--line)",
+            borderRadius: "10px",
+            padding: "10px 14px",
+            background: "var(--surface-subtle)",
+          }}
+        >
+          <summary
+            style={{
+              cursor: "pointer",
+              fontSize: "12.5px",
+              fontWeight: 600,
+              color: "var(--ink)",
+              userSelect: "none",
+            }}
+          >
+            Review / edit audit provenance details (auto-populated)
+          </summary>
 
-          <label>
-            <span>Strongest Contradiction / Friction</span>
-            <textarea
-              rows={2}
-              value={strongestContradiction}
-              onChange={(e) => setStrongestContradiction(e.target.value)}
-              placeholder="Key objection, pricing friction, or negative reply"
-            />
-          </label>
-        </div>
+          <div className="form-grid" style={{ marginTop: "12px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <label>
+                <span>Strongest Supporting Signal</span>
+                <textarea
+                  rows={2}
+                  value={strongestSupport}
+                  onChange={(e) => setStrongestSupport(e.target.value)}
+                  placeholder="Verified evidence item or interview quote"
+                />
+              </label>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-          <label>
-            <span>Biggest Remaining Unknown</span>
-            <input
-              value={biggestUnknown}
-              onChange={(e) => setBiggestUnknown(e.target.value)}
-              placeholder="Unresolved question before scaling"
-            />
-          </label>
+              <label>
+                <span>Strongest Contradiction / Friction</span>
+                <textarea
+                  rows={2}
+                  value={strongestContradiction}
+                  onChange={(e) => setStrongestContradiction(e.target.value)}
+                  placeholder="Key objection, pricing friction, or negative reply"
+                />
+              </label>
+            </div>
 
-          <label>
-            <span>Next Action Required</span>
-            <input
-              value={nextAction}
-              onChange={(e) => setNextAction(e.target.value)}
-              placeholder="Immediate next operational experiment"
-            />
-          </label>
-        </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <label>
+                <span>Biggest Remaining Unknown</span>
+                <input
+                  value={biggestUnknown}
+                  onChange={(e) => setBiggestUnknown(e.target.value)}
+                  placeholder="Unresolved question before scaling"
+                />
+              </label>
+
+              <label>
+                <span>Next Action Required</span>
+                <input
+                  value={nextAction}
+                  onChange={(e) => setNextAction(e.target.value)}
+                  placeholder="Immediate next operational experiment"
+                />
+              </label>
+            </div>
+          </div>
+        </details>
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "14px" }}>
           <Button type="button" variant="secondary" onClick={onClose} disabled={isWorking}>

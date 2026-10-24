@@ -11,11 +11,15 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
+import type { TeamWorkspaceSummary } from "../../services/teamContracts";
+import { httpTeamService } from "../../services/http/httpTeamService";
+import { usesMockServices } from "../../services/serviceFactory";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { Button } from "../../components/ui/Button";
+import { decisionLabel } from "./projectCopy";
 
 interface ProjectsListViewProps {
   projects: BusinessProject[];
@@ -34,6 +38,27 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
   const [sortAsc, setSortAsc] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [workspaces, setWorkspaces] = useState<TeamWorkspaceSummary[]>([]);
+  const [workspaceError, setWorkspaceError] = useState(false);
+
+  async function loadWorkspaces() {
+    setWorkspaceError(false);
+    try {
+      setWorkspaces(await httpTeamService.listWorkspaces());
+    } catch {
+      setWorkspaceError(true);
+    }
+  }
+
+  useEffect(() => {
+    if (!usesMockServices) void loadWorkspaces();
+  }, []);
+
+  function workspaceLabel(project: BusinessProject) {
+    if (!project.workspaceOwnerId) return null;
+    const workspace = workspaces.find((item) => item.ownerId === project.workspaceOwnerId);
+    return workspace?.role === "owner" ? "My workspace" : workspace ? `${workspace.ownerName}'s workspace` : "Workspace";
+  }
 
   // Compute summary stats
   const totalScenarios = projects.length;
@@ -111,21 +136,21 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
 
         {/* Quick Stats Grid */}
         <div className="summary-grid compact" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px" }}>
-          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "var(--radius, 12px)" }}>
             <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total Scenarios</span>
-            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{totalScenarios}</strong>
+            <strong className="tabular" style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{totalScenarios}</strong>
           </div>
-          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "var(--radius, 12px)" }}>
             <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>In Active Validation</span>
-            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--accent)", marginTop: "2px" }}>{inValidationCount}</strong>
+            <strong className="tabular" style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--accent)", marginTop: "2px" }}>{inValidationCount}</strong>
           </div>
-          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "var(--radius, 12px)" }}>
             <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Build Conviction</span>
-            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--good, #34c759)", marginTop: "2px" }}>{buildVerdictCount}</strong>
+            <strong className="tabular" style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--good, #34c759)", marginTop: "2px" }}>{buildVerdictCount}</strong>
           </div>
-          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "12px" }}>
+          <div className="panel" style={{ padding: "14px 18px", background: "var(--surface)", borderRadius: "var(--radius, 12px)" }}>
             <span style={{ fontSize: "11.5px", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Avg. Confidence</span>
-            <strong style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{avgConfidence}%</strong>
+            <strong className="tabular" style={{ display: "block", fontSize: "22px", fontWeight: 800, color: "var(--ink)", marginTop: "2px" }}>{avgConfidence}%</strong>
           </div>
         </div>
       </section>
@@ -136,16 +161,19 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
           onCreate={onCreate}
           error={error}
           onClose={() => setIsFormOpen(false)}
+          workspaces={workspaces}
+          workspaceError={workspaceError}
+          onRetryWorkspaces={loadWorkspaces}
         />
       )}
 
       {/* 3. Main Scenarios Panel (Table / Grid) */}
-      <section className="panel" style={{ borderRadius: "16px", background: "var(--surface)", border: "1px solid var(--line)" }}>
+      <section className="panel" style={{ borderRadius: "var(--radius-lg, 18px)", background: "var(--surface)", border: "1px solid var(--line)" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
           <div>
             <h2 style={{ fontSize: "16px", margin: 0, fontWeight: 700 }}>Tracked Scenarios</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Showing {sortedProjects.length} of {projects.length}
+              Showing <strong className="tabular">{sortedProjects.length}</strong> of <strong className="tabular">{projects.length}</strong>
             </span>
           </div>
 
@@ -248,8 +276,9 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
           </div>
         ) : viewMode === "table" ? (
           /* High Density Table View */
-          <div className="project-table" style={{ padding: "0 16px 16px 16px" }}>
-            {/* Table Header Row */}
+          <div className="project-table" style={{ padding: "0 16px 16px 16px", overflowX: "auto", maxWidth: "100%" }}>
+            <div style={{ minWidth: "780px" }}>
+              {/* Table Header Row */}
             <div
               style={{
                 display: "grid",
@@ -321,6 +350,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                   <strong style={{ display: "block", fontSize: "14px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink)" }}>
                     {project.name}
                   </strong>
+                  {workspaceLabel(project) && <span style={{ display: "block", fontSize: "11px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{workspaceLabel(project)}</span>}
                   <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "2px" }}>
                     &ldquo;{project.currentHypothesis.statement}&rdquo;
                   </span>
@@ -334,25 +364,25 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
 
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <strong style={{ fontSize: "13.5px", color: "var(--accent)" }}>
+                    <strong className="tabular" style={{ fontSize: "13.5px", color: "var(--accent)" }}>
                       {project.confidence}%
                     </strong>
-                    <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+                    <ProvenanceBadge state={project.evidence.some((evidence) => evidence.status === "verified") ? "verified" : "unverified"} />
                   </div>
                 </div>
 
                 <div>
-                  <span style={{ fontSize: "12px", color: "var(--ink)", fontWeight: 600, display: "block" }}>
+                  <span className="tabular" style={{ fontSize: "12px", color: "var(--ink)", fontWeight: 600, display: "block" }}>
                     {project.evidence.length} items
                   </span>
-                  <small style={{ fontSize: "11px", color: "var(--muted)" }}>
+                  <small className="tabular" style={{ fontSize: "11px", color: "var(--muted)" }}>
                     {project.sources.length} sources
                   </small>
                 </div>
 
                 <div>
                   <strong style={{ fontSize: "12px", letterSpacing: "0.4px", color: "var(--ink)", display: "block" }}>
-                    {project.decision.replaceAll("_", " ").toUpperCase()}
+                    {decisionLabel(project.decision)}
                   </strong>
                 </div>
 
@@ -361,6 +391,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                 </div>
               </button>
             ))}
+            </div>
           </div>
         ) : (
           /* Card Grid View */
@@ -390,11 +421,12 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                     <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
                       {project.stage.replaceAll("_", " ")}
                     </span>
-                    <strong style={{ fontSize: "12.5px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+                    <strong className="tabular" style={{ fontSize: "12.5px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
                   </div>
                   <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {project.name}
                   </h3>
+                  {workspaceLabel(project) && <span style={{ display: "block", fontSize: "11px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{workspaceLabel(project)}</span>}
                   <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.45 }}>
                     {project.currentHypothesis.statement}
                   </p>
@@ -402,7 +434,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
                   <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                    Verdict: <strong style={{ color: "var(--ink)" }}>{project.decision.replaceAll("_", " ").toUpperCase()}</strong>
+                    Verdict: <strong style={{ color: "var(--ink)" }}>{decisionLabel(project.decision)}</strong>
                   </span>
                   <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
                     Open <ChevronRight size={12} />
@@ -421,14 +453,21 @@ function NewProjectForm({
   onCreate,
   error,
   onClose,
+  workspaces,
+  workspaceError,
+  onRetryWorkspaces,
 }: {
   onCreate: (draft: ProjectDraft) => Promise<void>;
   error: string | null;
   onClose?: () => void;
+  workspaces: TeamWorkspaceSummary[];
+  workspaceError: boolean;
+  onRetryWorkspaces: () => Promise<void>;
 }) {
   const [idea, setIdea] = useState("");
   const [targetCustomer, setTargetCustomer] = useState("");
   const [geographyContext, setGeographyContext] = useState("");
+  const [workspaceOwnerId, setWorkspaceOwnerId] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const canSubmit = idea.trim().length >= 4 && !isSubmitting;
 
@@ -443,7 +482,7 @@ function NewProjectForm({
     setIsSubmitting(true);
     try {
       const combinedTarget = [targetCustomer.trim(), geographyContext.trim()].filter(Boolean).join(" · ") || "Target audience";
-      await onCreate({ idea, targetCustomer: combinedTarget });
+      await onCreate({ idea, targetCustomer: combinedTarget, ...(workspaceOwnerId ? { workspaceOwnerId } : {}) });
     } finally {
       setIsSubmitting(false);
     }
@@ -515,29 +554,47 @@ function NewProjectForm({
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-          <label>
-            <span>Target customer / ICP</span>
-            <input
-              maxLength={100}
-              disabled={isSubmitting}
-              placeholder="e.g. Construction controllers"
-              value={targetCustomer}
-              onChange={(event) => setTargetCustomer(event.target.value)}
-            />
-          </label>
+        <details open={Boolean(targetCustomer || geographyContext)} style={{ border: "1px solid var(--line)", borderRadius: "10px", padding: "10px 12px", background: "var(--surface-subtle, rgba(0,0,0,0.02))" }}>
+          <summary style={{ cursor: "pointer", fontSize: "12.5px", fontWeight: 600, color: "var(--accent)" }}>
+            + Add target audience &amp; geography (optional)
+          </summary>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "10px" }}>
+            <label>
+              <span>Target customer / ICP</span>
+              <input
+                maxLength={100}
+                disabled={isSubmitting}
+                placeholder="e.g. Construction controllers"
+                value={targetCustomer}
+                onChange={(event) => setTargetCustomer(event.target.value)}
+              />
+            </label>
 
+            <label>
+              <span>Market / Geography context</span>
+              <input
+                maxLength={100}
+                disabled={isSubmitting}
+                placeholder="e.g. US regional firms"
+                value={geographyContext}
+                onChange={(event) => setGeographyContext(event.target.value)}
+              />
+            </label>
+          </div>
+        </details>
+
+        {workspaces.some((workspace) => workspace.role !== "owner" && workspace.permissions.includes("PROJECT_WRITE")) && (
           <label>
-            <span>Market / Geography context</span>
-            <input
-              maxLength={100}
-              disabled={isSubmitting}
-              placeholder="e.g. US regional firms"
-              value={geographyContext}
-              onChange={(event) => setGeographyContext(event.target.value)}
-            />
+            <span>Create in workspace</span>
+            <select value={workspaceOwnerId} disabled={isSubmitting} onChange={(event) => setWorkspaceOwnerId(event.target.value)}>
+              <option value="">My workspace</option>
+              {workspaces.filter((workspace) => workspace.role !== "owner" && workspace.permissions.includes("PROJECT_WRITE")).map((workspace) => (
+                <option key={workspace.ownerId} value={workspace.ownerId}>{workspace.ownerName}'s Team workspace</option>
+              ))}
+            </select>
           </label>
-        </div>
+        )}
+        {workspaceError && <p role="alert">Could not load Team workspaces. <button type="button" onClick={() => void onRetryWorkspaces()}>Retry</button></p>}
 
         {error && (
           <p className="error-line">

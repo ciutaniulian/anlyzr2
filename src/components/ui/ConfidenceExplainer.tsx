@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronDown, HelpCircle, Info, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import { ProvenanceBadge } from "./ProvenanceBadge";
@@ -56,16 +56,19 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
       >
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <span style={{ fontSize: "15px", fontWeight: 800, color: "var(--accent)" }}>
+            <span className="tabular" style={{ fontSize: "15px", fontWeight: 800, color: "var(--accent)" }}>
               {project.confidence}%
             </span>
             <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--ink)" }}>confidence</span>
           </div>
 
-          <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+          <ProvenanceBadge state={project.synthetic ? "synthetic" : "unverified"}>
+            {project.synthetic ? "Synthetic" : "Calculated estimate"}
+          </ProvenanceBadge>
 
           <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-            • Supported by {supportingCount} sources{contradictingCount > 0 ? `, ${contradictingCount} conflicting` : ""}
+            • Supported by <strong className="tabular">{supportingCount}</strong> sources
+            {contradictingCount > 0 && <>, <strong className="tabular">{contradictingCount}</strong> conflicting</>}
           </span>
         </div>
 
@@ -110,7 +113,7 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
             <div
               style={{
                 padding: "12px",
-                borderRadius: "8px",
+                borderRadius: "var(--radius, 12px)",
                 background: "var(--good-soft, rgba(52, 199, 89, 0.08))",
                 border: "1px solid rgba(52, 199, 89, 0.2)",
               }}
@@ -130,9 +133,9 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
                 <CheckCircle2 size={14} /> Signals Increasing Confidence
               </strong>
               <ul style={{ margin: 0, paddingLeft: "16px", color: "var(--ink)", display: "grid", gap: "4px" }}>
-                <li>{supportingCount} supporting evidence records logged</li>
-                {verifiedCount > 0 && <li>{verifiedCount} verified first-party/market sources</li>}
-                {completedExperiments > 0 && <li>{completedExperiments} structured experiments completed</li>}
+                <li><span className="tabular">{supportingCount}</span> supporting evidence records logged</li>
+                {verifiedCount > 0 && <li><span className="tabular">{verifiedCount}</span> verified first-party/market sources</li>}
+                {completedExperiments > 0 && <li><span className="tabular">{completedExperiments}</span> structured experiments completed</li>}
                 {provenance?.strongestSupport && (
                   <li>
                     <strong>Key proof:</strong> &ldquo;{provenance.strongestSupport}&rdquo;
@@ -145,7 +148,7 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
             <div
               style={{
                 padding: "12px",
-                borderRadius: "8px",
+                borderRadius: "var(--radius, 12px)",
                 background: "var(--warn-soft, rgba(255, 149, 0, 0.08))",
                 border: "1px solid rgba(255, 149, 0, 0.2)",
               }}
@@ -166,11 +169,11 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
               </strong>
               <ul style={{ margin: 0, paddingLeft: "16px", color: "var(--ink)", display: "grid", gap: "4px" }}>
                 {contradictingCount > 0 ? (
-                  <li>{contradictingCount} contradictory source(s) challenging assumptions</li>
+                  <li><span className="tabular">{contradictingCount}</span> contradictory source(s) challenging assumptions</li>
                 ) : (
                   <li>No contradictory evidence logged yet (may indicate bias)</li>
                 )}
-                {criticalRiskCount > 0 && <li>{criticalRiskCount} high/critical unresolved risks open</li>}
+                {criticalRiskCount > 0 && <li><span className="tabular">{criticalRiskCount}</span> high/critical unresolved risks open</li>}
                 <li>
                   <strong>Top blocker:</strong> {biggestUnknown}
                 </li>
@@ -192,7 +195,7 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
             }}
           >
             <span>
-              {project.synthetic ? "⚡ Synthetic demo model" : "✓ Connected to live project ledger"} · {project.sources.length} citations
+              {project.synthetic ? "⚡ Synthetic demo model" : "✓ Connected to live project ledger"} · <span className="tabular">{project.sources.length}</span> citations
             </span>
             {provenance?.verdictReason && (
               <span style={{ fontStyle: "italic", maxWidth: "420px", textAlign: "right" }}>

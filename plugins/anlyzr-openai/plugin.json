@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "anlyzr",
+  "version": "0.1.0",
+  "description": "Inspect and validate business projects, manage evidence-linked SWOT assessments, branch pivots and export recorded project briefs.",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Anlyzr",
+        "shortDescription": "Business validation and evidence-linked SWOT",
+        "defaultPrompt": ["Inspect my Anlyzr project", "Review the saved SWOT for my project", "Export my project's validation brief"]
+      }
+    }
+  }
+}

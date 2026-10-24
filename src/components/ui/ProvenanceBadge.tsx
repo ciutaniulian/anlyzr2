@@ -5,6 +5,7 @@ type ProvenanceState =
   | "mock"
   | "verified"
   | "retrieved"
+  | "inferred"
   | "user_supplied"
   | "unverified"
   | "stale"
@@ -15,7 +16,8 @@ const provenanceLabels: Record<ProvenanceState, string> = {
   synthetic: "Synthetic",
   mock: "Synthetic",
   verified: "Verified",
-  retrieved: "Verified",
+  retrieved: "Externally retrieved",
+  inferred: "Public inference",
   user_supplied: "User supplied",
   unverified: "Unverified",
   stale: "Stale",
@@ -27,7 +29,8 @@ const provenanceTones: Record<ProvenanceState, string> = {
   synthetic: "unknown",
   mock: "unknown",
   verified: "strong",
-  retrieved: "strong",
+  retrieved: "promising",
+  inferred: "unknown",
   user_supplied: "promising",
   unverified: "unknown",
   stale: "weak",

@@ -1,4 +1,5 @@
 import type {
+  AnalysisContext,
   AutonomousValidationGoal,
   BusinessMetric,
   BusinessProject,
@@ -9,10 +10,11 @@ import type {
   ProjectStage,
 } from "../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
-import type { EvidenceDimension, EvidenceStatus } from "../domain/evidence";
+import type { EvidenceDimension, EvidenceKind, EvidenceStatus } from "../domain/evidence";
 import type { ExperimentStatus, ExperimentType, ValidationLandingPage } from "../domain/experiment";
 import type { Subscription, SubscriptionTier } from "../domain/subscription";
 import type { AuthSession } from "../domain/auth";
+import type { AddCustomDomainPayload, CustomDomain, VerifyCustomDomainResponse } from "../types/customDomain";
 
 // ==========================================
 // PAYLOADS FOR HYPOTHESIS WORKFLOWS
@@ -56,6 +58,7 @@ export interface UpdateProjectPayload {
   originalIdea?: string;
   targetCustomer?: string;
   stage?: ProjectStage;
+  analysisContext?: Partial<AnalysisContext>;
 }
 
 // ==========================================
@@ -81,6 +84,11 @@ export interface UpdateBranchPayload {
   changedValueProposition?: string;
   unresolvedQuestion?: string;
   intendedExperiment?: string;
+}
+
+export interface PromoteBranchPayload {
+  experimentId: string;
+  evidenceId: string;
 }
 
 // ==========================================
@@ -127,6 +135,7 @@ export interface AddEvidencePayload {
   strength: "weak" | "medium" | "strong";
   hypothesisId?: string;
   relationship?: "supports" | "contradicts";
+  evidenceKind?: EvidenceKind;
 }
 
 export interface ReplyPayload {
@@ -156,6 +165,10 @@ export interface CreateExperimentPayload {
   expectedOutcome: string;
   targetMetricLabel?: string;
   targetMetricValue?: string;
+  successThreshold?: number;
+  failureThreshold?: number;
+  minimumSampleSize?: number;
+  metricUnit?: "count" | "percent";
   status?: ExperimentStatus;
 }
 
@@ -166,6 +179,10 @@ export interface UpdateExperimentPayload {
   expectedOutcome?: string;
   targetMetricLabel?: string;
   targetMetricValue?: string;
+  successThreshold?: number;
+  failureThreshold?: number;
+  minimumSampleSize?: number;
+  metricUnit?: "count" | "percent";
 }
 
 export interface RecordExperimentPayload {
@@ -175,6 +192,13 @@ export interface RecordExperimentPayload {
   generatedClaimText?: string;
   dimension?: EvidenceDimension;
   evidenceStrength?: "weak" | "medium" | "strong";
+  observedValue?: number;
+  observedSampleSize?: number;
+  resultOutcome?: "success" | "failure" | "inconclusive";
+  decision?: DecisionState;
+  decisionReason?: string;
+  resultEvidenceKind?: EvidenceKind;
+  sourceUrl?: string;
 }
 
 // ==========================================
@@ -201,12 +225,58 @@ export interface PublicValidationPageDto {
   page: ValidationLandingPage;
   projectName: string;
   targetCustomer: string;
+  category?: BusinessCategory;
+  synthetic?: boolean;
+}
+
+// ==========================================
+// OUTREACH CAMPAIGN DISPATCH
+// ==========================================
+
+/** Returned by POST /campaigns/{id}/dispatch — confirms queuing without blocking. */
+export interface DispatchStartedResult {
+  campaignId: string;
+  queuedCount: number;
+  status: "dispatching" | "failed";
+}
+
+/** Per-recipient delivery record from GET /campaigns/{id}/delivery-status */
+export interface DeliveryLog {
+  id: string;
+  outreachMessageId: string;
+  toEmail: string;
+  status: "queued" | "sending" | "sent" | "uncertain" | "failed" | "bounced" | "opened" | "clicked";
+  provider?: string;
+  attemptCount: number;
+  deliveredAt?: string;
+  lastAttemptedAt?: string;
+  errorMessage?: string;
+  openCount: number;
+  clickCount: number;
+  confirmedNotSent?: boolean;
+}
+
+export interface ReconcileDeliveryPayload {
+  outcome: "provider_confirmed_sent" | "provider_confirmed_not_sent";
+  attemptCount: number;
+  finalProviderReview: true;
 }
 
 export interface IPublicValidationService {
   getPage(slug: string): Promise<PublicValidationPageDto | null>;
   recordPageView(slug: string): Promise<void>;
   submitCta(slug: string, payload: PublicCtaSubmissionPayload): Promise<void>;
+  resolveCustomDomain(domain: string): Promise<PublicValidationPageDto | null>;
+  recordCustomDomainPageView(domain: string): Promise<void>;
+  submitCustomDomainCta(domain: string, payload: PublicCtaSubmissionPayload): Promise<void>;
+}
+
+export interface ICustomDomainService {
+  addDomain(projectId: string, payload: AddCustomDomainPayload): Promise<CustomDomain>;
+  listDomains(projectId: string): Promise<CustomDomain[]>;
+  verifyDomain(projectId: string, domainId: string): Promise<VerifyCustomDomainResponse>;
+  simulateVerifyDomain(projectId: string, domainId: string): Promise<VerifyCustomDomainResponse>;
+  deleteDomain(projectId: string, domainId: string): Promise<void>;
 }
 
 export interface CreateMarketingIterationPayload {
@@ -256,7 +326,7 @@ export interface IProjectService {
   recordDecision(projectId: string, payload: RecordDecisionPayload): Promise<BusinessProject>;
 
   // Research & Evidence
-  runMockResearch(projectId: string): Promise<BusinessProject>;
+  runResearch(projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string }): Promise<BusinessProject>;
   addEvidence(projectId: string, payload: AddEvidencePayload): Promise<BusinessProject>;
   attachEvidenceToHypothesis(
     projectId: string,
@@ -271,16 +341,17 @@ export interface IProjectService {
   updateBranchStatus(
     projectId: string,
     branchId: string,
-    status: "active" | "testing" | "promoted" | "rejected" | "paused"
+    status: "active" | "testing" | "rejected" | "paused"
   ): Promise<BusinessProject>;
-  promoteBranch(projectId: string, branchId: string): Promise<BusinessProject>;
+  promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject>;
 
   // Prospects & Outreach
   updateProspectState(
     projectId: string,
     prospectId: string,
     state: ProspectState,
-    verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+    verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
+    recipientEmail?: string
   ): Promise<BusinessProject>;
   bulkUpdateProspects(projectId: string, payload: BulkUpdateProspectsPayload): Promise<BusinessProject>;
   saveOutreachMessage(projectId: string, payload: SaveOutreachMessagePayload): Promise<BusinessProject>;
@@ -291,6 +362,11 @@ export interface IProjectService {
   ): Promise<BusinessProject>;
   approveCampaign(projectId: string, campaignId: string): Promise<BusinessProject>;
   recordCampaignReplies(projectId: string, campaignId: string, replies: ReplyPayload[]): Promise<BusinessProject>;
+  synthesizeReplies(projectId: string): Promise<BusinessProject>;
+  dispatchCampaign(projectId: string, campaignId: string): Promise<DispatchStartedResult>;
+  getCampaignDeliveryStatus(projectId: string, campaignId: string): Promise<DeliveryLog[]>;
+  reconcileCampaignDelivery(projectId: string, campaignId: string, deliveryId: string, payload: ReconcileDeliveryPayload): Promise<void>;
+  retryCampaignDelivery(projectId: string, campaignId: string, deliveryId: string, attemptCount: number): Promise<void>;
 
   // Experiments
   createExperiment(projectId: string, payload: CreateExperimentPayload): Promise<BusinessProject>;
@@ -302,6 +378,7 @@ export interface IProjectService {
   // Landing Pages & Hosted Verification
   updateLandingPage(projectId: string, pageId: string, updates: Partial<ValidationLandingPage>): Promise<BusinessProject>;
   publishLandingPage(projectId: string, pageId: string): Promise<BusinessProject>;
+  unpublishLandingPage(projectId: string, pageId: string): Promise<BusinessProject>;
   recordLandingPageMetrics(projectId: string, pageId: string, metrics: LandingMetricsPayload): Promise<BusinessProject>;
 
   // ICP & Category
@@ -318,12 +395,31 @@ export interface IProjectService {
 export interface IAuthService {
   login(email: string, password: string): Promise<AuthSession>;
   register(name: string, email: string, password: string): Promise<AuthSession>;
+  forgotPassword(email: string): Promise<{ message: string; success: boolean }>;
+  resetPassword(token: string, password: string): Promise<{ message: string; success: boolean }>;
   logout(): Promise<void>;
   getSession(): Promise<AuthSession | null>;
+  listApiKeys(): Promise<ApiKeyMetadata[]>;
+  createApiKey(payload: { name: string; scopes: string[]; expiresAt?: string }): Promise<IssuedApiKey>;
+  revokeApiKey(id: string): Promise<void>;
+}
+
+export interface ApiKeyMetadata {
+  id: string;
+  name: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface IssuedApiKey extends ApiKeyMetadata {
+  apiKey: string;
 }
 
 export interface ISubscriptionService {
   getSubscription(): Promise<Subscription>;
   updateSubscription(tier: SubscriptionTier): Promise<Subscription>;
   beginCheckout(payload: CheckoutSessionPayload): Promise<{ checkoutUrl: string; sessionId: string }>;
+  openCustomerPortal(): Promise<{ portalUrl: string }>;
 }

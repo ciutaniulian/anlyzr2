@@ -6,3 +6,33 @@ npm-debug.log*
 *.tsbuildinfo
 vite.config.js
 vite.config.d.ts
+
+# Local runtime configuration; templates remain versioned.
+.env
+.env.*
+!.env.example
+!.env.production.example
+!.env.staging.example
+
+# Generated analysis, verification, and build output.
+graphify-out/
+backend/graphify-out/
+backend/target/
+backend/target-*/
+output/
+test-results/
+.playwright-cli/
+.impeccable/review/
+scratch/
+brag-output/
+__pycache__/
+*.pyc
+fixed_*.png
+nginx*.deb
+.agents/*/
+!.agents/skills/
+!.agents/rules/
+!.agents/workflows/
+.agents/*.log
+.agents/*.pid
+backend/*.log

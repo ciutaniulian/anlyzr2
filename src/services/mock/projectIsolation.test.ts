@@ -2,6 +2,20 @@ import { describe, expect, it } from "vitest";
 import { createProject, listProjects, resetMockState } from "./projectService";
 
 describe("P0 Project Data Isolation", () => {
+  it("reset restores seeded demo projects instead of merely reloading created ones", async () => {
+    resetMockState();
+    const seededIds = (await listProjects()).map((project) => project.id);
+    const created = await createProject({
+      idea: "A new demo concept",
+      targetCustomer: "Independent operators",
+      categoryHint: "b2b_saas",
+    });
+    expect((await listProjects()).some((project) => project.id === created.id)).toBe(true);
+
+    resetMockState();
+    expect((await listProjects()).map((project) => project.id)).toEqual(seededIds);
+  });
+
   it("pre-seeded projects have 100% data isolation for all child collections", async () => {
     resetMockState();
     const projects = await listProjects();

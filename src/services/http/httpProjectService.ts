@@ -12,6 +12,7 @@ import type {
   LandingMetricsPayload,
   RecordDecisionPayload,
   RecordExperimentPayload,
+  PromoteBranchPayload,
   ReplyPayload,
   SaveOutreachMessagePayload,
   StartAutonomousValidationPayload,
@@ -20,7 +21,7 @@ import type {
   UpdateHypothesisPayload,
   UpdateProjectPayload,
 } from "../contracts";
-import { httpFetch } from "./httpClient";
+import { HttpError, httpFetch } from "./httpClient";
 
 export class HttpProjectService implements IProjectService {
   // Projects & Lifecycle
@@ -31,8 +32,9 @@ export class HttpProjectService implements IProjectService {
   async getProject(projectId: string): Promise<BusinessProject | null> {
     try {
       return await httpFetch<BusinessProject>(`/api/projects/${projectId}`);
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null;
+      throw error;
     }
   }
 
@@ -105,9 +107,13 @@ export class HttpProjectService implements IProjectService {
   }
 
   // Research & Evidence
-  async runMockResearch(projectId: string): Promise<BusinessProject> {
+  async runResearch(
+    projectId: string,
+    options?: { provider?: "synthetic" | "verified"; focus?: string }
+  ): Promise<BusinessProject> {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/research`, {
       method: "POST",
+      body: JSON.stringify(options ?? {}),
     });
   }
 
@@ -148,7 +154,7 @@ export class HttpProjectService implements IProjectService {
   async updateBranchStatus(
     projectId: string,
     branchId: string,
-    status: "active" | "testing" | "promoted" | "rejected" | "paused"
+    status: "active" | "testing" | "rejected" | "paused"
   ): Promise<BusinessProject> {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches/${branchId}/status`, {
       method: "PATCH",
@@ -156,9 +162,10 @@ export class HttpProjectService implements IProjectService {
     });
   }
 
-  async promoteBranch(projectId: string, branchId: string): Promise<BusinessProject> {
+  async promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject> {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches/${branchId}/promote`, {
       method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 
@@ -167,11 +174,12 @@ export class HttpProjectService implements IProjectService {
     projectId: string,
     prospectId: string,
     state: ProspectState,
-    verificationState?: "synthetic" | "needs_review" | "verified" | "failed"
+    verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
+    recipientEmail?: string
   ): Promise<BusinessProject> {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/prospects/${prospectId}`, {
       method: "PATCH",
-      body: JSON.stringify({ state, verificationState }),
+      body: JSON.stringify({ state, verificationState, recipientEmail }),
     });
   }
 
@@ -211,6 +219,10 @@ export class HttpProjectService implements IProjectService {
       method: "POST",
       body: JSON.stringify({ replies }),
     });
+  }
+
+  async synthesizeReplies(projectId: string): Promise<BusinessProject> {
+    return httpFetch<BusinessProject>(`/api/projects/${projectId}/reply-synthesis`, { method: "POST" });
   }
 
   // Experiments
@@ -262,6 +274,12 @@ export class HttpProjectService implements IProjectService {
     });
   }
 
+  async unpublishLandingPage(projectId: string, pageId: string): Promise<BusinessProject> {
+    return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}/unpublish`, {
+      method: "POST",
+    });
+  }
+
   async recordLandingPageMetrics(projectId: string, pageId: string, metrics: LandingMetricsPayload): Promise<BusinessProject> {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}/metrics`, {
       method: "POST",
@@ -309,6 +327,32 @@ export class HttpProjectService implements IProjectService {
     return httpFetch<BusinessProject>(`/api/projects/${projectId}/autonomous/start`, {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  }
+
+  // Campaign Dispatch
+  async dispatchCampaign(projectId: string, campaignId: string): Promise<import("../contracts").DispatchStartedResult> {
+    return httpFetch<import("../contracts").DispatchStartedResult>(
+      `/api/projects/${projectId}/campaigns/${campaignId}/dispatch`,
+      { method: "POST" }
+    );
+  }
+
+  async getCampaignDeliveryStatus(projectId: string, campaignId: string): Promise<import("../contracts").DeliveryLog[]> {
+    return httpFetch<import("../contracts").DeliveryLog[]>(
+      `/api/projects/${projectId}/campaigns/${campaignId}/delivery-status`
+    );
+  }
+
+  async reconcileCampaignDelivery(projectId: string, campaignId: string, deliveryId: string, payload: import("../contracts").ReconcileDeliveryPayload): Promise<void> {
+    return httpFetch<void>(`/api/projects/${projectId}/campaigns/${campaignId}/deliveries/${deliveryId}/reconcile`, {
+      method: "POST", body: JSON.stringify(payload),
+    });
+  }
+
+  async retryCampaignDelivery(projectId: string, campaignId: string, deliveryId: string, attemptCount: number): Promise<void> {
+    return httpFetch<void>(`/api/projects/${projectId}/campaigns/${campaignId}/deliveries/${deliveryId}/retry`, {
+      method: "POST", body: JSON.stringify({ attemptCount }),
     });
   }
 }

@@ -1,6 +1,6 @@
 import { ChevronRight, Plus, Search } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
-import { projectTabs, type Route } from "../routes";
+import { LIFECYCLE_STAGES, projectTabs, type Route } from "../routes";
 import { isDemoMode } from "../../services/serviceFactory";
 
 interface TopStripProps {
@@ -12,6 +12,10 @@ interface TopStripProps {
 }
 
 export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: TopStripProps) {
+  const currentStageConfig =
+    route.name === "project"
+      ? LIFECYCLE_STAGES.find((s) => s.id === route.stage) ?? null
+      : null;
   const currentTabLabel =
     route.name === "project"
       ? projectTabs.find((t) => t.id === route.tab)?.label ?? "Overview"
@@ -67,8 +71,8 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
                 background: "none",
                 border: 0,
                 padding: 0,
-                color: currentTabLabel ? "var(--muted)" : "var(--ink)",
-                fontWeight: currentTabLabel ? 500 : 600,
+                color: "var(--muted)",
+                fontWeight: 500,
                 cursor: "pointer",
                 maxWidth: "min(200px, 32vw)",
                 overflow: "hidden",
@@ -80,6 +84,34 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
             >
               {project?.name ?? "Project"}
             </button>
+
+            {currentStageConfig && (
+              <>
+                <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
+                <button
+                  type="button"
+                  onClick={() =>
+                    project &&
+                    onNavigate?.(
+                      `/projects/${project.id}${
+                        currentStageConfig.defaultTab === "overview" ? "" : `/${currentStageConfig.defaultTab}`
+                      }`
+                    )
+                  }
+                  style={{
+                    background: "none",
+                    border: 0,
+                    padding: 0,
+                    color: "var(--muted)",
+                    fontWeight: 500,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  {currentStageConfig.label}
+                </button>
+              </>
+            )}
 
             {currentTabLabel && (
               <>

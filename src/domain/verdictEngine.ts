@@ -10,7 +10,7 @@ export interface DecisionEvaluation {
 
 export function evaluateProjectVerdict(project: BusinessProject): DecisionEvaluation {
   const totalEvidence = project.evidence.length;
-  const verifiedEvidence = project.evidence.filter((e) => e.status === "verified" || e.status === "retrieved" || e.status === "user_supplied");
+  const verifiedEvidence = project.evidence.filter((e) => e.status === "verified" && (e.kind === "observed_behavior" || e.kind === "committed_value"));
   const contradictoryEvidence = project.evidence.filter((e) => e.status === "contradictory");
 
   // Check hypotheses status if present
@@ -36,8 +36,8 @@ export function evaluateProjectVerdict(project: BusinessProject): DecisionEvalua
   }
 
   // Adjust for completed experiments
-  const completedExperiments = project.experiments.filter((e) => e.status === "complete");
-  baseConfidence += completedExperiments.length * 12;
+  const completedExperiments = project.experiments.filter((e) => e.status === "complete" && e.hypothesisId === project.currentHypothesis.id && e.resultOutcome);
+  baseConfidence += completedExperiments.filter((e) => e.resultOutcome === "success").length * 12;
 
   // Adjust for reply insights (B2B signal)
   const positiveReplies = project.replyInsights.filter((r) => r.label === "positive" || r.label === "interview_accepted" || r.label === "pilot_interest");
@@ -67,12 +67,17 @@ export function evaluateProjectVerdict(project: BusinessProject): DecisionEvalua
   let decision: DecisionState = "test_demand";
   let verdictReason = "";
 
-  if (contradictedHypotheses.length > 0 || (contradictoryEvidence.length >= 2 && confidence < 40)) {
+  const measuredResult = completedExperiments[0];
+  const qualifyingBuild = measuredResult?.resultOutcome === "success" &&
+    (measuredResult.resultEvidenceKind === "observed_behavior" || measuredResult.resultEvidenceKind === "committed_value") &&
+    measuredResult.evidenceGenerated.some((id) => project.evidence.some((e) => e.id === id && Boolean(project.sources.find((s) => s.id === e.sourceId)?.url)));
+
+  if (measuredResult?.resultOutcome === "failure" || contradictedHypotheses.length > 0 || (contradictoryEvidence.length >= 2 && confidence < 40)) {
     decision = "pivot";
     verdictReason = `Direct evidence or user replies contradicted core assumptions (${contradictedHypotheses.map((h) => h.category).join(", ") || "demand/pricing"}). A pivot is required.`;
-  } else if (confidence >= 75 && (wtpHypothesis?.status === "supported" || verifiedEvidence.some((e) => e.dimension === "willingness_to_pay"))) {
+  } else if (qualifyingBuild) {
     decision = "build";
-    verdictReason = `Strong evidence (${verifiedEvidence.length} items) and confirmed willingness to pay validate advancing to build stage.`;
+    verdictReason = `The linked experiment passed its predeclared threshold with sourced observed behavior or committed value. ${measuredResult.decisionReason || "Review the result source before building."}`;
   } else if (totalEvidence === 0 && completedExperiments.length === 0) {
     decision = "research_more";
     verdictReason = "Insufficient direct evidence recorded. Conduct research and run initial demand experiments.";

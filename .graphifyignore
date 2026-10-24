@@ -1,0 +1,23 @@
+# Index maintained project files, not generated output or archived copies.
+graphify-out/
+**/graphify-out/
+node_modules/
+dist/
+output/
+scratch/
+brag-output/
+test-results/
+backend/target*/
+.agents/
+.codex/
+.cline/
+.clinerules/
+.github/
+.idea/
+.impeccable/
+.playwright-cli/
+plugins/*/server/
+**/__pycache__/
+*.log
+*.tsbuildinfo
+fixed_*.png

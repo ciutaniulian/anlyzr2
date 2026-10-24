@@ -1,6 +1,6 @@
 # Design System
 
-Analyzr uses a calm research-desk visual system: pale fixed navigation, bright blue primary action, warm white surfaces, thin borders, and a soft blue/pink/green atmospheric workspace background. The colors and background intentionally preserve the previous prototype direction.
+Anlyzr uses a calm research-desk visual system: pale fixed navigation, bright blue primary action, warm white surfaces, thin borders, and a soft blue/pink/green atmospheric workspace background. The colors and background intentionally preserve the previous prototype direction.
 
 ## Tokens
 

@@ -1,6 +1,6 @@
 import { AlertTriangle, Archive, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { BusinessProject } from "../../../domain/project";
+import type { AnalysisGoal, BusinessProject } from "../../../domain/project";
 import type { UpdateProjectPayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 
@@ -10,9 +10,9 @@ interface ProjectSettingsModalProps {
   isWorking?: boolean;
   onClose: () => void;
   onUpdate: (payload: UpdateProjectPayload) => Promise<void>;
-  onArchive: () => Promise<void>;
-  onRestore: () => Promise<void>;
-  onDelete: () => Promise<void>;
+  onArchive?: () => Promise<void>;
+  onRestore?: () => Promise<void>;
+  onDelete?: () => Promise<void>;
   onNotice?: (msg: string) => void;
 }
 
@@ -30,6 +30,10 @@ export function ProjectSettingsModal({
   const [name, setName] = useState(project.name);
   const [originalIdea, setOriginalIdea] = useState(project.originalIdea);
   const [targetCustomer, setTargetCustomer] = useState(project.targetCustomer);
+  const [description, setDescription] = useState(project.analysisContext?.subjectDescription || project.originalIdea);
+  const [website, setWebsite] = useState(project.analysisContext?.website || "");
+  const [geography, setGeography] = useState(project.analysisContext?.geography || "");
+  const [primaryGoal, setPrimaryGoal] = useState<AnalysisGoal>(project.analysisContext?.primaryGoal || "VALIDATE_DEMAND");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -40,6 +44,12 @@ export function ProjectSettingsModal({
       name: name.trim(),
       originalIdea: originalIdea.trim(),
       targetCustomer: targetCustomer.trim(),
+      analysisContext: project.analysisContext?.subjectType === "EXISTING_BUSINESS" ? {
+        subjectDescription: description.trim() || project.originalIdea,
+        website: website.trim() || undefined,
+        geography: geography.trim() || undefined,
+        primaryGoal,
+      } : undefined,
     });
     onNotice?.("Project settings saved.");
     onClose();
@@ -47,17 +57,17 @@ export function ProjectSettingsModal({
 
   async function handleArchiveToggle() {
     if (project.isArchived) {
-      await onRestore();
+      await onRestore?.();
       onNotice?.("Project restored from archive.");
     } else {
-      await onArchive();
+      await onArchive?.();
       onNotice?.("Project moved to archive.");
     }
     onClose();
   }
 
   async function handleDeleteConfirm() {
-    await onDelete();
+    await onDelete?.();
     onNotice?.("Project permanently deleted.");
   }
 
@@ -80,6 +90,16 @@ export function ProjectSettingsModal({
             placeholder="e.g. AI invoice reconciliation for contractors"
           />
         </label>
+
+        {project.analysisContext?.subjectType === "EXISTING_BUSINESS" && <>
+          <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)" }}>Business context is user-provided. Any public research remains separately labeled as externally retrieved.</p>
+          <label><span>Business description</span><textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          <label><span>Website</span><input type="url" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+            <label><span>Geography</span><input value={geography} onChange={(e) => setGeography(e.target.value)} /></label>
+            <label><span>Primary goal</span><select value={primaryGoal} onChange={(e) => setPrimaryGoal(e.target.value as AnalysisGoal)}>{[["FIND_GROWTH_OPPORTUNITIES", "Find growth"], ["ENTER_NEW_MARKET", "Enter market"], ["LAUNCH_NEW_PRODUCT", "Launch product"], ["VALIDATE_DEMAND", "Validate demand"], ["ANALYZE_POSITIONING", "Positioning"], ["ANALYZE_COMPETITION", "Competition"], ["OTHER", "Other"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          </div>
+        </>}
 
         <label>
           <span>Original Business Idea</span>
@@ -111,7 +131,7 @@ export function ProjectSettingsModal({
       </form>
 
       {/* Lifecycle Actions */}
-      <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: "16px" }}>
+      {onArchive && onRestore && onDelete && <div style={{ marginTop: "24px", paddingTop: "20px", borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: "16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <strong style={{ fontSize: "14px", display: "block" }}>
@@ -198,7 +218,7 @@ export function ProjectSettingsModal({
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </Modal>
   );
 }

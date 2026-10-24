@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
@@ -12,6 +12,7 @@ interface DrawerProps {
 }
 
 export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isClosing, setIsClosing] = useState(false);
@@ -23,59 +24,67 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
 
   useScrollLock(isOpen);
 
-  useEffect(() => {
-    let exitTimer: number | undefined;
+  const closeFromKeyboard = useEffectEvent(() => onClose());
 
+  useEffect(() => {
     if (isOpen) {
       setShouldRender(true);
       setIsClosing(false);
       setDragOffset(0);
+      return;
+    }
+    setIsClosing(true);
+    const exitTimer = window.setTimeout(() => {
+      setShouldRender(false);
+      setIsClosing(false);
+    }, 200);
+    return () => window.clearTimeout(exitTimer);
+  }, [isOpen]);
 
-      const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const focusTimer = window.setTimeout(() => {
-        const firstFocusable = getFocusableElements(drawerRef.current)[0];
-        firstFocusable?.focus();
-      }, 20);
+  useEffect(() => {
+    if (!isOpen || !shouldRender) return;
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          onClose();
-          return;
-        }
-        if (e.key !== "Tab") return;
-
-        const focusable = getFocusableElements(drawerRef.current);
-        if (focusable.length === 0) return;
-
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      };
-
-      window.addEventListener("keydown", handleKeyDown);
-      return () => {
-        window.clearTimeout(focusTimer);
-        window.removeEventListener("keydown", handleKeyDown);
-        previousFocus?.focus();
-      };
-    } else if (shouldRender) {
-      setIsClosing(true);
-      exitTimer = window.setTimeout(() => {
-        setShouldRender(false);
-        setIsClosing(false);
-      }, 200);
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
     }
 
-    return () => {
-      if (exitTimer) window.clearTimeout(exitTimer);
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusTimer = window.setTimeout(() => {
+      if (!drawerRef.current?.contains(document.activeElement)) {
+        const firstFocusable = getFocusableElements(drawerRef.current)[0];
+        firstFocusable?.focus();
+      }
+    }, 20);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeFromKeyboard();
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const focusable = getFocusableElements(drawerRef.current);
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-  }, [isOpen]);
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
+  }, [isOpen, shouldRender]);
 
   const [settleDuration, setSettleDuration] = useState(240);
 
@@ -110,6 +119,7 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
+      // Capture may already have been released after pointer cancellation.
     }
 
     const projectedEndpoint = dragOffset + velocityRef.current * 160;
@@ -127,13 +137,29 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
   if (!shouldRender || typeof document === "undefined") return null;
 
   const drawerNode = (
-    <div
-      className={`modal-backdrop drawer-backdrop ${isClosing ? "is-exiting" : "is-entering"}`}
+    // eslint-disable-next-line jsx-a11y/no-redundant-roles
+    <dialog
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
+      className={`modal-backdrop drawer-backdrop ${isClosing ? "is-exiting" : "is-entering"}`}
       aria-labelledby="drawer-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === dialogRef.current) onClose();
+      }}
+      style={{
+        border: "none",
+        padding: 0,
+        margin: 0,
+        width: "100%",
+        maxWidth: "100%",
+        height: "100%",
+        maxHeight: "100%",
+        background: "transparent",
       }}
     >
       <div
@@ -185,7 +211,7 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
         </header>
         <div style={{ padding: "20px", flex: 1, overflowY: "auto" }}>{children}</div>
       </div>
-    </div>
+    </dialog>
   );
 
   return createPortal(drawerNode, document.body);

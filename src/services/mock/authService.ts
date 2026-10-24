@@ -1,13 +1,13 @@
 import type { AuthSession, AuthUser } from "../../domain/auth";
-import type { IAuthService } from "../contracts";
+import type { ApiKeyMetadata, IAuthService, IssuedApiKey } from "../contracts";
 import { mockDelay } from "./mockTransport";
 
-const STORAGE_KEY = "analyzr_auth_session";
+const STORAGE_KEY = "anlyzr_auth_session";
 
-const DEMO_USER: AuthUser = {
+export const DEMO_USER: AuthUser = {
   id: "usr-founder-1",
   name: "Alex Vance",
-  email: "alex@analyzr.dev",
+  email: "alex@anlyzr.dev",
   role: "founder",
   createdAt: "2026-08-01T08:00:00.000Z",
 };
@@ -34,12 +34,7 @@ function setStoredSession(session: AuthSession | null) {
   }
 }
 
-// Initial session fallback for smooth demo testing
-let currentSession: AuthSession | null = getStoredSession() ?? {
-  user: DEMO_USER,
-  token: "mock-jwt-token-demo-session",
-  expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-};
+let currentSession: AuthSession | null = getStoredSession();
 
 export async function login(email: string, password: string): Promise<AuthSession> {
   if (!password.trim()) throw new Error("Password is required.");
@@ -94,9 +89,42 @@ export async function getSession(): Promise<AuthSession | null> {
   return currentSession ? JSON.parse(JSON.stringify(currentSession)) : null;
 }
 
+let demoApiKeys: ApiKeyMetadata[] = [];
+
+export async function listApiKeys(): Promise<ApiKeyMetadata[]> {
+  await mockDelay(60);
+  return demoApiKeys.map((key) => ({ ...key, scopes: [...key.scopes] }));
+}
+
+export async function createApiKey(payload: { name: string; scopes: string[]; expiresAt?: string }): Promise<IssuedApiKey> {
+  await mockDelay(120);
+  const key: IssuedApiKey = {
+    id: `demo-key-${Date.now()}`,
+    name: payload.name.trim(),
+    scopes: [...payload.scopes],
+    createdAt: new Date().toISOString(),
+    expiresAt: payload.expiresAt || null,
+    revokedAt: null,
+    apiKey: `anlyzr_demo_${Math.random().toString(36).slice(2)}`,
+  };
+  const metadata: ApiKeyMetadata = { id: key.id, name: key.name, scopes: key.scopes, createdAt: key.createdAt, expiresAt: key.expiresAt, revokedAt: key.revokedAt };
+  demoApiKeys = [metadata, ...demoApiKeys];
+  return key;
+}
+
+export async function revokeApiKey(id: string): Promise<void> {
+  await mockDelay(60);
+  demoApiKeys = demoApiKeys.map((key) => key.id === id ? { ...key, revokedAt: new Date().toISOString() } : key);
+}
+
 export const mockAuthService: IAuthService = {
   login,
   register,
+  async forgotPassword() { return { message: "If that email address is registered, password reset instructions have been sent.", success: true }; },
+  async resetPassword() { return { message: "Password has been reset successfully.", success: true }; },
   logout,
   getSession,
+  listApiKeys,
+  createApiKey,
+  revokeApiKey,
 };

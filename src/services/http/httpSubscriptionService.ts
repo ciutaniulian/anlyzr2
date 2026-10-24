@@ -18,6 +18,12 @@ export class HttpSubscriptionService implements ISubscriptionService {
       body: JSON.stringify(payload),
     });
   }
+
+  async openCustomerPortal(): Promise<{ portalUrl: string }> {
+    return httpFetch<{ portalUrl: string }>("/api/subscription/portal", {
+      method: "POST",
+    });
+  }
 }
 
 export const httpSubscriptionService: ISubscriptionService = new HttpSubscriptionService();

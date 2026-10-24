@@ -23,7 +23,11 @@ describe("Experiment Mutation Contracts & State Machine", () => {
       expectedOutcome: "5 yes",
       targetMetricLabel: "Conversion",
       targetMetricValue: "50%",
-      status: "running",
+      status: "draft",
+      successThreshold: 5,
+      failureThreshold: 0,
+      minimumSampleSize: 10,
+      metricUnit: "count",
     });
 
     const expId = withExp.experiments[0].id;
@@ -45,7 +49,7 @@ describe("Experiment Mutation Contracts & State Machine", () => {
     expect(exp?.expectedOutcome).toBe("8 yes");
     expect(exp?.metrics[0].label).toBe("Qualified response rate");
     expect(exp?.metrics[0].target).toBe("60%");
-    expect(exp?.status).toBe("running"); // Status unchanged
+    expect(exp?.status).toBe("draft"); // Status unchanged
     expect(exp?.evidenceGenerated).toEqual(initialExp.evidenceGenerated); // Evidence unchanged
   });
 
@@ -58,6 +62,10 @@ describe("Experiment Mutation Contracts & State Machine", () => {
       audience: "Accountants",
       expectedOutcome: "20 answers",
       status: "draft",
+      successThreshold: 10,
+      failureThreshold: 0,
+      minimumSampleSize: 20,
+      metricUnit: "count",
     });
 
     const expId = withExp.experiments[0].id;
@@ -90,6 +98,10 @@ describe("Experiment Mutation Contracts & State Machine", () => {
       audience: "Buyers",
       expectedOutcome: "5 signups",
       status: "draft",
+      successThreshold: 5,
+      failureThreshold: 0,
+      minimumSampleSize: 10,
+      metricUnit: "count",
     });
 
     const expId = withExp.experiments[0].id;
@@ -111,6 +123,8 @@ describe("Experiment Mutation Contracts & State Machine", () => {
       status: "complete",
       actualOutcome: "4 completed discovery sessions with VP Finance.",
       interpretation: "Problem validated with high urgency.",
+      observedValue: 4,
+      observedSampleSize: 10,
     });
 
     const compExp = completed.experiments.find((e) => e.id === expId);
@@ -127,13 +141,6 @@ describe("Experiment Mutation Contracts & State Machine", () => {
       })
     ).rejects.toThrow(/Cannot record result on an already completed experiment/i);
 
-    // Generic update on completed experiment preserves completed outcome & interpretation
-    const afterUpdate = await updateExperiment(project!.id, expId, {
-      hypothesis: "Refined post-completion hypothesis note",
-    });
-    const finalExp = afterUpdate.experiments.find((e) => e.id === expId);
-    expect(finalExp?.actualOutcome).toBe("4 completed discovery sessions with VP Finance.");
-    expect(finalExp?.interpretation).toBe("Problem validated with high urgency.");
-    expect(finalExp?.hypothesis).toBe("Refined post-completion hypothesis note");
+    await expect(updateExperiment(project!.id, expId, { hypothesis: "Refined post-completion hypothesis note" })).rejects.toThrow(/locked after the test starts/i);
   });
 });

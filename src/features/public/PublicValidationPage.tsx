@@ -1,484 +1,440 @@
-import { ArrowRight, CheckCircle2, Globe, Loader2, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { IPublicValidationService, PublicCtaSubmissionPayload, PublicValidationPageDto } from "../../services/contracts";
-import { activePublicValidationService } from "../../services/serviceFactory";
+import { ArrowRight, Check, Loader2, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import type {
+  IPublicValidationService,
+  PublicCtaSubmissionPayload,
+  PublicValidationPageDto,
+} from "../../services/contracts";
+import { activePublicValidationService } from "../../services/serviceFactory";
+import { AnlyzrSignatureBadge } from "./components/AnlyzrSignatureBadge";
+import { CampaignOutcomeFilm } from "./components/CampaignOutcomeFilm";
+import { HowItHelpsSection } from "./components/HowItHelpsSection";
+import { InlineWaitlistCard } from "./components/InlineWaitlistCard";
+import { InteractiveProductMockup } from "./components/InteractiveProductMockup";
+import { LandingPageContextModal } from "../validation/components/LandingPageContextModal";
+import "./components/publicStyles.css";
+import "./components/landingCinematic.css";
 
 interface PublicValidationPageProps {
-  slug: string;
+  slug?: string;
+  domain?: string;
   service?: IPublicValidationService;
   isPreview?: boolean;
   onNavigate: (path: string) => void;
 }
 
+export type CampaignVariant = "b2b" | "consumer" | "marketplace" | "service";
+
+function resolveCampaignVariant(data: PublicValidationPageDto): CampaignVariant {
+  const category = data.category;
+  const audienceText = `${data.page.audience} ${data.targetCustomer}`.toLowerCase();
+  const ctaText = (data.page.cta || "").toLowerCase();
+  const copyText = `${data.page.headline} ${data.page.valueProposition} ${data.page.hypothesis}`.toLowerCase();
+
+  // 1. Service: outcome, transformation, booking/waitlist
+  if (category === "b2b_service" || category === "local_business") return "service";
+  if (/book discovery|discovery call|consult|retainer|advisory|agency|done-for-you|coaching|clinical/i.test(ctaText)) {
+    return "service";
+  }
+  if (/agency|consultant|practice|studio|counsel|accountant|advisory/i.test(audienceText) &&
+      /retainer|audit|done-for-you|service|transformation|deliverable/i.test(copyText)) {
+    return "service";
+  }
+
+  // 2. Marketplace: supply/demand, local trust
+  if (category === "marketplace") return "marketplace";
+  if (/marketplace|network|directory|two-sided|buyers and sellers|supply and demand/i.test(copyText)) {
+    return "marketplace";
+  }
+
+  // 3. B2B: product workflow, ROI, proof
+  if (category?.startsWith("b2b_") || category === "developer_tool") return "b2b";
+  if (/request pilot|pilot|soc2|workflow|integration|enterprise|saas|api/i.test(ctaText)) return "b2b";
+  if (/director|manager|controller|engineer|contractor|enterprise|company|companies|operations|finance|developer|firm/i.test(audienceText)) {
+    return "b2b";
+  }
+
+  // 4. Consumer: lifestyle/use-case, social proof
+  return "consumer";
+}
+
+function LoadingPage() {
+  return (
+    <div className="public-validation-container campaign-state-page">
+      <Loader2 className="spin" size={28} />
+      <p>Loading validation page…</p>
+    </div>
+  );
+}
+
 export function PublicValidationPage({
   slug,
+  domain,
   service = activePublicValidationService,
   isPreview,
   onNavigate,
 }: PublicValidationPageProps) {
   const [data, setData] = useState<PublicValidationPageDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [hasTrackedView, setHasTrackedView] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedVia, setSubmittedVia] = useState<"modal" | "inline" | null>(null);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorSource, setSubmitErrorSource] = useState<"modal" | "inline" | null>(null);
+  const [isContextModalOpen, setIsContextModalOpen] = useState(false);
+  const trackedTargetRef = useRef<string | null>(null);
+
+  const effectiveKey = domain ? `domain:${domain}` : (slug ? `slug:${slug}` : "");
 
   const isPreviewMode =
     isPreview ?? (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview") === "true");
 
   useEffect(() => {
-    let isCancelled = false;
+    let cancelled = false;
     setIsLoading(true);
-    service
-      .getPage(slug)
+    setLoadFailed(false);
+    setData(null);
+    setSubmittedVia(null);
+    setSubmitError(null);
+    setSubmitErrorSource(null);
+    trackedTargetRef.current = null;
+
+    const requestPromise = domain
+      ? service.resolveCustomDomain(domain)
+      : (slug ? service.getPage(slug) : Promise.resolve(null));
+
+    requestPromise
       .then((result) => {
-        if (!isCancelled) {
+        if (!cancelled) {
           setData(result);
           setIsLoading(false);
         }
       })
       .catch(() => {
-        if (!isCancelled) {
+        if (!cancelled) {
           setData(null);
+          setLoadFailed(true);
           setIsLoading(false);
         }
       });
 
     return () => {
-      isCancelled = true;
+      cancelled = true;
     };
-  }, [slug, service]);
+  }, [domain, service, slug]);
 
   useEffect(() => {
-    if (data && !hasTrackedView) {
-      setHasTrackedView(true);
+    if (!data || isPreviewMode || trackedTargetRef.current === effectiveKey) return;
+    trackedTargetRef.current = effectiveKey;
+    if (domain) {
+      void service.recordCustomDomainPageView(domain);
+    } else if (slug) {
       void service.recordPageView(slug);
     }
-  }, [data, hasTrackedView, service, slug]);
+  }, [data, domain, effectiveKey, isPreviewMode, service, slug]);
 
-  if (isLoading) {
-    return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "#fbfbfd",
-        }}
-      >
-        <Loader2 className="spin" size={28} color="#0071e3" />
-      </div>
-    );
-  }
+  if (isLoading) return <LoadingPage />;
 
   if (!data) {
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px",
-          background: "#fbfbfd",
-          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif",
-        }}
-      >
-        <div
-          style={{
-            maxWidth: "440px",
-            textAlign: "center",
-            padding: "36px",
-            background: "#ffffff",
-            borderRadius: "18px",
-            border: "1px solid rgba(0,0,0,0.08)",
-            boxShadow: "0 10px 30px rgba(0,0,0,0.04)",
-          }}
-        >
-          <Globe size={36} color="#86868b" style={{ margin: "0 auto 16px auto" }} />
-          <h1 style={{ fontSize: "20px", fontWeight: 700, margin: "0 0 8px 0", color: "#1d1d1f" }}>
-            Validation page not found
-          </h1>
-          <p style={{ fontSize: "14px", color: "#86868b", lineHeight: 1.5, margin: "0 0 20px 0" }}>
-            The validation URL <code>/v/{slug}</code> is not currently published in this workspace.
+      <div className="public-validation-container campaign-state-page">
+        <div className="campaign-state-card">
+          {loadFailed ? <RefreshCw size={28} /> : <ShieldCheck size={28} />}
+          <h1>{loadFailed ? "This page could not be loaded" : "Validation page not found"}</h1>
+          <p>
+            {loadFailed
+              ? "The connection failed before the page was available. Refresh to try again."
+              : (domain ? (
+                  <>The domain <code>{domain}</code> is not connected to an active Anlyzr landing page.</>
+                ) : (
+                  <>The validation URL <code>/v/{slug}</code> is not currently published.</>
+                ))}
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate("/projects")}
-            style={{
-              padding: "10px 20px",
-              borderRadius: "980px",
-              background: "#0071e3",
-              color: "#ffffff",
-              border: "none",
-              fontWeight: 600,
-              fontSize: "13.5px",
-              cursor: "pointer",
-            }}
-          >
-            Back to Workspace
-          </button>
+          {loadFailed ? (
+            <button type="button" onClick={() => window.location.reload()}>Try again</button>
+          ) : (
+            <button type="button" onClick={() => onNavigate("/landing")}>Visit Anlyzr</button>
+          )}
         </div>
       </div>
     );
   }
 
-  const matchedPage = data.page;
+  const page = data.page;
+  const variant = resolveCampaignVariant(data);
 
-  async function handleCtaSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim() || !data || isSubmitting) return;
+  function scrollToTop() {
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+  }
 
+  async function submit(payload: PublicCtaSubmissionPayload, source: "modal" | "inline") {
+    if (!payload.email?.trim() || isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError(null);
+    setSubmitErrorSource(null);
     try {
-      const payload: PublicCtaSubmissionPayload = {
-        email: email.trim(),
-        name: name.trim() || undefined,
-        action: matchedPage.cta,
-      };
-      await service.submitCta(slug, payload);
-      setSubmitted(true);
+      if (domain) {
+        await service.submitCustomDomainCta(domain, payload);
+      } else if (slug) {
+        await service.submitCta(slug, payload);
+      }
+      setSubmittedVia(source);
+    } catch {
+      setSubmitError("We couldn’t send your request. Check your connection and try again.");
+      setSubmitErrorSource(source);
     } finally {
       setIsSubmitting(false);
     }
   }
 
+  async function handleModalSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    await submit({
+      email: email.trim(),
+      name: name.trim() || undefined,
+      action: page.cta,
+    }, "modal");
+  }
+
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "#ffffff",
-        color: "#1d1d1f",
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      {/* Top Banner indicating public validation preview (rendered ONLY in preview mode) */}
+    <div className={`public-validation-container campaign-page campaign-page--${variant}`}>
+      {/* Ambient glowing spotlight background layer */}
+      <div className="campaign-ambient-spotlight" aria-hidden="true" />
+
       {isPreviewMode && (
-        <div
-          style={{
-            background: "#1d1d1f",
-            color: "rgba(255, 255, 255, 0.8)",
-            padding: "8px 20px",
-            fontSize: "12px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-          }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <Sparkles size={13} color="#0071e3" />
-            <strong>Analyzr Public Validation Preview</strong> · Live visitor simulation active
-          </span>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <span style={{ opacity: 0.7 }}>
-              Visitors: <strong>{matchedPage.visitorCount || 1}</strong> · Signups: <strong>{matchedPage.signupCount || 0}</strong>
-            </span>
+        <aside className="campaign-preview-bar" aria-label="Owner preview notice">
+          <span><i /> <strong>Anlyzr Public Validation Preview</strong> · visitor tracking is paused</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <span>{page.visitorCount || 0} visitors · {page.signupCount || 0} responses</span>
             <button
               type="button"
-              onClick={() => onNavigate("/projects")}
+              onClick={() => setIsContextModalOpen(true)}
               style={{
-                background: "rgba(255, 255, 255, 0.15)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                background: "linear-gradient(135deg, #1769e8 0%, #16a34a 100%)",
                 color: "#ffffff",
                 border: "none",
-                padding: "3px 10px",
-                borderRadius: "4px",
-                fontSize: "11px",
-                fontWeight: 600,
+                fontWeight: 700,
+                padding: "4px 10px",
+                borderRadius: "6px",
                 cursor: "pointer",
+                fontSize: "11px",
               }}
             >
-              Open in Workspace &rarr;
+              <Sparkles size={12} />
+              Dictate Look (Context Window)
             </button>
+            <button type="button" onClick={() => onNavigate("/projects")}>Open workspace <ArrowRight size={14} /></button>
           </div>
+        </aside>
+      )}
+
+      {data.synthetic && (
+        <div className="campaign-synthetic-notice" role="note">
+          Demonstration content · market claims on this page have not been independently verified.
         </div>
       )}
 
-      {/* Hero Section */}
-      <main style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "64px 24px 80px 24px" }}>
-        <div style={{ maxWidth: "720px", width: "100%", textAlign: "center" }}>
-          {/* Audience Pill */}
-          <div style={{ marginBottom: "20px" }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "4px 14px",
-                borderRadius: "980px",
-                background: "rgba(0, 113, 227, 0.08)",
-                color: "#0071e3",
-                fontSize: "12.5px",
-                fontWeight: 600,
-                letterSpacing: "0.2px",
-              }}
-            >
-              <UserCheck size={13} /> {matchedPage.audience || data.targetCustomer}
-            </span>
-          </div>
+      <header className="campaign-nav">
+        <button type="button" className="campaign-brand" onClick={scrollToTop}>
+          <span>{data.projectName.slice(0, 1).toUpperCase()}</span>
+          <strong>{data.projectName}</strong>
+        </button>
+        <div className="campaign-nav-actions">
+          <button type="button" onClick={() => { setSubmitError(null); setSubmitErrorSource(null); setIsModalOpen(true); }}>Get started</button>
+        </div>
+      </header>
 
-          {/* Main Headline */}
-          <h1
-            style={{
-              fontSize: "clamp(32px, 5vw, 48px)",
-              fontWeight: 800,
-              lineHeight: 1.15,
-              letterSpacing: "-0.8px",
-              margin: "0 0 16px 0",
-              color: "#1d1d1f",
-            }}
-          >
-            {matchedPage.headline}
-          </h1>
-
-          {/* Subheadline */}
-          <p
-            style={{
-              fontSize: "clamp(16px, 2.5vw, 20px)",
-              lineHeight: 1.45,
-              color: "#6e6e73",
-              margin: "0 0 28px 0",
-              fontWeight: 400,
-            }}
-          >
-            {matchedPage.subheadline}
-          </p>
-
-          {/* Value Proposition Card */}
-          <div
-            style={{
-              background: "#f5f5f7",
-              borderRadius: "16px",
-              padding: "20px 24px",
-              marginBottom: "32px",
-              textAlign: "left",
-              border: "1px solid rgba(0,0,0,0.06)",
-            }}
-          >
-            <strong style={{ fontSize: "14px", color: "#1d1d1f", display: "block", marginBottom: "6px" }}>
-              Core Value Proposition
-            </strong>
-            <p style={{ fontSize: "14px", color: "#424245", margin: "0 0 12px 0", lineHeight: 1.5 }}>
-              {matchedPage.valueProposition}
-            </p>
-            {matchedPage.valuePropBullets && matchedPage.valuePropBullets.length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "13.5px", color: "#424245", lineHeight: 1.6 }}>
-                {matchedPage.valuePropBullets.map((bullet, idx) => (
-                  <li key={idx}>{bullet}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Pricing Signal (if provided) */}
-          {matchedPage.pricingSignal && (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "rgba(52, 199, 89, 0.1)",
-                color: "#248a3d",
-                padding: "6px 16px",
-                borderRadius: "980px",
-                fontSize: "13px",
-                fontWeight: 700,
-                marginBottom: "28px",
-              }}
-            >
-              <span>{matchedPage.pricingSignal}</span>
+      <main>
+        <section className="campaign-hero" aria-labelledby="campaign-heading">
+          <div className="campaign-shell campaign-hero-grid">
+            <div className="campaign-hero-copy">
+              <div className="campaign-audience">For {page.audience || data.targetCustomer}</div>
+              <h1 id="campaign-heading">{page.headline}</h1>
+              <p>{page.subheadline}</p>
+              <div className="campaign-hero-actions">
+                <button type="button" className="campaign-primary-action" onClick={() => { setSubmitError(null); setSubmitErrorSource(null); setIsModalOpen(true); }}>
+                  {page.cta} <ArrowRight size={17} />
+                </button>
+                {page.pricingSignal && <span className="campaign-pricing-pill">{page.pricingSignal}</span>}
+              </div>
+              <div className="campaign-signature-row">
+                <AnlyzrSignatureBadge projectName={data.projectName} />
+                <span>A validation page designed to measure real interest.</span>
+              </div>
             </div>
-          )}
-
-          {/* Main CTA Section */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(true)}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "8px",
-                padding: "16px 36px",
-                borderRadius: "980px",
-                background: "#0071e3",
-                color: "#ffffff",
-                fontSize: "17px",
-                fontWeight: 700,
-                border: "none",
-                cursor: "pointer",
-                boxShadow: "0 4px 18px rgba(0, 113, 227, 0.3)",
-                transition: "transform 0.15s ease",
-              }}
-            >
-              {matchedPage.cta} <ArrowRight size={18} />
-            </button>
-
-            {/* Trust Elements */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "16px",
-                flexWrap: "wrap",
-                fontSize: "12px",
-                color: "#86868b",
-                marginTop: "12px",
-              }}
-            >
-              {matchedPage.trustElements.map((trust, idx) => (
-                <span key={idx} style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                  <CheckCircle2 size={13} color="#34c759" /> {trust}
-                </span>
-              ))}
-            </div>
-
-            {/* Trust Disclaimer Text */}
-            {matchedPage.trustDisclaimerText && (
-              <p style={{ fontSize: "11.5px", color: "#a1a1a6", margin: "16px 0 0 0", maxWidth: "480px" }}>
-                {matchedPage.trustDisclaimerText}
-              </p>
-            )}
+            <CampaignOutcomeFilm page={page} variant={variant} />
           </div>
+        </section>
+
+        {page.trustElements.length > 0 && (
+          <section className="campaign-trust-rail" aria-label="Product commitments">
+            <div className="campaign-shell">
+              {page.trustElements.map((item) => <span key={item}><Check size={15} /> {item}</span>)}
+            </div>
+          </section>
+        )}
+
+        <div className="campaign-shell">
+          {/* Interactive Category-Specific Product Showcase */}
+          <section className="campaign-interactive-showcase" aria-label="Interactive Product Preview">
+            <InteractiveProductMockup
+              variant={variant}
+              projectName={data.projectName}
+              headline={page.headline}
+              valueProposition={page.valueProposition}
+              pricingSignal={page.pricingSignal}
+              category={data.category}
+            />
+          </section>
+
+          <HowItHelpsSection
+            valueProposition={page.valueProposition}
+            bullets={page.valuePropBullets}
+            audience={page.audience || data.targetCustomer}
+            variant={variant}
+          />
+
+          <section className="campaign-proof-question" aria-labelledby="campaign-proof-heading">
+            <div>
+              <h2 id="campaign-proof-heading">This page is testing one thing.</h2>
+              <p>{page.hypothesis}</p>
+            </div>
+            <div>
+              <span>What counts as a signal</span>
+              <strong>{page.successCriteria || "A qualified response from someone in the target audience."}</strong>
+              {page.trustDisclaimerText && <p>{page.trustDisclaimerText}</p>}
+            </div>
+          </section>
+
+          <InlineWaitlistCard
+            action={page.cta}
+            signupCount={page.signupCount || 0}
+            isSubmitting={isSubmitting}
+            submitted={submittedVia === "inline"}
+            submitError={!isModalOpen && submitErrorSource === "inline" ? submitError : null}
+            onSubmit={(submittedEmail, submittedName) => submit({
+              email: submittedEmail,
+              name: submittedName,
+              action: page.cta,
+            }, "inline")}
+            projectName={data.projectName}
+            onReset={() => {
+              setSubmittedVia(null);
+              setSubmitError(null);
+              setSubmitErrorSource(null);
+            }}
+            variant={variant}
+          />
         </div>
       </main>
 
-      {/* Submission Modal */}
-      {isModalOpen && (
-        <Modal
-          isOpen={isModalOpen}
-          onClose={() => {
-            setIsModalOpen(false);
-            setSubmitted(false);
-          }}
-          maxWidth="460px"
-          hideHeader
-          ariaLabel="Waitlist and CTA submission dialog"
-        >
-          {submitted ? (
-            <div style={{ textAlign: "center", padding: "16px 4px" }}>
-              <div
-                style={{
-                  width: "48px",
-                  height: "48px",
-                  borderRadius: "50%",
-                  background: "rgba(52, 199, 89, 0.15)",
-                  color: "#34c759",
-                  display: "grid",
-                  placeItems: "center",
-                  margin: "0 auto 16px auto",
-                }}
-              >
-                <ShieldCheck size={26} />
+      <footer className="campaign-footer">
+        <span>{data.projectName}</span>
+        <span>Validation infrastructure by Anlyzr · evidence over instinct</span>
+      </footer>
+
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setSubmittedVia(null);
+          setSubmitError(null);
+          setSubmitErrorSource(null);
+        }}
+        maxWidth="460px"
+        hideHeader
+        ariaLabel={`${page.cta} form`}
+      >
+        {submittedVia === "modal" ? (
+          <div className="campaign-modal-success" role="status">
+            <div><Check size={27} /></div>
+            <h2>You&apos;re on the list!</h2>
+            <p>Thanks for your interest in <strong>{data.projectName}</strong>. The team can now follow up with the next step.</p>
+            <button type="button" onClick={() => setIsModalOpen(false)}>Done</button>
+          </div>
+        ) : (
+          <div className="campaign-modal-form">
+            <h2>{page.cta}</h2>
+            <p>Tell the team where to send the next step. No account is required.</p>
+            <form onSubmit={handleModalSubmit}>
+              <label>
+                Name <span>(optional)</span>
+                <input type="text" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Jane Doe" />
+              </label>
+              <label>
+                Work email
+                <input
+                  required
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="jane@company.com"
+                  aria-label="Your work email address"
+                  aria-describedby={submitError ? "campaign-modal-error" : undefined}
+                />
+              </label>
+              <div className="campaign-modal-actions">
+                <button type="button" onClick={() => setIsModalOpen(false)}>Cancel</button>
+                <button type="submit" disabled={isSubmitting || !email.trim()}>
+                  {isSubmitting ? <><Loader2 size={15} className="spin" /> Sending…</> : "Confirm"}
+                </button>
               </div>
-              <h2 style={{ fontSize: "20px", fontWeight: 800, margin: "0 0 8px 0" }}>
-                You're on the list!
-              </h2>
-              <p style={{ fontSize: "13.5px", color: "#6e6e73", lineHeight: 1.5, margin: "0 0 20px 0" }}>
-                Thank you for helping validate <strong>{data.projectName}</strong>. We've recorded your signal and will follow up with early access.
-              </p>
-              <button
-                type="button"
-                className="primary-action"
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setSubmitted(false);
-                }}
-                style={{
-                  width: "100%",
-                  padding: "11px",
-                  fontSize: "14px",
-                }}
-              >
-                Done
-              </button>
-            </div>
-          ) : (
-            <div>
-              <h2 style={{ fontSize: "19px", fontWeight: 800, margin: "0 0 6px 0", color: "#1d1d1f" }}>
-                {matchedPage.cta}
-              </h2>
-              <p style={{ fontSize: "13px", color: "#86868b", margin: "0 0 20px 0", lineHeight: 1.45 }}>
-                Leave your details to get early updates and participate in the private release.
-              </p>
+              {submitError && submitErrorSource === "modal" && (
+                <p className="campaign-submit-error" id="campaign-modal-error" role="alert">{submitError}</p>
+              )}
+            </form>
+          </div>
+        )}
+      </Modal>
 
-              <form onSubmit={handleCtaSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-                  <span>Name (Optional)</span>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Jane Doe"
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(0,0,0,0.12)",
-                      fontSize: "13.5px",
-                    }}
-                  />
-                </label>
-
-                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-                  <span>Work Email</span>
-                  <input
-                    required
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="jane@company.com"
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "8px",
-                      border: "1px solid rgba(0,0,0,0.12)",
-                      fontSize: "13.5px",
-                    }}
-                  />
-                </label>
-
-                <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    style={{
-                      padding: "9px 16px",
-                      borderRadius: "8px",
-                      background: "#f5f5f7",
-                      color: "#1d1d1f",
-                      border: "none",
-                      fontWeight: 600,
-                      fontSize: "13px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="primary-action"
-                    disabled={isSubmitting || !email.trim()}
-                    style={{
-                      padding: "9px 20px",
-                      fontSize: "13px",
-                    }}
-                  >
-                    {isSubmitting ? "Submitting..." : "Confirm"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-        </Modal>
+      {/* Dynamic Visual Archetype Customization Modal */}
+      {isPreviewMode && data && (
+        <LandingPageContextModal
+          isOpen={isContextModalOpen}
+          onClose={() => setIsContextModalOpen(false)}
+          projectName={data.projectName}
+          targetCustomer={data.targetCustomer}
+          currentHypothesis={page.hypothesis}
+          initialHeadline={page.headline}
+          initialSubheadline={page.subheadline}
+          initialAudience={page.audience}
+          initialValueProposition={page.valueProposition}
+          initialValuePropBullets={page.valuePropBullets}
+          initialCta={page.cta}
+          initialPricingSignal={page.pricingSignal}
+          initialVariant={variant}
+          onApply={(customized) => {
+            setData((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                page: {
+                  ...prev.page,
+                  headline: customized.headline,
+                  subheadline: customized.subheadline,
+                  audience: customized.audience,
+                  valueProposition: customized.valueProposition,
+                  valuePropBullets: customized.valuePropBullets,
+                  cta: customized.cta,
+                  trustElements: customized.trustElements,
+                  pricingSignal: customized.pricingSignal,
+                },
+              };
+            });
+            setIsContextModalOpen(false);
+          }}
+        />
       )}
     </div>
   );

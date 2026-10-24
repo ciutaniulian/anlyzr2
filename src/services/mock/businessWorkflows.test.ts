@@ -17,19 +17,24 @@ import {
   promoteBranch,
   publishLandingPage,
   recordDecision,
+  approveCampaign,
   recordExperimentResult,
   recordMetric,
   resetMockState,
   restoreProject,
   saveOutreachMessage,
   setCurrentHypothesis,
+  setMockSubscription,
+  updateBranch,
   updateBranchStatus,
   updateExperiment,
   updateExperimentStatus,
   updateHypothesis,
   updateHypothesisStatus,
+  updateLandingPage,
   updateOutreachMessageState,
   updateProject,
+  updateSubscription,
   updateValidationCategory,
 } from "./projectService";
 import { mockAuthService } from "./authService";
@@ -94,23 +99,25 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       // System recommendation is test_demand
       expect(proj!.recommendedDecision || proj!.decision).toBeDefined();
 
-      // User explicitly confirms BUILD decision with custom provenance
+      await expect(recordDecision(proj!.id, { decision: "build", reason: "I want to build now." })).rejects.toThrow(/Build requires/);
+
+      // User can record a different decision without claiming unsupported validation.
       const decided = await recordDecision(proj!.id, {
-        decision: "build",
-        reason: "Customer confirmed immediate pilot with signed letter of intent.",
+        decision: "pivot",
+        reason: "Customer objection suggests a different buyer segment.",
         strongestSupport: "Lien waiver workflow accepted by 4 controllers.",
         strongestContradiction: "No ERP integration objections found.",
         biggestUnknown: "Subcontractor portal adoption speed.",
         nextRecommendedAction: "Begin sprint 1 MVP build for invoice close packet.",
       });
 
-      expect(decided.userDecision).toBe("build");
-      expect(decided.decision).toBe("build");
-      expect(decided.userDecisionProvenance?.verdictReason).toContain("signed letter of intent");
+      expect(decided.userDecision).toBe("pivot");
+      expect(decided.decision).toBe("pivot");
+      expect(decided.userDecisionProvenance?.verdictReason).toContain("different buyer segment");
       expect(decided.decisionProvenance?.strongestSupport).toContain("Lien waiver workflow accepted");
 
       // Timeline has logged decision
-      expect(decided.timeline.some((tl) => tl.type === "decision" && tl.label.includes("BUILD"))).toBe(true);
+      expect(decided.timeline.some((tl) => tl.type === "decision" && tl.label.includes("PIVOT"))).toBe(true);
     });
   });
 
@@ -181,10 +188,29 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       const testing = await updateBranchStatus(proj!.id, branchObj!.id, "testing");
       expect(testing.branches.find((b) => b.id === branchObj!.id)?.status).toBe("testing");
 
-      // Promote branch
-      const promoted = await promoteBranch(proj!.id, branchObj!.id);
+      // Mock outreach evidence cannot justify a promotion. Record an observed result first.
+      await expect(promoteBranch(proj!.id, branchObj!.id, {
+        experimentId: "exp-b2b-outreach", evidenceId: "ev-b2b-replies",
+      })).rejects.toThrow(/recorded evidence linked/i);
+      const recorded = await recordExperimentResult(proj!.id, "exp-b2b-outreach", {
+        status: "complete",
+        actualOutcome: "Three subcontractors requested a follow-up interview.",
+        interpretation: "The buyer segment merits a focused trial.",
+        resultEvidenceKind: "customer_statement",
+      });
+      const evidenceId = recorded.experiments.find((item) => item.id === "exp-b2b-outreach")!.evidenceGenerated.at(-1)!;
+      const promoted = await promoteBranch(proj!.id, branchObj!.id, {
+        experimentId: "exp-b2b-outreach", evidenceId,
+      });
       expect(promoted.branches.find((b) => b.id === branchObj!.id)?.status).toBe("promoted");
+      expect(promoted.branches.find((b) => b.id === branchObj!.id)?.supportingEvidenceId).toBe(evidenceId);
       expect(promoted.targetCustomer).toBe("Specialty Trade Subcontractors");
+      await expect(updateBranchStatus(proj!.id, branchObj!.id, "promoted" as "active"))
+        .rejects.toThrow(/Invalid branch status/i);
+      await expect(updateBranchStatus(proj!.id, branchObj!.id, "paused"))
+        .rejects.toThrow(/promoted branch/i);
+      await expect(updateBranch(proj!.id, branchObj!.id, { changedTargetCustomer: "Unsupported segment" }))
+        .rejects.toThrow(/promoted branch/i);
     });
   });
 
@@ -248,7 +274,7 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
 
       const ev = withEconomics.evidence.find((e) => e.dimension === "economics");
       expect(ev).toBeDefined();
-      expect(ev!.status).toBe("verified");
+      expect(ev!.status).toBe("user_supplied");
       expect(ev!.strength).toBe("strong");
     });
   });
@@ -262,7 +288,15 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       expect(proj).toBeDefined();
       const pageId = proj!.landingPages[0].id;
 
-      // 1. Publish page
+      // 1. Free tier is blocked from publishing landing pages
+      await expect(publishLandingPage(proj!.id, pageId)).rejects.toThrow(
+        "Publishing landing pages requires a Builder plan or higher."
+      );
+
+      // Upgrade to builder plan
+      await updateSubscription("builder");
+
+      // 2. Publish page
       const published = await publishLandingPage(proj!.id, pageId);
       const page = published.landingPages.find((p) => p.id === pageId);
       expect(page!.state).toBe("published_mock");
@@ -298,12 +332,12 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
   // ==========================================
   describe("P0.9: Auth Service Mock", () => {
     it("logs in, registers, retrieves session, and logs out", async () => {
-      const session = await mockAuthService.login("alex@analyzr.dev", "demo-password-123");
-      expect(session.user.email).toBe("alex@analyzr.dev");
+      const session = await mockAuthService.login("alex@anlyzr.dev", "demo-password-123");
+      expect(session.user.email).toBe("alex@anlyzr.dev");
       expect(session.token).toBeDefined();
 
       const active = await mockAuthService.getSession();
-      expect(active?.user.email).toBe("alex@analyzr.dev");
+      expect(active?.user.email).toBe("alex@anlyzr.dev");
 
       await mockAuthService.logout();
       const afterLogout = await mockAuthService.getSession();
@@ -319,23 +353,64 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
   // P0.10: Entitlements & Subscription Checkout
   // ==========================================
   describe("P0.10: Subscription & Entitlements Gating", () => {
-    it("validates feature gates across tiers and simulates checkout upgrade", async () => {
+    it("validates feature gates across tiers without granting access at checkout start", async () => {
       // Free tier check
+      expect(hasFeatureAccess("free", "landing_pages_create")).toBe(false);
       expect(hasFeatureAccess("free", "landing_pages_publish")).toBe(false);
       expect(hasFeatureAccess("free", "outreach_campaign_approval")).toBe(false);
       expect(hasFeatureAccess("free", "prospect_qualification")).toBe(false);
+
+      // Builder tier check
+      expect(hasFeatureAccess("builder", "landing_pages_create")).toBe(true);
+      expect(hasFeatureAccess("builder", "landing_pages_publish")).toBe(true);
+      expect(hasFeatureAccess("builder", "outreach_campaign_approval")).toBe(false);
 
       // Pro tier check
       expect(hasFeatureAccess("pro", "outreach_campaign_approval")).toBe(true);
       expect(hasFeatureAccess("pro", "prospect_qualification")).toBe(true);
 
-      // Upgrade via beginCheckout
+      // Starting checkout does not confirm payment or grant an entitlement.
       const checkout = await beginCheckout({ tier: "pro", interval: "monthly" });
       expect(checkout.checkoutUrl).toContain("tier=pro");
 
       const currentSub = await getSubscription();
-      expect(currentSub.tier).toBe("pro");
-      expect(currentSub.creditsRemaining).toBe(500);
+      expect(currentSub.tier).toBe("free");
+    });
+
+    it("restricts free users from creating landing pages and dispatching outreach emails", async () => {
+      // Free users cannot create new landing pages
+      await expect(
+        updateLandingPage("proj-fresh", `lp-new-${Date.now()}`, { headline: "New Page" })
+      ).rejects.toThrow("Creating landing pages requires a Builder plan or higher.");
+
+      // Free users cannot approve/dispatch outreach campaigns
+      await expect(
+        approveCampaign("proj-b2b", "camp-b2b-1")
+      ).rejects.toThrow("Sending outreach emails requires a Pro plan or higher.");
+    });
+
+    it("enforces daily credit limits and replenishes daily on UTC day transition", async () => {
+      // Exhaust credits
+      setMockSubscription({ creditsRemaining: 0 });
+
+      await expect(
+        createProject({ idea: "New startup test idea", targetCustomer: "SMBs", category: "b2b_saas" })
+      ).rejects.toThrow("Daily credit limit reached. Credits replenish daily at 00:00 UTC, or upgrade your plan.");
+
+      // Simulate day transition
+      setMockSubscription({ lastCreditReset: "2026-01-01", creditsRemaining: 0 });
+
+      // Daily reset triggers on getSubscription
+      const refreshed = await getSubscription();
+      expect(refreshed.creditsRemaining).toBe(25);
+      expect(refreshed.creditsTotal).toBe(25);
+
+      // Successfully creates project after daily replenishment
+      const created = await createProject({ idea: "New startup test idea", targetCustomer: "SMBs", category: "b2b_saas" });
+      expect(created.id).toBeDefined();
+
+      const afterCreation = await getSubscription();
+      expect(afterCreation.creditsRemaining).toBe(24);
     });
   });
 
@@ -356,6 +431,10 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
         targetMetricLabel: "Pilots Signed",
         targetMetricValue: "3",
         status: "running",
+        successThreshold: 3,
+        failureThreshold: 0,
+        minimumSampleSize: 10,
+        metricUnit: "count",
       });
 
       const exp = withExp.experiments[0];
@@ -377,6 +456,10 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
         status: "complete",
         actualOutcome: "4 out of 10 controllers committed to the 14-day trial.",
         interpretation: "Demand and urgency confirmed; proceed to workflow integration.",
+        observedValue: 4,
+        observedSampleSize: 10,
+        resultEvidenceKind: "committed_value",
+        sourceUrl: "https://example.com/pilot-report",
       });
 
       const completedExp = completed.experiments.find((e) => e.id === exp.id);
@@ -454,6 +537,10 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
         targetMetricLabel: "Signups",
         targetMetricValue: "10",
         status: "draft",
+        successThreshold: 10,
+        failureThreshold: 0,
+        minimumSampleSize: 100,
+        metricUnit: "count",
       });
 
       const exp = withExp.experiments[0];
@@ -471,8 +558,8 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       const resumed = await updateExperimentStatus(proj!.id, exp.id, "running");
       expect(resumed.experiments.find((e) => e.id === exp.id)?.status).toBe("running");
 
-      // Valid: running -> complete
-      const completed = await updateExperimentStatus(proj!.id, exp.id, "complete");
+      await expect(updateExperimentStatus(proj!.id, exp.id, "complete")).rejects.toThrow(/Record the completed result with its source and evidence/i);
+      const completed = await recordExperimentResult(proj!.id, exp.id, { status: "complete", actualOutcome: "12 signups", interpretation: "Measured signup report", observedValue: 12, observedSampleSize: 100 });
       expect(completed.experiments.find((e) => e.id === exp.id)?.status).toBe("complete");
 
       // Invalid: complete -> running (complete is terminal)
@@ -493,39 +580,39 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
         expectedOutcome: "5 yes out of 10",
         targetMetricLabel: "Positive responses",
         targetMetricValue: "5",
-        status: "running",
+        status: "draft",
+        successThreshold: 5,
+        failureThreshold: 0,
+        minimumSampleSize: 10,
+        metricUnit: "count",
       });
 
       const exp = withExp.experiments[0];
 
-      // Update parameters while running
+      // Refine parameters before the test starts
       const updated = await updateExperiment(proj!.id, exp.id, {
         hypothesis: "Contractors will switch for automated lien checks",
         expectedOutcome: "7 yes out of 10",
       });
 
-      const runningExp = updated.experiments.find((e) => e.id === exp.id);
-      expect(runningExp?.hypothesis).toBe("Contractors will switch for automated lien checks");
-      expect(runningExp?.expectedOutcome).toBe("7 yes out of 10");
+      const draftExp = updated.experiments.find((e) => e.id === exp.id);
+      expect(draftExp?.hypothesis).toBe("Contractors will switch for automated lien checks");
+      expect(draftExp?.expectedOutcome).toBe("7 yes out of 10");
+      await updateExperimentStatus(proj!.id, exp.id, "running");
 
       // Record result
       const completed = await recordExperimentResult(proj!.id, exp.id, {
         status: "complete",
         actualOutcome: "8 out of 10 confirmed willingness to switch.",
         interpretation: "Strong validation signal confirmed.",
+        observedValue: 8,
+        observedSampleSize: 10,
       });
 
       const compExp = completed.experiments.find((e) => e.id === exp.id);
       expect(compExp?.actualOutcome).toBe("8 out of 10 confirmed willingness to switch.");
 
-      // Updating non-outcome fields does not wipe outcome/provenance
-      const afterUpdate = await updateExperiment(proj!.id, exp.id, {
-        method: "Refined 20-minute phone interviews",
-      });
-
-      const finalExp = afterUpdate.experiments.find((e) => e.id === exp.id);
-      expect(finalExp?.method).toBe("Refined 20-minute phone interviews");
-      expect(finalExp?.actualOutcome).toBe("8 out of 10 confirmed willingness to switch.");
+      await expect(updateExperiment(proj!.id, exp.id, { method: "Refined 20-minute phone interviews" })).rejects.toThrow(/locked after the test starts/i);
     });
   });
 
@@ -577,8 +664,7 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       expect(monthlyCheckout.checkoutUrl).toContain("interval=monthly");
 
       const subMonthly = await getSubscription();
-      expect(subMonthly.tier).toBe("pro");
-      expect(subMonthly.interval).toBe("monthly");
+      expect(subMonthly.tier).toBe("free");
 
       const yearlyCheckout = await beginCheckout({
         tier: "team",
@@ -590,8 +676,7 @@ describe("Business Functionality Sprint - Comprehensive Workflow Tests", () => {
       expect(yearlyCheckout.checkoutUrl).toContain("interval=yearly");
 
       const subYearly = await getSubscription();
-      expect(subYearly.tier).toBe("team");
-      expect(subYearly.interval).toBe("yearly");
+      expect(subYearly.tier).toBe("free");
     });
   });
 });

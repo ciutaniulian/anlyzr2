@@ -1,8 +1,0 @@
-D:\anlyzr2\backend\src\test\java\dev\analyzr\api\auth\AuthSecurityIntegrationTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\api\project\ProjectServiceTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\BusinessInvariantsTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\config\JwtPropertiesTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\controlplane\ControlPlanePersistenceIntegrationTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\controlplane\ControlPlaneServiceTest.java
-D:\anlyzr2\backend\src\test\java\dev\analyzr\PostgresCompatibilityTest.java
-D:\anlyzr2\backend\src\test\java\dev\anlyzr\validation\scoring\ValidationScorerTest.java

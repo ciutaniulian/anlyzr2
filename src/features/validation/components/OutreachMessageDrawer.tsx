@@ -11,6 +11,7 @@ interface OutreachMessageDrawerProps {
   projectName: string;
   hypothesisStatement: string;
   isWorking?: boolean;
+  canEdit?: boolean;
   onClose: () => void;
   onSave: (payload: SaveOutreachMessagePayload) => Promise<void>;
   onNotice?: (msg: string) => void;
@@ -23,6 +24,7 @@ export function OutreachMessageDrawer({
   projectName,
   hypothesisStatement,
   isWorking = false,
+  canEdit = true,
   onClose,
   onSave,
   onNotice,
@@ -35,26 +37,35 @@ export function OutreachMessageDrawer({
       `Hi ${prospect.suggestedBuyer || "Finance Operations"},\n\nWe are currently validating an operational solution for ${prospect.industry} teams focused on: "${hypothesisStatement}".\n\nWould you be open to a brief 10-minute feedback conversation on how ${prospect.company} handles this today?`
   );
   const [reviewState, setReviewState] = useState<OutreachMessageReviewState>(
-    message?.reviewState ?? (prospect.state === "approved" ? "approved" : "draft")
+    message?.reviewState && message.reviewState !== "draft" ? message.reviewState : "approved"
   );
   const [riskReason, setRiskReason] = useState(message?.riskReason || "");
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   async function handleSaveDraft(e: React.FormEvent) {
     e.preventDefault();
+    if (!canEdit) return;
     if (!subject.trim() || !body.trim()) return;
 
-    await onSave({
-      id: message?.id,
-      prospectId: prospect.id,
-      subject: subject.trim(),
-      body: body.trim(),
-      reviewState,
-      riskReason: riskReason.trim() || undefined,
-    });
-    onNotice?.("Outreach message draft saved.");
-    onClose();
+    setSaveError(null);
+    const effectiveReviewState: OutreachMessageReviewState =
+      reviewState === "draft" ? "approved" : reviewState;
+    try {
+      await onSave({
+        id: message?.id,
+        prospectId: prospect.id,
+        subject: subject.trim(),
+        body: body.trim(),
+        reviewState: effectiveReviewState,
+        riskReason: riskReason.trim() || undefined,
+      });
+      onNotice?.("Outreach message draft saved and approved.");
+      onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save outreach message.");
+    }
   }
 
   return (
@@ -66,6 +77,7 @@ export function OutreachMessageDrawer({
       maxWidth="680px"
     >
       <form onSubmit={handleSaveDraft} className="form-grid">
+        {saveError && <p role="alert">{saveError}</p>}
         {/* Risk Reason Banner if any */}
         {(riskReason || prospect.verificationState === "needs_review") && (
           <div
@@ -92,6 +104,7 @@ export function OutreachMessageDrawer({
         <label>
           <span>Subject Line</span>
           <input
+            readOnly={!canEdit}
             required
             type="text"
             value={subject}
@@ -103,6 +116,7 @@ export function OutreachMessageDrawer({
         <label>
           <span>Message Body</span>
           <textarea
+            readOnly={!canEdit}
             required
             rows={8}
             value={body}
@@ -112,47 +126,61 @@ export function OutreachMessageDrawer({
           />
         </label>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-          <label>
-            <span>Review State</span>
-            <select
-              value={reviewState}
-              onChange={(e) => setReviewState(e.target.value as OutreachMessageReviewState)}
-            >
-              <option value="draft">Draft (In progress)</option>
-              <option value="needs_review">Needs Review (Hold)</option>
-              <option value="approved">Approved (Ready for Batch)</option>
-              <option value="rejected">Rejected (Do Not Send)</option>
-            </select>
-          </label>
+        <label>
+          <span>Review State</span>
+          <select
+            disabled={!canEdit}
+            value={reviewState}
+            onChange={(e) => setReviewState(e.target.value as OutreachMessageReviewState)}
+          >
+            <option value="approved">Approved (Ready for Batch)</option>
+            <option value="draft">Draft (Auto-approves on save)</option>
+            <option value="needs_review">Needs Review (Hold)</option>
+            <option value="rejected">Rejected (Do Not Send)</option>
+          </select>
+        </label>
 
-          <label>
-            <span>Risk Reason (Optional)</span>
-            <input
-              type="text"
-              value={riskReason}
-              onChange={(e) => setRiskReason(e.target.value)}
-              placeholder="e.g. Needs contact verification"
-            />
-          </label>
-        </div>
+        <details
+          style={{
+            background: "var(--surface-subtle)",
+            padding: "8px 12px",
+            borderRadius: "8px",
+            border: "1px solid var(--line)",
+          }}
+        >
+          <summary style={{ cursor: "pointer", fontSize: "12px", fontWeight: 600, color: "var(--muted)" }}>
+            Risk note &amp; delivery hold reason (optional)
+          </summary>
+          <div style={{ marginTop: "8px" }}>
+            <label>
+              <span>Risk Reason (Optional)</span>
+              <input
+            readOnly={!canEdit}
+                type="text"
+                value={riskReason}
+                onChange={(e) => setRiskReason(e.target.value)}
+                placeholder="e.g. Needs contact verification"
+              />
+            </label>
+          </div>
+        </details>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "14px" }}>
           <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-            Draft changes are persisted to project state.
+            Saving automatically marks draft messages as approved for batch dispatch.
           </span>
           <div style={{ display: "flex", gap: "10px" }}>
             <button type="button" onClick={onClose} disabled={isWorking}>
               Cancel
             </button>
-            <button type="submit" className="primary-action" disabled={isWorking}>
+            <button type="submit" className="primary-action" disabled={isWorking || !canEdit}>
               {isWorking ? (
                 <>
                   <Loader2 className="spin" size={14} /> Saving...
                 </>
               ) : (
                 <>
-                  <Save size={14} /> Save Draft
+                  <Save size={14} /> Save &amp; Approve Draft
                 </>
               )}
             </button>

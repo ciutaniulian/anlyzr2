@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: One customer hostname on the existing Copilot frontend HTTPS listener
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: Lowercase customer subdomain; use the exact hostname, without a wildcard or trailing dot.
+    AllowedPattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$'
+  CertificateArn:
+    Type: String
+    Description: ISSUED ACM certificate covering DomainName in the ALB Region.
+  HttpsListenerArn:
+    Type: String
+    Description: Existing Copilot frontend ALB HTTPS listener ARN.
+  FrontendTargetGroupArn:
+    Type: String
+    Description: Existing Copilot frontend service target group ARN (not the backend target group).
+  RulePriority:
+    Type: Number
+    MinValue: 1
+    MaxValue: 50000
+    Description: Unused priority on HttpsListenerArn; lower numbers are evaluated first.
+
+Resources:
+  CustomerCertificate:
+    Type: AWS::ElasticLoadBalancingV2::ListenerCertificate
+    Properties:
+      ListenerArn: !Ref HttpsListenerArn
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+
+  CustomerHostRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    DependsOn: CustomerCertificate
+    Properties:
+      ListenerArn: !Ref HttpsListenerArn
+      Priority: !Ref RulePriority
+      Conditions:
+        - Field: host-header
+          HostHeaderConfig:
+            Values:
+              - !Ref DomainName
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref FrontendTargetGroupArn
+
+Outputs:
+  CertificateArn:
+    Value: !Ref CertificateArn
+  ListenerRuleArn:
+    Value: !Ref CustomerHostRule

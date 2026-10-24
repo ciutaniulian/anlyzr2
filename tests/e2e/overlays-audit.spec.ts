@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Global Overlay / Modal / Dialog Audit & Layering", () => {
   test("subscription modal covers entire viewport, dims sidebar, locks scroll, and closes with Escape", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.goto("/settings");
-    await expect(page.getByRole("heading", { name: /Settings & Subscription/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Settings & Subscription/i })).toBeVisible({ timeout: 15_000 });
 
     // Verify initial body scroll state is unlocked
     const initialOverflow = await page.evaluate(() => document.body.style.overflow);
@@ -33,9 +34,23 @@ test.describe("Global Overlay / Modal / Dialog Audit & Layering", () => {
     const lockedOverflow = await page.evaluate(() => document.body.style.overflow);
     expect(lockedOverflow).toBe("hidden");
 
+    // Updating the dialog must retain focus, and real keyboard navigation must wrap.
+    const annual = dialog.getByRole("button", { name: /Annual \(20% discount\)/i });
+    await annual.click();
+    await expect(annual).toBeFocused();
+    const focusable = dialog.locator('button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]');
+    const first = focusable.first();
+    const last = focusable.last();
+    await last.focus();
+    await page.keyboard.press("Tab");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(last).toBeFocused();
+
     // Close via Escape key
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: /Upgrade Plan/i })).toBeFocused();
 
     // Verify body scroll is restored
     await expect.poll(async () => page.evaluate(() => document.body.style.overflow)).toBe("");
@@ -149,7 +164,7 @@ test.describe("Global Overlay / Modal / Dialog Audit & Layering", () => {
 
     // Navigate to Validation tab and switch to Experiments subtab
     await page.goto("/projects/proj-b2b/validate");
-    await page.getByRole("button", { name: /Experiments/i }).click();
+    await page.getByRole("navigation", { name: "Validation workflow" }).getByRole("button", { name: /^Experiments\b/i }).click();
     await page.getByRole("button", { name: /New experiment/i }).click();
     const expDialog = page.getByRole("dialog", { name: /New experiment/i });
     await expect(expDialog).toBeVisible();

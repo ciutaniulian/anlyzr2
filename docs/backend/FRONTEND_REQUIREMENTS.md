@@ -1,15 +1,15 @@
-# Backend Requirements & API Specification for Analyzr
+# Backend Requirements & API Specification for Anlyzr
 
-> **Status:** Production-Ready Frontend Contract Specification (Frozen)  
-> **Source of Truth:** `src/domain/*`, `src/services/contracts.ts`, and `src/services/mock/projectService.ts`
+> **Status:** Contract reference; production acceptance and release-candidate verification remain open
+> **Implementation references:** `backend/src`, `src/domain/*`, and `src/services/contracts.ts`; mock services are development fixtures
 
-This document defines the complete backend requirements, database schemas, REST endpoints, asynchronous pipelines, and business logic rules required to build and deploy the production Spring Boot backend.
+This document records the backend requirements, database schemas, REST endpoints, asynchronous pipelines, and business rules. Current implementation is authoritative in `backend/src` and the typed frontend contracts; this reference is not proof that a frozen release candidate or production deployment has passed acceptance. See `docs/RELEASE_READINESS.md` for the dated verification scope and open gates.
 
 ---
 
 ## 1. Primary Product Architecture & Domain Loop
 
-Analyzr is an autonomous business validation operating system designed around a closed-loop validation engine:
+Anlyzr is an autonomous business validation operating system designed around a closed-loop validation engine:
 
 ```
                   ┌──────────────────────┐
@@ -97,12 +97,14 @@ Analyzr is an autonomous business validation operating system designed around a 
 - **Tiers**: `free` | `builder` | `pro` | `team`
 - **Billing Intervals**: Strictly standardized across all interfaces and endpoints to `"monthly" | "yearly"`.
 
-| Tier | Monthly Credits | Target Users | Allowed Key Capabilities |
+| Tier | Daily Credits | Target Users | Allowed Key Capabilities |
 | :--- | :--- | :--- | :--- |
 | **`free`** | 25 credits | Exploring founders | View overview, single draft experiment, synthetic evidence preview |
-| **`builder`** | 100 credits/mo | Solo builders | Public hosted `/v/:slug` pages, multi-experiment concurrency, branch creation |
-| **`pro`** | 500 credits/mo | Growth & validation | Prospect matrix qualification, outreach batch approval, reply ingestion & classification |
-| **`team`** | 2,500 credits/mo | Studios & accelerators | Multi-seat workspaces, custom autonomous validation runs |
+| **`builder`** | 100 credits/day | Solo builders | Public hosted `/v/:slug` pages, multi-experiment concurrency, branch creation |
+| **`pro`** | 500 credits/day | Growth & validation | Prospect matrix qualification, outreach batch approval, reply ingestion & classification |
+| **`team`** | 2,500 credits/day | Studios & accelerators | Pro capabilities, owner-managed multi-seat workspaces, and shared project editing |
+
+Team workspaces are backed by one-time, email-bound invitations. A member can join multiple workspaces, view and edit shared projects, and use validation runs; the owner controls invitations, membership, billing, domains, archive, restore, and project deletion. Membership is checked on each request and stops granting access if revoked or if the owner's Team tier lapses. Credits and feature limits for shared projects belong to the owner. Research and experiment run counts have no separate quota on paid tiers, but every run is still subject to the daily credit balance and configured provider availability.
 
 ### Feature Entitlement Keys (`src/domain/entitlements.ts`)
 - `research_unlimited` (`builder`)
@@ -113,6 +115,8 @@ Analyzr is an autonomous business validation operating system designed around a 
 - `outreach_campaign_approval` (`pro`)
 - `reply_ingestion` (`pro`)
 - `team_collaboration` (`team`)
+
+Team API: `GET /api/team`, `GET /api/team?ownerId=...`, and `GET /api/team/workspaces` expose workspaces; owners use `POST /api/team/invitations` and `DELETE /api/team/invitations/{id}` or `DELETE /api/team/members/{id}`. Invited users accept via `POST /api/team/invitations/accept` with the secret delivered in the `/team/invite#token=...` email link. API responses do not include the secret. Invite creation is limited to 10 per owner per hour, with additional request rate limits of 5/minute for creation and 10/minute for acceptance per client IP.
 
 ---
 

@@ -1,37 +1,50 @@
 import {
   Building2,
   DollarSign,
+  ExternalLink,
+  FileText,
   Loader2,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
   TrendingUp,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import { Button } from "../../components/ui/Button";
+import { DropdownSelect } from "../../components/ui/DropdownSelect";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { AiProgressDialog, type AiProgressStage } from "../../components/ui/AiProgressDialog";
+import { useResearchStatus } from "../../hooks/useResearchStatus";
 
 interface ResearchViewProps {
   project: BusinessProject;
   isWorking?: boolean;
-  onRunResearch?: (projectId: string) => Promise<BusinessProject>;
+  onRunResearch?: (projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string }) => Promise<BusinessProject>;
   onNavigate?: (path: string) => void;
 }
 
 const researchStages: AiProgressStage[] = [
-  { id: "questions", label: "Formulating market research questions" },
-  { id: "competitors", label: "Searching competitor landscape and alternatives" },
-  { id: "sources", label: "Synthesizing market signals and customer pain data" },
-  { id: "evidence_map", label: "Mapping evidence to active hypothesis" },
-  { id: "confidence", label: "Recalculating confidence and business verdict" },
+  { id: "research", label: "Running research and saving findings" },
 ];
 
 export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: ResearchViewProps) {
+  const { status, error: statusError, refresh: refreshStatus } = useResearchStatus();
   const [isResearchRunning, setIsResearchRunning] = useState(false);
-  const [currentStageIdx, setCurrentStageIdx] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
+  const [providerMode, setProviderMode] = useState<"synthetic" | "verified">(() =>
+    status?.externalAvailable ? "verified" : "synthetic"
+  );
+  const [researchError, setResearchError] = useState<string | null>(null);
+  const [researchResult, setResearchResult] = useState<BusinessProject | null>(null);
+  const [addedEvidence, setAddedEvidence] = useState(0);
+
+  useEffect(() => {
+    if (status?.externalAvailable) {
+      setProviderMode("verified");
+    }
+  }, [status?.externalAvailable]);
 
   const hasResearchData = project.market.signals.length > 0 || project.competitors.length > 0;
 
@@ -39,24 +52,17 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
     if (!onRunResearch || isWorking || isResearchRunning) return;
 
     setIsResearchRunning(true);
+    setResearchError(null);
     setIsComplete(false);
-    setCurrentStageIdx(0);
-
-    const stepInterval = window.setInterval(() => {
-      setCurrentStageIdx((prev) => {
-        if (prev < researchStages.length - 1) return prev + 1;
-        window.clearInterval(stepInterval);
-        return prev;
-      });
-    }, 550);
 
     try {
-      await onRunResearch(project.id);
-      window.clearInterval(stepInterval);
-      setCurrentStageIdx(researchStages.length - 1);
+      const result = await onRunResearch(project.id, { provider: providerMode });
+      const previousIds = new Set(project.evidence.map(item => item.id));
+      setAddedEvidence(result.evidence.filter(item => !previousIds.has(item.id)).length);
+      setResearchResult(result);
       setIsComplete(true);
-    } catch {
-      window.clearInterval(stepInterval);
+    } catch (error) {
+      setResearchError(error instanceof Error ? error.message : "Research failed. Retry the run or choose synthetic research.");
       setIsResearchRunning(false);
     }
   }
@@ -102,26 +108,104 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <ProvenanceBadge state={project.synthetic ? "synthetic" : "verified"} />
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <div style={{ width: "240px" }}>
+            <DropdownSelect
+              size="sm"
+              variant="default"
+              value={providerMode}
+              onChange={(val) => setProviderMode(val as "synthetic" | "verified")}
+              options={[
+                {
+                  value: "synthetic",
+                  label: "Synthetic Discovery",
+                  badge: "AI SYNTHETIC",
+                  badgeColor: "#ff9500",
+                  description: "Simulated research hypotheses & signals",
+                },
+                {
+                  value: "verified",
+                  label: "External Research",
+                  badge: "RETRIEVED",
+                  badgeColor: "#34c759",
+                  description: "Public sources with retrievable URLs, not buyer validation",
+                },
+              ]}
+              ariaLabel="Research Provider Mode"
+            />
+          </div>
+
+          <ProvenanceBadge state={providerMode === "synthetic" ? "synthetic" : "retrieved"} />
 
           {onRunResearch && (
             <Button
               type="button"
               variant="primary"
-              disabled={isWorking || isResearchRunning}
+              disabled={isWorking || isResearchRunning || (providerMode === "verified" && !status?.externalAvailable)}
               icon={isResearchRunning ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}
               style={{ fontSize: "12.5px", padding: "6px 14px" }}
+              aria-label={
+                isResearchRunning
+                  ? "Executing research..."
+                  : hasResearchData
+                  ? `Re-run ${providerMode} research / Re-run synthetic research`
+                  : `Run ${providerMode} research / Run synthetic research`
+              }
               onClick={() => void handleExecuteResearch()}
             >
-              {isResearchRunning ? "Synthesizing research..." : hasResearchData ? "Re-run market research" : "Run market research"}
+              {isResearchRunning
+                ? "Executing research..."
+                : hasResearchData
+                ? `Re-run ${providerMode} research`
+                : `Run ${providerMode} research`}
             </Button>
           )}
         </div>
       </section>
 
+      {statusError && <p role="alert">{statusError}</p>}
+      {researchError && <p role="alert">{researchError} Retry the run or choose synthetic research.</p>}
+
+      {/* Compact Methodological & Provenance Details Row */}
+      <details
+        style={{
+          padding: "10px 14px",
+          background: providerMode === "verified" ? "rgba(52, 199, 89, 0.05)" : "rgba(0, 113, 227, 0.04)",
+          border: `1px solid ${providerMode === "verified" ? "rgba(52, 199, 89, 0.22)" : "rgba(0, 113, 227, 0.14)"}`,
+          borderRadius: "10px",
+          fontSize: "12px",
+          color: "var(--muted)",
+        }}
+      >
+        <summary style={{ cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", fontWeight: 600, color: "var(--ink)" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <ShieldAlert size={15} color={providerMode === "verified" ? "var(--good)" : "var(--accent)"} />
+            <span>
+              {providerMode === "verified" ? "External research provenance" : "Synthetic Hypothesis Distinction"} · External research:{" "}
+              {statusError ? "Not verified" : !status ? "Checking configuration" : status.externalAvailable ? "Configured; connectivity is checked during a run" : "Unavailable; synthetic research remains available"}.
+            </span>
+          </span>
+          <span style={{ fontSize: "11.5px", color: "var(--accent)" }}>Methodological details</span>
+        </summary>
+        <div style={{ marginTop: "10px", paddingTop: "10px", borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", lineHeight: 1.45, color: "var(--ink)" }}>
+          <div style={{ flex: 1, minWidth: "240px" }}>
+            {providerMode === "verified" ? (
+              <span>
+                Retrieved public sources provide market context, not proof that a buyer will act. Inspect each URL and run the linked buyer test before changing the decision.
+              </span>
+            ) : (
+              <span>
+                Synthetic AI research outputs are structured hypotheses formulated to direct customer discovery and interview experiments.
+                AI findings do <em>not</em> constitute empirical proof of demand until validated against live customer interactions.
+              </span>
+            )}
+          </div>
+          <Button variant="secondary" onClick={refreshStatus}>Refresh research configuration</Button>
+        </div>
+      </details>
+
       {/* Main Research Intelligence Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "20px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "20px" }}>
         {/* 1. Market Intelligence */}
         <section className="panel" style={{ borderRadius: "14px" }}>
           <header className="panel-header" style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -252,7 +336,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
       </div>
 
       {/* 3. Competitor Intelligence & Economics */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "20px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "20px" }}>
         {/* Competitors List */}
         <section className="panel" style={{ borderRadius: "14px" }}>
           <header className="panel-header" style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -265,7 +349,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
           <div className="card-list" style={{ padding: "0 20px 20px 20px", display: "grid", gap: "10px" }}>
             {project.competitors.length === 0 ? (
               <p className="empty-inline" style={{ padding: "16px 0" }}>
-                No competitor profiles discovered. Run research to identify alternatives.
+                No competitors found yet. Run research to map alternatives.
               </p>
             ) : (
               project.competitors.map((competitor) => (
@@ -307,7 +391,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
           </header>
 
           <div style={{ padding: "0 20px 20px 20px" }}>
-            <div className="summary-grid compact" style={{ gridTemplateColumns: "1fr 1fr 1fr", gap: "10px", marginBottom: "16px" }}>
+            <div className="summary-grid compact" style={{ gap: "10px", marginBottom: "16px" }}>
               <div className="metric">
                 <span>Est. CAC</span>
                 <strong>{project.economics.estimatedCac}</strong>
@@ -336,22 +420,103 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
         </section>
       </div>
 
+      {/* 4. Research Sources, Provenance & Citations */}
+      <section className="panel" style={{ borderRadius: "14px" }}>
+        <header className="panel-header" style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ fontSize: "15px", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+            <FileText size={16} color="var(--accent)" /> Research Sources & Citations
+          </h2>
+          <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+            {project.sources.length} sources · {project.evidence.length} evidence items
+          </span>
+        </header>
+
+        <div style={{ padding: "0 20px 20px 20px" }}>
+          {project.sources.length === 0 ? (
+            <p className="empty-inline" style={{ padding: "16px 0" }}>
+              No research sources recorded yet. Run a research cycle to synthesize or ingest discovery sources.
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: "12px" }}>
+              {project.sources.map((src) => {
+                const linkedEvidence = project.evidence.filter((e) => e.sourceId === src.id);
+                return (
+                  <article
+                    key={src.id}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: "10px",
+                      background: "var(--surface)",
+                      border: "1px solid var(--line)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px", flexWrap: "wrap" }}>
+                      <div>
+                        <strong style={{ fontSize: "13.5px", color: "var(--ink)" }}>{src.title}</strong>
+                        <div style={{ fontSize: "11.5px", color: "var(--muted)", marginTop: "2px" }}>
+                          Publisher: {src.publisher} · Captured: {new Date(src.capturedAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <ProvenanceBadge state={src.status} />
+                        {src.url && (
+                          <a
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "var(--accent)", textDecoration: "none" }}
+                          >
+                            Source Link <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    {src.note && (
+                      <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: "4px 0 0 0", lineHeight: 1.4 }}>
+                        {src.note}
+                      </p>
+                    )}
+                    {linkedEvidence.length > 0 && (
+                      <div style={{ marginTop: "6px", paddingTop: "6px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.05))" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase" }}>
+                          Linked Evidence ({linkedEvidence.length})
+                        </span>
+                        <ul style={{ margin: "4px 0 0 0", paddingLeft: "18px", fontSize: "12px", color: "var(--ink)" }}>
+                          {linkedEvidence.map((ev) => (
+                            <li key={ev.id}>
+                              <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{ev.dimension.replaceAll("_", " ")}:</span> {ev.summary}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Reusable Stage-Based AI Progress Modal */}
       <AiProgressDialog
         isOpen={isResearchRunning}
         title="Synthesizing Market Intelligence"
-        subtitle="Executing deep market search and competitor mapping..."
+        subtitle={providerMode === "synthetic" ? "Generating explicitly synthetic research hypotheses" : "Retrieving external market sources"}
         stages={researchStages}
-        currentStageIndex={currentStageIdx}
-        detailMessage="Analyzing search citations and pricing signals..."
+        currentStageIndex={0}
+        detailMessage="Waiting for research results to be saved."
         isComplete={isComplete}
         completionSummary={{
           title: "Market research complete",
           summaryText: "Mapped signals and refreshed active hypothesis confidence.",
           metrics: [
-            { label: "New Evidence", value: `+${project.evidence.length}`, delta: "+100%" },
-            { label: "Competitors", value: `${project.competitors.length}`, delta: "Mapped" },
-            { label: "Confidence", value: `${project.confidence}%`, delta: "Updated" },
+            { label: "New Evidence", value: `+${addedEvidence}` },
+            { label: "Competitors", value: `${(researchResult ?? project).competitors.length}` },
+            { label: "Confidence", value: `${(researchResult ?? project).confidence}%` },
           ],
         }}
         completeActionLabel="Inspect findings"

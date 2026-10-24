@@ -1,10 +1,10 @@
 # Anlyzr2 Frontend Rules
 
-This project is a fresh premium frontend implementation for Analyzr. Do not inherit old Analyzr UI code or visual habits unless the user explicitly asks.
+This project is a fresh premium frontend implementation for Anlyzr. Do not inherit old Anlyzr UI code or visual habits unless the user explicitly asks.
 
 ## Product
 
-- Analyzr validates rough business ideas for a target market.
+- Anlyzr validates rough business ideas for a target market.
 - The core workspace returns SWOT, competitors, sources, and analysis history.
 - Current phase is frontend-first only with typed mock data and mock services.
 - Do not integrate Spring Boot, JWT, Tavily, OpenAI, or a database in this phase.

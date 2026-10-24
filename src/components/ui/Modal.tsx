@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
@@ -30,76 +30,84 @@ export function Modal({
   closeOnBackdropClick = true,
   headerAction,
 }: ModalProps) {
-  const modalRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isClosing, setIsClosing] = useState(false);
   const [computedOrigin, setComputedOrigin] = useState<{ x: string; y: string }>({ x: "center", y: "center" });
 
   useScrollLock(isOpen);
 
-  useEffect(() => {
-    let exitTimer: number | undefined;
+  const closeFromKeyboard = useEffectEvent(() => onClose());
+  const captureOrigin = useEffectEvent(() => {
+    if (triggerOrigin) {
+      setComputedOrigin({ x: `${triggerOrigin.x}px`, y: `${triggerOrigin.y}px` });
+    } else if (document.activeElement instanceof HTMLElement) {
+      const rect = document.activeElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setComputedOrigin({
+          x: `${Math.round(rect.left + rect.width / 2)}px`,
+          y: `${Math.round(rect.top + rect.height / 2)}px`,
+        });
+      }
+    }
+  });
 
+  useEffect(() => {
     if (isOpen) {
       setShouldRender(true);
       setIsClosing(false);
+      captureOrigin();
+      return;
+    }
+    setIsClosing(true);
+    const exitTimer = window.setTimeout(() => {
+      setShouldRender(false);
+      setIsClosing(false);
+    }, 180);
+    return () => window.clearTimeout(exitTimer);
+  }, [isOpen]);
 
-      if (triggerOrigin) {
-        setComputedOrigin({ x: `${triggerOrigin.x}px`, y: `${triggerOrigin.y}px` });
-      } else if (document.activeElement instanceof HTMLElement) {
-        const rect = document.activeElement.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          setComputedOrigin({
-            x: `${Math.round(rect.left + rect.width / 2)}px`,
-            y: `${Math.round(rect.top + rect.height / 2)}px`,
-          });
-        }
-      }
+  useEffect(() => {
+    if (!isOpen || !shouldRender) return;
 
-      const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      
-      // Auto-focus first focusable element synchronously
-      const firstFocusable = getFocusableElements(modalRef.current)[0];
-      firstFocusable?.focus();
-
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          onClose();
-          return;
-        }
-        if (e.key !== "Tab") return;
-
-        const focusable = getFocusableElements(modalRef.current);
-        if (focusable.length === 0) return;
-
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      };
-
-      window.addEventListener("keydown", handleKeyDown);
-      return () => {
-        window.removeEventListener("keydown", handleKeyDown);
-        previousFocus?.focus();
-      };
-    } else if (shouldRender) {
-      setIsClosing(true);
-      exitTimer = window.setTimeout(() => {
-        setShouldRender(false);
-        setIsClosing(false);
-      }, 180);
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
     }
 
-    return () => {
-      if (exitTimer) window.clearTimeout(exitTimer);
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    // Auto-focus first focusable element synchronously
+    const firstFocusable = getFocusableElements(dialog)[0];
+    firstFocusable?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeFromKeyboard();
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const focusable = getFocusableElements(dialogRef.current);
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-  }, [isOpen]);
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
+  }, [isOpen, shouldRender]);
 
   if (!shouldRender || typeof document === "undefined") return null;
 
@@ -112,21 +120,36 @@ export function Modal({
   };
 
   const modalNode = (
-    <div
-      className={`modal-backdrop ${isClosing ? "is-exiting" : "is-entering"}`}
+    // eslint-disable-next-line jsx-a11y/no-redundant-roles
+    <dialog
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
+      className={`modal-backdrop ${isClosing ? "is-exiting" : "is-entering"}`}
       aria-labelledby={title ? "modal-title" : undefined}
       aria-label={!title ? (ariaLabel ?? "Dialog window") : undefined}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       onMouseDown={(e) => {
-        if (closeOnBackdropClick && e.target === e.currentTarget) {
+        if (closeOnBackdropClick && e.target === dialogRef.current) {
           onClose();
         }
+      }}
+      style={{
+        border: "none",
+        padding: 0,
+        margin: 0,
+        width: "100%",
+        maxWidth: "100%",
+        height: "100%",
+        maxHeight: "100%",
+        background: "transparent",
       }}
     >
       <div
         className={`modal-dialog-content ${isClosing ? "is-exiting" : "is-entering"}`}
-        ref={modalRef}
         style={styleObj}
       >
         {!hideHeader && (
@@ -166,7 +189,7 @@ export function Modal({
         )}
         <div className="modal-dialog-body">{children}</div>
       </div>
-    </div>
+    </dialog>
   );
 
   return createPortal(modalNode, document.body);
