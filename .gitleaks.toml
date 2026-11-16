@@ -4,12 +4,15 @@ title = "Anlyzr2 Gitleaks configuration"
 useDefault = true
 
 [allowlist]
-description = "Known non-secret test fixtures and unit test directories"
+description = "Known non-secret test fixtures, unit test directories, and generated cache/report artifacts"
 paths = [
   '''^tests/''',
   '''^src/.*\.test\.tsx?$''',
   '''^backend/src/test/''',
   '''^scripts/tests/''',
+  '''^(backend/)?graphify-out/''',
+  '''^backend/target/''',
+  '''^\.impeccable/''',
 ]
 regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
