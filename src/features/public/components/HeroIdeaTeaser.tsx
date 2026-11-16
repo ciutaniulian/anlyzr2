@@ -264,7 +264,7 @@ export function HeroIdeaTeaser({ initialDraft, onDraftSubmit, onContinue }: Hero
               }}
               placeholder="For example: reconcile construction invoices, purchase orders, and lien waivers automatically…"
             />
-            <details style={{ marginTop: "8px", marginBottom: "8px" }}>
+            <details open style={{ marginTop: "8px", marginBottom: "8px" }}>
               <summary style={{ cursor: "pointer", fontSize: "12.5px", fontWeight: 600, color: "var(--accent, #0071e3)" }}>
                 + Customize target customer &amp; category (auto-detected)
               </summary>

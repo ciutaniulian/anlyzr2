@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
 
+async function openStage(page: import("@playwright/test").Page, stageName: string) {
+  const menuBtn = page.getByRole("button", { name: "Open navigation" });
+  if (await menuBtn.isVisible()) {
+    await menuBtn.click();
+  }
+  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: stageName }).click();
+}
+
 test("complete MVP flow: idea creation -> initial preview -> project -> next best action", async ({ page }) => {
   test.setTimeout(60_000);
   // 1. Create Idea from root product entry
@@ -32,17 +40,17 @@ test("complete MVP flow: idea creation -> initial preview -> project -> next bes
   await expect(page.getByText(/housing portal/i)).toBeHidden();
 
   // 4. Research
-  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "2. Discovery" }).click();
-  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("research");
+  await openStage(page, "2. Discovery");
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Research" }).click();
   await expect(page.getByRole("heading", { name: /Market/i })).toBeVisible();
 
   // 5. Evidence
-  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("evidence");
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Evidence" }).click();
   await expect(page.getByRole("heading", { name: /Claims & evidence/i })).toBeVisible();
 
   // 6. Validate
-  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "3. Validation" }).click();
-  await page.getByRole("combobox", { name: "More tools in Validation & Experiments" }).selectOption("validate");
+  await openStage(page, "3. Validation");
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Validate" }).click();
   await expect(page).toHaveURL(/\/projects\/proj-[^/]+\/validate/);
   await expect(page.getByRole("navigation", { name: "Validation workflow" }).getByRole("button", { name: "1. Configure test" })).toBeVisible();
 
@@ -84,23 +92,22 @@ test("autonomous validation preview persists a mock result and branch", async ({
   await page.goto("/projects/proj-b2b");
   await expect(page.getByRole("heading", { name: /AI invoice reconciliation/i })).toBeVisible();
 
-  await page.getByRole("button", { name: /Run autonomous validation/i }).click({ force: true });
-  await expect(page.getByRole("dialog", { name: /Autonomous validation preview/i })).toBeVisible();
+  await page.getByText(/Configure Autonomous Parameters/i).click();
   await page.getByLabel("Goal").selectOption("find_strongest_positioning");
   await page.getByLabel("Maximum iterations").selectOption("3");
   await page.getByLabel("Constraints").fill("B2B only; Europe first");
-  await page.getByRole("button", { name: /Start mock run/i }).click({ force: true });
+  await page.getByRole("button", { name: /Start mock run/i }).click();
 
   await expect(page.getByLabel("Latest autonomous run")).toContainText("Board conclusion");
   await expect(page.getByLabel("Latest autonomous run")).toContainText("Demand test for a paid offer");
   await expect(page.getByText(/Evidence status: unverified mock analysis/i)).toBeVisible();
 
-  await page.getByRole("button", { name: /Inspect suggested branch/i }).click({ force: true });
+  await page.getByRole("button", { name: /Inspect suggested branch/i }).click();
   await expect(page).toHaveURL(/\/projects\/proj-b2b\/branches/);
-  await expect(page.getByText(/Narrower ICP validation branch/i)).toBeVisible();
+  await expect(page.getByText("Narrower ICP validation branch", { exact: true })).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "2. Discovery" }).click();
-  await page.getByRole("combobox", { name: "More tools in Evidence & Market Discovery" }).selectOption("research");
-  await page.getByRole("navigation", { name: "Lifecycle stages" }).getByRole("button", { name: "1. Strategy" }).click();
+  await openStage(page, "2. Discovery");
+  await page.getByRole("navigation", { name: "Project sections" }).getByRole("button", { name: "Research" }).click();
+  await openStage(page, "1. Strategy");
   await expect(page.getByLabel("Latest autonomous run")).toContainText("Willingness to pay");
 });

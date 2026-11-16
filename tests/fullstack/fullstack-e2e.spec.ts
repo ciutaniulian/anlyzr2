@@ -46,11 +46,13 @@ test.describe(`Full-Stack Integration E2E: Frontend -> Spring Boot -> ${database
 
     // 4. Navigate to Scenarios / Create Project
     await page.goto("/projects");
-    await expect(page.getByRole("heading", { name: /Business Scenarios/i })).toBeVisible();
-    await page.getByRole("button", { name: /\+ New scenario/i }).click();
+    await expect(page.getByRole("heading", { name: "Business Scenarios", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /New idea scenario/i }).click();
 
     await page.getByPlaceholder(/Automated lien waiver and invoice reconciliation/i).fill(testIdea.idea);
-    await page.getByRole("button", { name: /Create scenario/i }).click();
+    await page.getByText(/\+ Add target audience & geography/i).click();
+    await page.getByLabel(/Target customer \/ ICP/i).fill(testIdea.targetCustomer);
+    await page.getByRole("button", { name: /Analyze this idea/i }).click();
 
     // 5. Verify redirection to project dashboard
     await expect(page).toHaveURL(/\/projects\/(proj-[a-zA-Z0-9]+|[a-f0-9-]+)/);

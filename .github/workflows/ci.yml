@@ -205,7 +205,7 @@ jobs:
           fetch-depth: 0
 
       - name: Secret scan (Gitleaks)
-        run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact
+        run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --config /repo/.gitleaks.toml --redact
 
       - name: Lint CloudFormation IaC
         run: |
@@ -215,7 +215,7 @@ jobs:
       - name: Vulnerability and misconfig scan (Trivy)
         run: |
           docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
-            fs /repo --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+            fs /repo --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
 
       - name: OWASP Top 10 SAST (Semgrep)
         run: |

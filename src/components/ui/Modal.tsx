@@ -70,12 +70,12 @@ export function Modal({
   useEffect(() => {
     if (!isOpen || !shouldRender) return;
 
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) {
       dialog.showModal();
     }
-
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     // Auto-focus first focusable element synchronously
     const firstFocusable = getFocusableElements(dialog)[0];
@@ -83,6 +83,7 @@ export function Modal({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         closeFromKeyboard();
         return;
       }
@@ -105,6 +106,14 @@ export function Modal({
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      if (dialog?.open) {
+        try {
+          dialog.close();
+          dialog.setAttribute("open", "");
+        } catch {
+          // Ignore if dialog is already detached.
+        }
+      }
       previousFocus?.focus();
     };
   }, [isOpen, shouldRender]);

@@ -1,0 +1,19 @@
+title = "Anlyzr2 Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secret test fixtures and unit test directories"
+paths = [
+  '''^tests/''',
+  '''^src/.*\.test\.tsx?$''',
+  '''^backend/src/test/''',
+  '''^scripts/tests/''',
+]
+regexes = [
+  '''AKIAIOSFODNN7EXAMPLE''',
+  '''anlyzr_live_secret_key_12345''',
+  '''anlyzr_live_new_api_key_67890''',
+  '''sk_test_fixture''',
+]

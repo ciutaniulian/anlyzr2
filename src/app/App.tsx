@@ -131,38 +131,49 @@ export function App() {
         }
       }
 
-      // Unified stage navigation 1-4 and direct tab jumps 5-9 when inside a project
+      // Unified stage navigation (Ctrl/Meta+1..4 or bare 1..9 tab jumps) when inside a project
       if (!event.altKey && event.key >= "1" && event.key <= "9") {
         const hasModifier = event.ctrlKey || event.metaKey;
         const hasOpenDialog = typeof document !== "undefined" && Boolean(document.querySelector('[role="dialog"]'));
-        if (route.name === "project" && hasModifier && !hasOpenDialog) {
+        if (route.name === "project" && !hasOpenDialog) {
           event.preventDefault();
           const keyNum = parseInt(event.key, 10);
-          if (keyNum === 1) {
-            // Stage 1: Strategy -> Overview
-            navigate(`/projects/${route.projectId}`);
-          } else if (keyNum === 2) {
-            // Stage 2: Discovery -> Evidence
-            navigate(`/projects/${route.projectId}/evidence`);
-          } else if (keyNum === 3) {
-            // Stage 3: Validation -> Board
-            navigate(`/projects/${route.projectId}/validate`);
-          } else if (keyNum === 4) {
-            // Stage 4: Verdict -> Dossier
-            navigate(`/projects/${route.projectId}/dossier`);
+          if (hasModifier) {
+            if (keyNum === 1) {
+              navigate(`/projects/${route.projectId}`);
+            } else if (keyNum === 2) {
+              navigate(`/projects/${route.projectId}/evidence`);
+            } else if (keyNum === 3) {
+              navigate(`/projects/${route.projectId}/validate`);
+            } else if (keyNum === 4) {
+              navigate(`/projects/${route.projectId}/dossier`);
+            } else {
+              const legacyMap: Record<number, string> = {
+                5: "branches",
+                6: "diagnosis",
+                7: "history",
+                8: "board",
+                9: "dossier",
+              };
+              const targetTab = legacyMap[keyNum];
+              if (targetTab) {
+                navigate(`/projects/${route.projectId}/${targetTab}`);
+              }
+            }
           } else {
-            // Direct jumps for 5-9:
-            // 5 -> branches, 6 -> diagnosis, 7 -> history, 8 -> board, 9 -> dossier
-            const legacyMap: Record<number, string> = {
-              5: "branches",
-              6: "diagnosis",
-              7: "history",
-              8: "board",
-              9: "dossier",
+            const tabMap: Record<number, string> = {
+              1: "",
+              2: "/research",
+              3: "/evidence",
+              4: "/validate",
+              5: "/branches",
+              6: "/diagnosis",
+              7: "/history",
+              8: "/board",
+              9: "/dossier",
             };
-            const targetTab = legacyMap[keyNum];
-            if (targetTab) {
-              navigate(`/projects/${route.projectId}/${targetTab}`);
+            if (keyNum in tabMap) {
+              navigate(`/projects/${route.projectId}${tabMap[keyNum]}`);
             }
           }
         }
