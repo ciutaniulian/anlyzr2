@@ -208,7 +208,7 @@ jobs:
           fetch-depth: 0
 
       - name: Secret scan (Gitleaks)
-        run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact
+        run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --config /repo/.gitleaks.toml --redact
 
       - name: Lint CloudFormation IaC
         run: |

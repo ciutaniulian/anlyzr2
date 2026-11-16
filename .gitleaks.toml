@@ -1,0 +1,9 @@
+title = "Anlyzr2 Gitleaks configuration"
+
+[allowlist]
+description = "Known non-secret test fixtures"
+regexes = [
+  '''AKIAIOSFODNN7EXAMPLE''',
+  '''anlyzr_live_secret_key_12345''',
+  '''sk_test_fixture''',
+]
