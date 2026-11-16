@@ -216,7 +216,7 @@ jobs:
           cfn-lint infra/cloudformation-ec2-test.yml
 
       - name: Vulnerability and misconfig scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.28.0
         with:
           scan-type: fs
           scan-ref: .
