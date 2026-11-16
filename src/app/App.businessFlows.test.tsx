@@ -88,7 +88,7 @@ describe("App Router & Business Flow Integration", () => {
     expect(screen.getByText(/Anlyzr Public Validation Preview/i)).toBeInTheDocument();
   });
 
-  it("launches first-project onboarding after new user registration", async () => {
+  it("navigates to projects workspace after new user registration", async () => {
     await mockAuthService.logout();
     window.history.pushState({}, "", "/register");
     render(<App />);
@@ -103,7 +103,7 @@ describe("App Router & Business Flow Integration", () => {
     await userEvent.click(screen.getByRole("button", { name: /Create account/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Validate your B2B SaaS idea before building/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Business Scenarios$/i })).toBeInTheDocument();
     }, { timeout: 5000 });
   });
 

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Zap } from "lucide-react";
 import { useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import { ProvenanceBadge } from "./ProvenanceBadge";
@@ -11,16 +11,16 @@ interface ConfidenceExplainerProps {
 export function ConfidenceExplainer({ project, defaultExpanded = false }: ConfidenceExplainerProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  const supportingCount = project.evidence.filter((e) => e.status !== "contradictory").length;
-  const contradictingCount = project.evidence.filter((e) => e.status === "contradictory").length;
-  const verifiedCount = project.evidence.filter((e) => e.status === "verified").length;
-  const criticalRiskCount = project.risks.filter((r) => r.severity === "critical" || r.severity === "high").length;
-  const completedExperiments = project.experiments.filter((e) => e.status === "complete").length;
+  const supportingCount = (project.evidence ?? []).filter((e) => e.status !== "contradictory").length;
+  const contradictingCount = (project.evidence ?? []).filter((e) => e.status === "contradictory").length;
+  const verifiedCount = (project.evidence ?? []).filter((e) => e.status === "verified").length;
+  const criticalRiskCount = (project.risks ?? []).filter((r) => r.severity === "critical" || r.severity === "high").length;
+  const completedExperiments = (project.experiments ?? []).filter((e) => e.status === "complete").length;
 
   const provenance = project.decisionProvenance;
   const biggestUnknown =
     provenance?.biggestUnknown ??
-    project.market.unresolvedQuestions[0] ??
+    project.market?.unresolvedQuestions?.[0] ??
     project.evidenceStrength[0]?.unresolvedQuestion ??
     "Willingness to pay signal unverified.";
 
@@ -194,8 +194,17 @@ export function ConfidenceExplainer({ project, defaultExpanded = false }: Confid
               fontSize: "11.5px",
             }}
           >
-            <span>
-              {project.synthetic ? "⚡ Synthetic demo model" : "✓ Connected to live project ledger"} · <span className="tabular">{project.sources.length}</span> citations
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+              {project.synthetic ? (
+                <>
+                  <Zap size={12} aria-hidden="true" /> Synthetic demo model
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={12} aria-hidden="true" /> Connected to live project ledger
+                </>
+              )}{" "}
+              · <span className="tabular">{project.sources.length}</span> citations
             </span>
             {provenance?.verdictReason && (
               <span style={{ fontStyle: "italic", maxWidth: "420px", textAlign: "right" }}>

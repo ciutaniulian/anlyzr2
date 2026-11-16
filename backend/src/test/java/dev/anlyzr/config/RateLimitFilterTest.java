@@ -174,10 +174,10 @@ class RateLimitFilterTest {
         assertThat(researchDenied.getStatus()).isEqualTo(429);
         assertThat(researchDenied.getHeader("Retry-After")).isNotBlank();
 
-        assertThat(invoke(filter, "/api/projects/one/validation-runs", ip, null, passed).getStatus()).isEqualTo(200);
+        assertThat(invoke(filter, "/api/projects/one/validation-board-runs", ip, null, passed).getStatus()).isEqualTo(200);
         assertThat(invoke(filter, "/api/projects/two/validation-board-runs", ip, null, passed).getStatus()).isEqualTo(200);
         assertThat(invoke(filter, "/api/projects/three/autonomous/start", ip, null, passed).getStatus()).isEqualTo(200);
-        MockHttpServletResponse boardDenied = invoke(filter, "/api/projects/four/validation-runs", ip, null, passed);
+        MockHttpServletResponse boardDenied = invoke(filter, "/api/projects/four/validation-board-runs", ip, null, passed);
         assertThat(boardDenied.getStatus()).isEqualTo(429);
         assertThat(boardDenied.getHeader("Retry-After")).isNotBlank();
         assertThat(passed.get()).isEqualTo(6);

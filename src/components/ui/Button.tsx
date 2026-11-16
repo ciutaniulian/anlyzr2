@@ -9,7 +9,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export function Button({ variant = "secondary", icon, className = "", children, ...props }: ButtonProps) {
   return (
-    <button className={`button button-${variant} press-spring ${className}`} {...props}>
+    <button className={`button button-${variant} btn-${variant} press-spring ${className}`} {...props}>
       {icon}
       {children && <span>{children}</span>}
     </button>

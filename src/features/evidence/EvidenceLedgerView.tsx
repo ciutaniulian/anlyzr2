@@ -2,6 +2,7 @@ import {
   CheckCircle2,
   CheckSquare,
   Link2,
+  MessageSquare,
   Plus,
   Square,
   Zap,
@@ -10,19 +11,22 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { BusinessProject } from "../../domain/project";
 import { EVIDENCE_KIND_LABELS, type Evidence, type EvidenceDimension, type Source } from "../../domain/evidence";
-import type { AddEvidencePayload } from "../../services/contracts";
+import { resolveEvidenceProvenance } from "../../domain/certainty";
+import type { AddEvidencePayload, ReplyPayload } from "../../services/contracts";
 import { FilterBar } from "../../components/ui/FilterBar";
 import { Modal } from "../../components/ui/Modal";
-import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { DataProvenanceBadge, ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { EvidenceSourceDrawer } from "../../components/ui/EvidenceSourceDrawer";
 import { AddEvidenceModal } from "./components/AddEvidenceModal";
+import { REPLY_SYNTHESIS_PRESETS, parseInboundReply } from "../validation/replySynthesizer";
 
 interface EvidenceLedgerViewProps {
   project: BusinessProject;
   isWorking?: boolean;
   onAddEvidence?: (projectId: string, payload: AddEvidencePayload) => Promise<BusinessProject>;
+  onRecordCampaignReplies?: (projectId: string, campaignId: string, replies: ReplyPayload[]) => Promise<BusinessProject>;
   onAttachEvidenceToHypothesis?: (
     projectId: string,
     hypothesisId: string,
@@ -73,6 +77,7 @@ export function EvidenceLedgerView({
   project,
   isWorking,
   onAddEvidence,
+  onRecordCampaignReplies,
   onAttachEvidenceToHypothesis,
   onNotice,
 }: EvidenceLedgerViewProps) {
@@ -93,6 +98,10 @@ export function EvidenceLedgerView({
   const [quickRelationship, setQuickRelationship] = useState<"supports" | "contradicts">("supports");
   const [quickSourceTitle, setQuickSourceTitle] = useState("");
   const [isQuickLogging, setIsQuickLogging] = useState(false);
+
+  // Inbound Reply Synthesizer state
+  const [replyText, setReplyText] = useState("");
+  const [isReplySynthesizing, setIsReplySynthesizing] = useState(false);
 
   // Drawer state
   const [drawerEvidence, setDrawerEvidence] = useState<Evidence | null>(null);
@@ -240,7 +249,51 @@ export function EvidenceLedgerView({
     external_research: project.evidence.filter((e) => e.kind === "external_research").length,
     customer_statement: project.evidence.filter((e) => e.kind === "customer_statement").length,
     direct: project.evidence.filter((e) => e.kind === "observed_behavior" || e.kind === "committed_value").length,
+    realObserved: project.evidence.filter((e) => resolveEvidenceProvenance(e, project.sources.find((s) => s.id === e.sourceId)) === "real_observed").length,
+    deskResearch: project.evidence.filter((e) => resolveEvidenceProvenance(e, project.sources.find((s) => s.id === e.sourceId)) === "desk_research").length,
   };
+
+  async function handleSynthesizeReply(rawText: string) {
+    const trimmed = rawText.trim();
+    if (!trimmed || isReplySynthesizing) return;
+    const parsed = parseInboundReply(trimmed);
+    try {
+      setIsReplySynthesizing(true);
+      if (onRecordCampaignReplies) {
+        const campaignId = project.campaigns[0]?.id || "campaign-primary";
+        await onRecordCampaignReplies(project.id, campaignId, [
+          {
+            label: parsed.label,
+            quote: trimmed,
+            sentimentScore: parsed.sentimentScore,
+            objectionTags: parsed.objectionTags,
+            provenance: "real_observed",
+          },
+        ]);
+      } else if (onAddEvidence) {
+        await onAddEvidence(project.id, {
+          claimText: `Inbound reply (${parsed.label.replaceAll("_", " ")}): "${trimmed}"`,
+          dimension: parsed.dimension,
+          summary: `Inbound reply signal (Sentiment ${parsed.sentimentScore}%): "${trimmed}"`,
+          sourceTitle: `Outreach Reply (${parsed.label})`,
+          sourceType: "outreach_reply",
+          status: parsed.sentimentPolarity === "negative" ? "contradictory" : "verified",
+          evidenceKind: parsed.evidenceKind,
+          strength: parsed.strength,
+          hypothesisId: resolveQuickHypothesisId(project, parsed.dimension),
+          relationship: parsed.sentimentPolarity === "negative" ? "contradicts" : "supports",
+        });
+      }
+      setReplyText("");
+      onNotice?.(
+        `Synthesized inbound reply (${parsed.label.replaceAll("_", " ")} · Sentiment ${parsed.sentimentScore}%).`
+      );
+    } catch (err) {
+      onNotice?.(err instanceof Error ? err.message : "Failed to synthesize reply.");
+    } finally {
+      setIsReplySynthesizing(false);
+    }
+  }
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
@@ -406,12 +459,69 @@ export function EvidenceLedgerView({
           </div>
         </header>
 
-        <div style={{ padding: "0 24px 14px", display: "flex", flexWrap: "wrap", gap: 8 }} aria-label="Evidence provenance lanes">
+        <div style={{ padding: "0 24px 14px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }} aria-label="Evidence provenance lanes">
+          <DataProvenanceBadge tier="real_observed" />
+          <span className="chip tabular">{provenanceCounts.realObserved} Real Observed</span>
+          <DataProvenanceBadge tier="desk_research" />
+          <span className="chip tabular">{provenanceCounts.deskResearch} Desk Research</span>
           <span className="chip tabular">Assumptions / synthetic {provenanceCounts.assumption}</span>
           <span className="chip tabular">External research {provenanceCounts.external_research}</span>
           <span className="chip tabular">Customer statements {provenanceCounts.customer_statement}</span>
           <span className="chip tabular">Observed behavior / committed value {provenanceCounts.direct}</span>
         </div>
+
+        {(onRecordCampaignReplies || onAddEvidence) && (
+          <div
+            style={{
+              margin: "0 24px 16px 24px",
+              padding: "12px 16px",
+              borderRadius: "10px",
+              border: "1px solid var(--line)",
+              background: "var(--surface-subtle)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+              <span style={{ fontSize: "12px", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <MessageSquare size={14} color="var(--accent)" /> Inbound Reply Synthesizer
+              </span>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {REPLY_SYNTHESIS_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ fontSize: "11px", padding: "3px 8px", minHeight: "26px" }}
+                    disabled={isReplySynthesizing}
+                    onClick={() => void handleSynthesizeReply(preset.text)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                type="text"
+                aria-label="Inbound reply text"
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Paste founder/prospect reply (e.g. 'Interested in beta', 'Send pricing')..."
+                style={{ flex: "1 1 280px", padding: "8px 12px", fontSize: "12.5px" }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!replyText.trim() || isReplySynthesizing}
+                onClick={() => void handleSynthesizeReply(replyText)}
+              >
+                {isReplySynthesizing ? "Synthesizing..." : "Synthesize Reply"}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Filters Bar & Polarity Selector */}
         <div style={{ padding: "0 24px 16px 24px", display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -751,6 +861,17 @@ export function EvidenceLedgerView({
                               {src?.title ?? ev.summary}
                             </span>
                             <ProvenanceBadge state={ev.status} />
+                            <DataProvenanceBadge evidence={ev} source={src} />
+                            {ev.sentimentScore !== undefined && (
+                              <span className="chip tabular" style={{ fontSize: "10.5px", padding: "1px 6px" }}>
+                                Sentiment {ev.sentimentScore}%
+                              </span>
+                            )}
+                            {ev.objectionTags?.map((tag) => (
+                              <span key={tag} className="chip" style={{ fontSize: "10.5px", padding: "1px 6px" }}>
+                                #{tag}
+                              </span>
+                            ))}
                             <span>{EVIDENCE_KIND_LABELS[ev.kind ?? "assumption"]}</span>
                           </button>
                         );
@@ -808,7 +929,10 @@ export function EvidenceLedgerView({
                 <span style={{ fontSize: "12px", color: "var(--muted)" }} className="tabular">
                   {new Date(source.capturedAt).toLocaleDateString()}
                 </span>
-                <ProvenanceBadge state={source.status} />
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <DataProvenanceBadge source={source} />
+                  <ProvenanceBadge state={source.status} />
+                </div>
               </button>
             ))}
           </div>

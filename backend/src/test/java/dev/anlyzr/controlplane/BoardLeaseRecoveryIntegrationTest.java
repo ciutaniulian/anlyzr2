@@ -40,7 +40,7 @@ class BoardLeaseRecoveryIntegrationTest {
     }
 
     @Autowired ValidationBoardService board;
-    @Autowired ControlPlaneService control;
+
     @Autowired BoardTaskCompletionService completion;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
@@ -95,7 +95,7 @@ class BoardLeaseRecoveryIntegrationTest {
         jdbc.update("UPDATE agent_tasks SET status = 'queued', attempt_count = 0, claimed_at = NULL, lease_until = NULL WHERE id = ?",
                 seed.task().getId());
         doAnswer(call -> em.createQuery("SELECT t FROM AgentTask t WHERE t.status = 'queued' AND t.id = :id", AgentTask.class)
-                .setParameter("id", seed.task().getId()).getResultList()).when(tasks).findByStatusOrderById("queued");
+                .setParameter("id", seed.task().getId()).getResultList()).when(tasks).findReadyQueuedTasks();
         var claimed = board.claimNextForWorker().orElseThrow();
         completion.complete(claimed,
                 new ValidationBoardService.Result("Real claimed result", null, null, null, null, null),
@@ -156,7 +156,7 @@ class BoardLeaseRecoveryIntegrationTest {
 
     @Test void cancellationFencesRunningAttemptAndExplicitRetryCanActuallyComplete() {
         var interrupted = expiredTask();
-        control.cancel(interrupted.run().getUserId(), interrupted.run().getProjectId(), interrupted.run().getId());
+        board.cancel(interrupted.run().getUserId(), interrupted.run().getProjectId(), interrupted.run().getId());
         assertThat(tasks.findById(interrupted.task().getId()).orElseThrow().getStatus()).isEqualTo("cancelled");
         var result = new ValidationBoardService.Result("Result after explicit retry", null, null, null, null, null);
         var usage = new ValidationBoardService.Usage(10, 20, 1);
@@ -164,7 +164,7 @@ class BoardLeaseRecoveryIntegrationTest {
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         assertNoCompletedOutput(interrupted);
         assertThat(board.claimNextForWorker(interrupted.run().getId())).isEmpty();
-        control.retry(interrupted.run().getUserId(), interrupted.run().getProjectId(), interrupted.run().getId());
+        board.retry(interrupted.run().getUserId(), interrupted.run().getProjectId(), interrupted.run().getId());
         assertThat(tasks.findById(interrupted.task().getId()).orElseThrow().getStatus()).isEqualTo("queued");
         var retried = board.claimNextForWorker(interrupted.run().getId()).orElseThrow();
         assertThatThrownBy(() -> completion.complete(interrupted, result, usage))

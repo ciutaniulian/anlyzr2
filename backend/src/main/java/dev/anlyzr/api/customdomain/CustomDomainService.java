@@ -24,6 +24,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import dev.anlyzr.api.team.TeamAccessService;
+import dev.anlyzr.api.team.TeamPermission;
 
 import java.time.Instant;
 import java.net.URI;
@@ -61,6 +63,7 @@ public class CustomDomainService {
     private final DnsVerificationService dnsVerificationService;
     private final Environment environment;
     private final OperationalAuditService audit;
+    private final TeamAccessService teamAccess;
 
     @org.springframework.beans.factory.annotation.Autowired
     public CustomDomainService(
@@ -74,7 +77,8 @@ public class CustomDomainService {
             ProjectService projectService,
             DnsVerificationService dnsVerificationService,
             Environment environment,
-            OperationalAuditService audit
+            OperationalAuditService audit,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) TeamAccessService teamAccess
     ) {
         this.customDomainRepository = customDomainRepository;
         this.projectRepository = projectRepository;
@@ -87,6 +91,25 @@ public class CustomDomainService {
         this.dnsVerificationService = dnsVerificationService;
         this.environment = environment;
         this.audit = audit;
+        this.teamAccess = teamAccess;
+    }
+
+    public CustomDomainService(
+            CustomDomainRepository customDomainRepository,
+            ProjectRepository projectRepository,
+            LandingPageRepository landingPageRepository,
+            PublicCtaSubmissionRepository ctaSubmissionRepository,
+            SourceRepository sourceRepository,
+            ClaimRepository claimRepository,
+            EvidenceRepository evidenceRepository,
+            ProjectService projectService,
+            DnsVerificationService dnsVerificationService,
+            Environment environment,
+            OperationalAuditService audit
+    ) {
+        this(customDomainRepository, projectRepository, landingPageRepository, ctaSubmissionRepository,
+                sourceRepository, claimRepository, evidenceRepository, projectService, dnsVerificationService,
+                environment, audit, null);
     }
 
     // Retain the direct-construction seam used by isolated domain guard tests.
@@ -96,7 +119,7 @@ public class CustomDomainService {
             ProjectService projectService, DnsVerificationService dnsVerificationService, Environment environment) {
         this(customDomainRepository, projectRepository, landingPageRepository, ctaSubmissionRepository,
                 sourceRepository, claimRepository, evidenceRepository, projectService, dnsVerificationService,
-                environment, null);
+                environment, null, null);
     }
 
     public String normalizeDomain(String rawDomain) {
@@ -167,7 +190,7 @@ public class CustomDomainService {
         if (!isDomainsEnabled()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Custom domains are disabled in this environment.");
         }
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectWriteAccess(userId, projectId);
         String domain = normalizeDomain(req.domain());
 
         if (customDomainRepository.existsByDomain(domain)) {
@@ -202,7 +225,7 @@ public class CustomDomainService {
 
     @Transactional(readOnly = true)
     public List<CustomDomainDto> listDomains(String userId, String projectId) {
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectReadAccess(userId, projectId);
         return customDomainRepository.findByProjectIdOrderByCreatedAtDesc(projectId)
                 .stream()
                 .map(d -> toDto(d, "simulated".equalsIgnoreCase(d.getVerificationStatus())))
@@ -211,7 +234,7 @@ public class CustomDomainService {
 
     @Transactional(readOnly = true)
     public CustomDomainDto getDomain(String userId, String projectId, String domainId) {
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectReadAccess(userId, projectId);
         CustomDomain domain = customDomainRepository.findByIdAndProjectId(domainId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom domain not found"));
         return toDto(domain, "simulated".equalsIgnoreCase(domain.getVerificationStatus()));
@@ -219,7 +242,7 @@ public class CustomDomainService {
 
     @Transactional
     public void deleteDomain(String userId, String projectId, String domainId) {
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectWriteAccess(userId, projectId);
         CustomDomain domain = customDomainRepository.findByIdAndProjectId(domainId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom domain not found"));
         if (domain.isVerified() || "provisioning".equalsIgnoreCase(domain.getVerificationStatus())
@@ -236,7 +259,7 @@ public class CustomDomainService {
         if (!isDomainsEnabled()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Custom domains are disabled in this environment.");
         }
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectWriteAccess(userId, projectId);
         CustomDomain domain = customDomainRepository.findByIdAndProjectId(domainId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom domain not found"));
 
@@ -266,7 +289,7 @@ public class CustomDomainService {
         if (!simulationEnabled()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Simulation is unavailable");
         }
-        verifyProjectOwnership(userId, projectId);
+        verifyProjectWriteAccess(userId, projectId);
         CustomDomain domain = customDomainRepository.findByIdAndProjectId(domainId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Custom domain not found"));
 
@@ -434,8 +457,19 @@ public class CustomDomainService {
         return "published".equals(page.getState()) || "published_mock".equals(page.getState());
     }
 
-    private void verifyProjectOwnership(String userId, String projectId) {
-        projectRepository.findByIdAndUserId(projectId, userId)
+    private Project verifyProjectReadAccess(String userId, String projectId) {
+        if (teamAccess != null) {
+            return teamAccess.requireProject(userId, projectId, TeamPermission.PROJECT_READ);
+        }
+        return projectRepository.findByIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found or access denied"));
+    }
+
+    private Project verifyProjectWriteAccess(String userId, String projectId) {
+        if (teamAccess != null) {
+            return teamAccess.requireProject(userId, projectId, TeamPermission.PROJECT_WRITE);
+        }
+        return projectRepository.findByIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found or access denied"));
     }
 

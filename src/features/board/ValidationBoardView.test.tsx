@@ -193,7 +193,7 @@ describe("ValidationBoardView", () => {
     expect(startButtons[0]).toBeEnabled();
   });
 
-  it("refreshes the project once when the board reaches a terminal state", async () => {
+  it("does not trigger onRunSettled on initial load of historical completed board", async () => {
     const onRunSettled = vi.fn().mockResolvedValue(undefined);
     const mockService: IValidationBoardService = {
       startRun: vi.fn(),
@@ -202,9 +202,98 @@ describe("ValidationBoardView", () => {
     };
 
     const { rerender } = render(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
+    await waitFor(() => expect(screen.getByText(/4 of 4 Tasks Complete/i)).toBeInTheDocument());
+    expect(onRunSettled).not.toHaveBeenCalled();
+
+    rerender(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
+    expect(onRunSettled).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the project once when the board transitions from running to terminal state", async () => {
+    const onRunSettled = vi.fn().mockResolvedValue(undefined);
+    const mockService: IValidationBoardService = {
+      startRun: vi.fn(),
+      getLatestRun: vi.fn()
+        .mockResolvedValueOnce(sampleRunningBoard)
+        .mockResolvedValue(sampleCompletedBoard),
+      getRunSnapshot: vi.fn().mockResolvedValue(sampleCompletedBoard),
+    };
+
+    const { rerender } = render(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
+    await waitFor(() => expect(screen.getByText(/1 of 4 Tasks Complete/i)).toBeInTheDocument());
+    expect(onRunSettled).not.toHaveBeenCalled();
+
+    // Trigger refresh button to simulate transition to completed
+    const refreshButton = screen.getByRole("button", { name: /refresh/i });
+    await userEvent.click(refreshButton);
+
+    await waitFor(() => expect(screen.getByText(/4 of 4 Tasks Complete/i)).toBeInTheDocument());
     await waitFor(() => expect(onRunSettled).toHaveBeenCalledTimes(1));
+
+    // Subsequent rerender does not re-trigger
     rerender(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
     expect(onRunSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("triggers onRunSettled when a run is started from UI and completes", async () => {
+    const user = userEvent.setup();
+    const onRunSettled = vi.fn().mockResolvedValue(undefined);
+    const runResponse: StartRunResponse = {
+      id: "run-live-1",
+      status: "queued",
+      provider: "local",
+      model: "deterministic",
+      createdAt: new Date().toISOString(),
+    };
+
+    const mockService: IValidationBoardService = {
+      startRun: vi.fn().mockResolvedValue(runResponse),
+      getLatestRun: vi.fn().mockResolvedValue(null),
+      getRunSnapshot: vi.fn().mockResolvedValue(sampleCompletedBoard),
+    };
+
+    render(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
+    const startButton = screen.getAllByRole("button", { name: /Start validation board/i })[0];
+    await user.click(startButton);
+
+    await waitFor(() => expect(screen.getByText(/4 of 4 Tasks Complete/i)).toBeInTheDocument());
+    await waitFor(() => expect(onRunSettled).toHaveBeenCalledTimes(1));
+  });
+
+  it("refreshes the project once when active tasks settle into failed state", async () => {
+    const onRunSettled = vi.fn().mockResolvedValue(undefined);
+    const sampleFailedBoard: BoardSnapshot = {
+      tasks: [
+        {
+          id: "task-f1",
+          role: "prosecutor",
+          phase: "adversarial",
+          status: "failed",
+          attemptCount: 3,
+          inputTokens: 100,
+          outputTokens: 0,
+          latencyMs: 120,
+        },
+      ],
+      artifacts: [],
+      arguments: [],
+    };
+    const mockService: IValidationBoardService = {
+      startRun: vi.fn(),
+      getLatestRun: vi.fn()
+        .mockResolvedValueOnce(sampleRunningBoard)
+        .mockResolvedValue(sampleFailedBoard),
+      getRunSnapshot: vi.fn().mockResolvedValue(sampleFailedBoard),
+    };
+
+    render(<ValidationBoardView projectId={projectId} service={mockService} onRunSettled={onRunSettled} />);
+    await waitFor(() => expect(screen.getByText(/1 of 4 Tasks Complete/i)).toBeInTheDocument());
+    expect(onRunSettled).not.toHaveBeenCalled();
+
+    const refreshButton = screen.getByRole("button", { name: /refresh/i });
+    await userEvent.click(refreshButton);
+
+    await waitFor(() => expect(onRunSettled).toHaveBeenCalledTimes(1));
   });
 
   it("starts a board run successfully when user triggers the start button", async () => {

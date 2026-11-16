@@ -39,6 +39,8 @@ import { ValidationBoardView } from "../board/ValidationBoardView";
 import { ValidationDossierView } from "../dossier/ValidationDossierView";
 import { decisionLabel } from "./projectCopy";
 import { DecisionLoopRail } from "../../components/ui/DecisionLoopRail";
+import { DecisionRecordModal } from "./components/DecisionRecordModal";
+import { Button } from "../../components/ui/Button";
 
 interface ProjectPageProps {
   project: BusinessProject;
@@ -197,6 +199,7 @@ export function ProjectPage({
     return stage.replaceAll("_", " ");
   }
 
+  const [isDecisionModalOpen, setIsDecisionModalOpen] = useState(false);
   const [tabTransition, setTabTransition] = useState<{ prevTabId: ProjectTab; direction: string }>({
     prevTabId: tab,
     direction: "tab-content-enter-forward",
@@ -245,142 +248,75 @@ export function ProjectPage({
             </span>
           </div>
           <p style={{ fontSize: "13px", color: "var(--muted)", margin: 0, lineHeight: "1.4", wordBreak: "break-word", overflowWrap: "break-word" }}>
-            &ldquo;{project.currentHypothesis.statement}&rdquo;
+            &ldquo;{project.currentHypothesis?.statement ?? project.originalIdea}&rdquo;
           </p>
         </div>
 
-        {/* Verdict Badge & Confidence Score Bar (suppressed on overview to prevent duplicate metrics) */}
-        {tab !== "overview" && (
-        <div style={{ display: "flex", alignItems: "center", gap: "16px", background: "var(--surface-subtle)", padding: "10px 16px", borderRadius: "12px", border: "1px solid var(--line)" }}>
-          <div>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Confidence</span>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
-              <strong className="tabular" style={{ fontSize: "16px", fontWeight: 800, color: "var(--accent)" }}>{project.confidence}%</strong>
-              <div style={{ width: "60px", height: "6px", background: "var(--line)", borderRadius: "999px", overflow: "hidden" }}>
-                <div style={{ width: `${project.confidence}%`, height: "100%", background: "var(--accent)", borderRadius: "999px" }} />
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+          {/* Verdict Badge & Confidence Score Bar (suppressed on overview to prevent duplicate metrics) */}
+          {tab !== "overview" && (
+            <div style={{ display: "flex", alignItems: "center", gap: "16px", background: "var(--surface-subtle)", padding: "10px 16px", borderRadius: "12px", border: "1px solid var(--line)" }}>
+              <div>
+                <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Confidence</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "2px" }}>
+                  <strong className="tabular" style={{ fontSize: "16px", fontWeight: 800, color: "var(--accent)" }}>{project.confidence}%</strong>
+                  <div style={{ width: "60px", height: "6px", background: "var(--line)", borderRadius: "999px", overflow: "hidden" }}>
+                    <div style={{ width: `${project.confidence}%`, height: "100%", background: "var(--accent)", borderRadius: "999px" }} />
+                  </div>
+                </div>
+              </div>
+              <div style={{ width: "1px", height: "30px", background: "var(--line)" }} />
+              <div>
+                <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Verdict</span>
+                <strong style={{ fontSize: "14px", fontWeight: 800, display: "block", marginTop: "2px", textTransform: "capitalize" }}>
+                  {decisionLabel(project.decision)}
+                </strong>
               </div>
             </div>
-          </div>
-          <div style={{ width: "1px", height: "30px", background: "var(--line)" }} />
-          <div>
-            <span style={{ fontSize: "11.5px", color: "var(--muted)", letterSpacing: "0.3px", display: "block" }}>Verdict</span>
-            <strong style={{ fontSize: "14px", fontWeight: 800, display: "block", marginTop: "2px", textTransform: "capitalize" }}>
-              {decisionLabel(project.decision)}
-            </strong>
-          </div>
+          )}
+
+          {onRecordDecision && can("PROJECT_WRITE") && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setIsDecisionModalOpen(true)}
+                style={{ fontSize: "12.5px", padding: "8px 14px" }}
+            >
+              Record Decision
+            </Button>
+          )}
         </div>
-        )}
       </section>
 
-      {/* 4 Lifecycle Stages Selector Bar */}
-      <nav
-        className="lifecycle-stage-pills"
-        aria-label="Lifecycle stages"
+      {/* Unified Project Navigation Console */}
+      <div
+        className="project-nav-console"
         style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "6px",
-          padding: "4px 6px",
           background: "var(--surface)",
-          borderRadius: "12px",
+          borderRadius: "var(--radius-lg, 16px)",
           border: "1px solid var(--line)",
-          overflowX: "auto",
-          maxWidth: "100%",
+          boxShadow: "0 2px 12px rgba(0, 0, 0, 0.03)",
+          overflow: "hidden",
         }}
       >
-        {LIFECYCLE_STAGES.map((stg, index) => {
-          const isStageActive = stg.id === currentStage;
-          let badge: string | null = null;
-          if (stg.id === "discovery") {
-            badge = `${project.evidence.length} signals`;
-          } else if (stg.id === "validation") {
-            const activeCount = project.experiments.filter(
-              (e) => e.status === "running" || e.status === "needs_review"
-            ).length;
-            badge = activeCount ? `${activeCount} active` : null;
-          } else if (stg.id === "verdict") {
-            badge = decisionLabel(project.decision);
-          }
-
-          return (
-            <button
-              key={stg.id}
-              type="button"
-              aria-current={isStageActive ? "step" : undefined}
-              aria-label={`${index + 1}. ${stg.shortLabel}`}
-              className={`press-spring ${isStageActive ? "is-active" : ""}`}
-              onClick={() =>
-                onNavigate(`/projects/${project.id}${stg.defaultTab === "overview" ? "" : `/${stg.defaultTab}`}`)
-              }
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "7px 14px",
-                fontSize: "12.5px",
-                borderRadius: "8px",
-                whiteSpace: "nowrap",
-                border: 0,
-                background: isStageActive ? "var(--accent-soft, rgba(0, 113, 227, 0.08))" : "transparent",
-                color: isStageActive ? "var(--accent, #0071e3)" : "var(--muted)",
-                fontWeight: isStageActive ? 650 : 500,
-                cursor: "pointer",
-                transition: "all 140ms ease",
-              }}
-            >
-              <span
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: "18px",
-                  height: "18px",
-                  borderRadius: "999px",
-                  background: isStageActive ? "var(--accent)" : "var(--line)",
-                  color: isStageActive ? "#ffffff" : "var(--muted)",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                }}
-              >
-                {index + 1}
-              </span>
-              <span>{stg.label}</span>
-              {badge && (
-                <span
-                  style={{
-                    fontSize: "11px",
-                    padding: "1px 6px",
-                    borderRadius: "999px",
-                    background: isStageActive ? "rgba(0, 113, 227, 0.12)" : "var(--line)",
-                    color: isStageActive ? "var(--accent)" : "var(--muted)",
-                    fontWeight: 600,
-                  }}
-                >
-                  {badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Current stage horizontal tabs + compact contextual AI helper */}
-      <nav
-        className="tab-bar"
-        aria-label="Project sections"
-        style={{
-          padding: "5px 10px",
-          background: "var(--surface)",
-          borderRadius: "12px",
-          border: "1px solid var(--line)",
-          display: "flex",
-          alignItems: "center",
-          gap: "6px",
-          flexWrap: "wrap",
-          overflowX: "auto",
-          overflowY: "hidden",
-          maxWidth: "100%",
-        }}
-      >
+        {/* Current stage horizontal tabs + compact contextual AI helper */}
+        <nav
+          className="tab-bar"
+          aria-label="Project sections"
+          style={{
+            padding: "6px 12px",
+            background: "transparent",
+            border: "none",
+            borderRadius: 0,
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            flexWrap: "wrap",
+            overflowX: "auto",
+            overflowY: "hidden",
+            maxWidth: "100%",
+          }}
+        >
         <span style={{ fontSize: "11.5px", color: "var(--muted)", fontWeight: 600, whiteSpace: "nowrap", padding: "0 6px" }}>
           {currentStageConfig.label}
         </span>
@@ -416,32 +352,7 @@ export function ProjectPage({
           })}
         </div>
 
-        {currentStageConfig.tabs.length > 1 && (
-          <select
-            aria-label={`More tools in ${currentStageConfig.label}`}
-            value={tab}
-            onChange={(e) => onNavigate(`/projects/${project.id}/${e.target.value}`)}
-            className="press-spring"
-            style={{
-              padding: "4px 8px",
-              fontSize: "12px",
-              borderRadius: "8px",
-              border: "1px solid var(--line)",
-              background: "var(--surface)",
-              color: "var(--ink)",
-              cursor: "pointer",
-            }}
-          >
-            {currentStageConfig.tabs.map((tabId) => {
-              const item = projectTabs.find((t) => t.id === tabId);
-              return (
-                <option key={tabId} value={tabId}>
-                  {item?.label ?? tabId}
-                </option>
-              );
-            })}
-          </select>
-        )}
+
 
         {/* Compact inline AI assistance pill inside the sub-navigation bar */}
         {tab === "evidence" && (
@@ -482,17 +393,22 @@ export function ProjectPage({
           <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
             <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "5px" }}>
               <Sparkles size={13} color="#d97706" />
-              <span>Blocker: {project.evidenceStrength[0]?.unresolvedQuestion || "Willingness to pay signal missing."}</span>
+              <span>Blocker: {project.evidenceStrength?.[0]?.unresolvedQuestion || "Willingness to pay signal missing."}</span>
             </span>
             <span className="chip" style={{ fontSize: "11px", padding: "2px 8px", background: "var(--surface-subtle)", border: "1px solid var(--line)" }}>
-              Health: {project.health.toUpperCase()}
+              Health: {(project.health || "unknown").toUpperCase()}
             </span>
           </div>
         )}
       </nav>
+      </div>
 
       {currentStage === "validation" && (
-        <DecisionLoopRail project={project} onNavigate={onNavigate} />
+        <DecisionLoopRail
+          project={project}
+          onNavigate={onNavigate}
+          onOpenDecisionModal={onRecordDecision && can("PROJECT_WRITE") ? () => setIsDecisionModalOpen(true) : undefined}
+        />
       )}
 
       <div key={tab} className={transitionDirection}>
@@ -513,6 +429,7 @@ export function ProjectPage({
             onRestoreProject={isOwner ? onRestoreProject : undefined}
             onDeleteProject={isOwner ? onDeleteProject : undefined}
             onStartAutonomousValidation={can("BOARD_RUN") ? onStartAutonomousValidation : undefined}
+            onAddEvidence={can("PROJECT_WRITE") ? onAddEvidence : undefined}
             onNotice={onNotice}
           />
         )}
@@ -530,6 +447,7 @@ export function ProjectPage({
             project={project}
             isWorking={isWorking}
             onAddEvidence={can("PROJECT_WRITE") ? onAddEvidence : undefined}
+            onRecordCampaignReplies={can("PROJECT_WRITE") ? onRecordCampaignReplies : undefined}
             onAttachEvidenceToHypothesis={can("PROJECT_WRITE") ? onAttachEvidenceToHypothesis : undefined}
             onNotice={onNotice}
           />
@@ -601,6 +519,20 @@ export function ProjectPage({
         )}
         {tab === "history" && <HistoryView project={project} onNavigate={onNavigate} />}
       </div>
+
+      {isDecisionModalOpen && onRecordDecision && (
+        <DecisionRecordModal
+          isOpen={isDecisionModalOpen}
+          project={project}
+          isWorking={isWorking}
+          onClose={() => setIsDecisionModalOpen(false)}
+          onSubmit={async (payload) => {
+            await onRecordDecision(project.id, payload);
+            setIsDecisionModalOpen(false);
+            onNotice(`Recorded decision: ${decisionLabel(payload.decision)}`);
+          }}
+        />
+      )}
     </div>
   );
 }

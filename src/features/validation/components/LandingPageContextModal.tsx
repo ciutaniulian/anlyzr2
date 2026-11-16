@@ -355,7 +355,9 @@ export function LandingPageContextModal({
               </div>
               <div style={{ display: "flex", gap: "6px", fontSize: "10px", color: "var(--muted)" }}>
                 {synthesis.trustElements.slice(0, 2).map((elem) => (
-                  <span key={elem}>✓ {elem}</span>
+                  <span key={elem} style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+                    <Check size={11} aria-hidden="true" /> {elem}
+                  </span>
                 ))}
               </div>
             </div>

@@ -2,8 +2,12 @@
 param([string]$Prefix = '/anlyzr/test', [string]$Region = 'us-east-1')
 $ErrorActionPreference = 'Stop'
 function Ensure-Parameter([string]$Name, [scriptblock]$Factory) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $probe = & aws ssm get-parameter --name $Name --region $Region --query 'Parameter.Name' --output text 2>&1
-    if ($LASTEXITCODE -eq 0) {
+    $exitCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($exitCode -eq 0) {
         Write-Host "Keeping existing parameter: $Name"
         return
     }
@@ -11,8 +15,11 @@ function Ensure-Parameter([string]$Name, [scriptblock]$Factory) {
         throw "Cannot inspect $Name. Check AWS authentication/permissions; no values changed."
     }
     $value = & $Factory
+    $ErrorActionPreference = 'Continue'
     $null = & aws ssm put-parameter --name $Name --value $value --type SecureString --region $Region 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Failed to create $Name; stopped. Existing values were not overwritten." }
+    $putExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($putExit -ne 0) { throw "Failed to create $Name; stopped. Existing values were not overwritten." }
     Write-Host "Created parameter: $Name"
 }
 function New-SecureToken {

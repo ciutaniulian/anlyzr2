@@ -3,9 +3,29 @@ import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
 import { DropdownSelect } from "../../components/ui/DropdownSelect";
 import type { BusinessProject } from "../../domain/project";
-import { SWOT_CATEGORIES, swotService, swotMarkdown, type SwotApi, type SwotCategory, type SwotDraft, type SwotEntry } from "../../services/swotService";
+import {
+  buildInitialSwotEntries,
+  ensureInitialSwotEntries,
+  SWOT_CATEGORIES,
+  swotService,
+  swotMarkdown,
+  type SwotApi,
+  type SwotCategory,
+  type SwotDraft,
+  type SwotEntry,
+} from "../../services/swotService";
 
-export function SwotSection({ project, service = swotService, canEdit = true }: { project: BusinessProject; service?: SwotApi; canEdit?: boolean }) {
+export function SwotSection({
+  project,
+  service = swotService,
+  canEdit = true,
+  autoSeedBaseline = false,
+}: {
+  project: BusinessProject;
+  service?: SwotApi;
+  canEdit?: boolean;
+  autoSeedBaseline?: boolean;
+}) {
   const [entries, setEntries] = useState<SwotEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -16,11 +36,24 @@ export function SwotSection({ project, service = swotService, canEdit = true }: 
 
   useEffect(() => {
     let current = true;
-    service.list(project.id).then(value => { if (current) setEntries(value); })
+    service.list(project.id)
+      .then(async (value) => {
+        if (value.length === 0 && autoSeedBaseline) {
+          try {
+            const seeded = await ensureInitialSwotEntries(project, service);
+            if (current) setEntries(seeded);
+          } catch {
+            if (current) setEntries(buildInitialSwotEntries(project));
+          }
+          return;
+        }
+        if (current) setEntries(value);
+      })
       .catch(cause => { if (current) setError(cause instanceof Error ? cause.message : "Could not load SWOT."); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [project.id, service]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, service, autoSeedBaseline]);
 
   async function reload() {
     setLoading(true);

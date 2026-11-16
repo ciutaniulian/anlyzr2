@@ -1,7 +1,7 @@
 import { BookOpen, Calendar, CheckCircle2, ExternalLink, Globe, Link2, Quote, XCircle } from "lucide-react";
 import { EVIDENCE_KIND_LABELS, type Evidence, type Source } from "../../domain/evidence";
 import { Drawer } from "./Drawer";
-import { ProvenanceBadge } from "./ProvenanceBadge";
+import { DataProvenanceBadge, ProvenanceBadge } from "./ProvenanceBadge";
 
 interface EvidenceSourceDrawerProps {
   isOpen: boolean;
@@ -158,8 +158,9 @@ export function EvidenceSourceDrawer({
 
           <div className="metric">
             <span>Verification Status</span>
-            <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
               <ProvenanceBadge state={evidence?.status ?? source?.status ?? "verified"} />
+              <DataProvenanceBadge evidence={evidence} source={source} />
             </div>
           </div>
 
@@ -180,6 +181,22 @@ export function EvidenceSourceDrawer({
             </strong>
           </div>
         </div>
+
+        {/* Sentiment & Objection Tags if present */}
+        {(evidence?.sentimentScore !== undefined || (evidence?.objectionTags && evidence.objectionTags.length > 0)) && (
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {evidence.sentimentScore !== undefined && (
+              <span className="chip tabular" style={{ fontSize: "11px" }}>
+                Sentiment: {evidence.sentimentScore}%
+              </span>
+            )}
+            {evidence.objectionTags?.map((tag) => (
+              <span key={tag} className="chip" style={{ fontSize: "11px" }}>
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* Source URL link if present */}
         {source?.url && (

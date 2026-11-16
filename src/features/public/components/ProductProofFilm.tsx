@@ -9,114 +9,14 @@ import {
   Radar,
   ShieldAlert,
 } from "lucide-react";
+import type { BusinessProject, ProjectDraft } from "../../../domain/project";
 
-const FILM_SCENES = [
-  {
-    id: "hypothesis",
-    label: "Hypothesis",
-    title: "Name the assumption that can kill the idea.",
-    detail: "AP directors will commit to a paid pilot before a full integration exists.",
-  },
-  {
-    id: "evidence",
-    label: "Evidence",
-    title: "Only buyer behavior moves the score.",
-    detail: "Three buyer interviews, one signed LOI, and a pricing objection—linked to source.",
-  },
-  {
-    id: "experiment",
-    label: "Experiment",
-    title: "Run the smallest honest demand test.",
-    detail: "A focused landing page and pilot offer go live for one isolated ICP cohort.",
-  },
-  {
-    id: "decision",
-    label: "Decision",
-    title: "Reach a verdict you can defend.",
-    detail: "The audit trail explains what changed, what remains risky, and what happens next.",
-  },
-] as const;
-
-function SceneVisual({ sceneId }: { sceneId: (typeof FILM_SCENES)[number]["id"] }) {
-  if (sceneId === "hypothesis") {
-    return (
-      <div className="proof-film-hypothesis">
-        <div className="proof-film-node proof-film-node--primary">
-          <span>Core belief</span>
-          <strong>Will buyers commit before the build?</strong>
-        </div>
-        <div className="proof-film-branch" aria-hidden="true" />
-        <div className="proof-film-node proof-film-node--risk">
-          <ShieldAlert size={15} />
-          <span>Fatal assumption</span>
-          <strong>Integration urgency</strong>
-        </div>
-        <div className="proof-film-node proof-film-node--threshold">
-          <Radar size={15} />
-          <span>Pass threshold</span>
-          <strong>3 paid pilots</strong>
-        </div>
-      </div>
-    );
-  }
-
-  if (sceneId === "evidence") {
-    return (
-      <div className="proof-film-evidence-stream">
-        <article>
-          <Quote size={16} />
-          <div><strong>Buyer interview</strong><span>“Reconciliation costs us two days.”</span></div>
-          <b>+12</b>
-        </article>
-        <article>
-          <FileCheck2 size={16} />
-          <div><strong>Signed pilot LOI</strong><span>Commercial contractor · verified</span></div>
-          <b>+22</b>
-        </article>
-        <article className="is-contradiction">
-          <ShieldAlert size={16} />
-          <div><strong>Contradiction</strong><span>ERP access may delay deployment</span></div>
-          <b>−9</b>
-        </article>
-      </div>
-    );
-  }
-
-  if (sceneId === "experiment") {
-    return (
-      <div className="proof-film-experiment">
-        <div className="proof-film-page">
-          <div className="proof-film-page-nav"><i /><i /></div>
-          <div className="proof-film-page-copy">
-            <span>Pilot cohort · Construction finance</span>
-            <strong>Close the month without invoice archaeology.</strong>
-            <small>Reconcile invoices, POs, and lien waivers in one auditable workflow.</small>
-            <b>Request a pilot</b>
-          </div>
-        </div>
-        <div className="proof-film-live-tag"><i /> Demand test live</div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="proof-film-decision">
-      <div className="proof-film-score">
-        <span>Evidence confidence</span>
-        <strong>71%</strong>
-        <div><i /></div>
-      </div>
-      <div className="proof-film-verdict">
-        <span><Check size={15} /> Recommended decision</span>
-        <strong>TEST DEMAND</strong>
-        <small>One risk remains unresolved before Build.</small>
-      </div>
-      <div className="proof-film-audit"><FlaskConical size={15} /> 8 signals · 3 sources · complete provenance</div>
-    </div>
-  );
+export interface ProductProofFilmProps {
+  project?: BusinessProject | null;
+  draft?: ProjectDraft | null;
 }
 
-export function ProductProofFilm() {
+export function ProductProofFilm({ project, draft }: ProductProofFilmProps) {
   const [activeScene, setActiveScene] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -153,60 +53,195 @@ export function ProductProofFilm() {
   useEffect(() => {
     if (!isPlaying || reducedMotion || !isVisible || !documentVisible) return;
     const timer = window.setInterval(() => {
-      setActiveScene((current) => (current + 1) % FILM_SCENES.length);
-    }, 3200);
+      setActiveScene((current) => (current + 1) % 4);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [documentVisible, isPlaying, isVisible, reducedMotion]);
 
-  const scene = FILM_SCENES[activeScene];
+  const hypothesisText =
+    project?.currentHypothesis?.statement ||
+    (draft?.idea
+      ? `Target customers will adopt ${draft.idea} if integration friction is minimal.`
+      : "AP directors will commit to a paid pilot before a full integration exists.");
+
+  const targetCustomerText =
+    project?.targetCustomer || draft?.targetCustomer || "Target buyers / Commercial subcontractors";
+
+  const riskText =
+    project?.risks?.[0]?.title ||
+    "Integration urgency: Buyers may delay commitment without native ERP sync.";
+
+  const confidenceScore = project?.confidence ?? 74;
+  const decisionText = (project?.decision || "test_demand").replaceAll("_", " ").toUpperCase();
+
+  const scenes = [
+    {
+      id: "hypothesis",
+      label: "Hypothesis",
+      step: "01",
+      title: "Name the assumption that can kill the idea.",
+      detail: hypothesisText,
+    },
+    {
+      id: "evidence",
+      label: "Evidence",
+      step: "02",
+      title: "Only verified buyer behavior moves the score.",
+      detail: "Direct customer discovery, verified letters of intent, and logged commercial frictions.",
+    },
+    {
+      id: "experiment",
+      label: "Demand Test",
+      step: "03",
+      title: "Run the smallest honest willingness-to-pay test.",
+      detail: `An isolated pilot offer and landing experiment deployed to ${targetCustomerText}.`,
+    },
+    {
+      id: "decision",
+      label: "Verdict",
+      step: "04",
+      title: "Reach an audit-grade verdict you can defend.",
+      detail: "The evidence ledger shows what is proven, what remains risky, and the definitive next step.",
+    },
+  ] as const;
+
+  const currentScene = scenes[activeScene];
 
   return (
     <div className="proof-film" aria-label="Interactive product walkthrough" data-playing={isPlaying} ref={filmRef}>
-      <div className="proof-film-stream-canvas" aria-hidden="true">
-        <svg className="proof-film-stream-svg" viewBox="0 0 600 400" fill="none" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="flowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#1769e8" stopOpacity="0.3" />
-              <stop offset="50%" stopColor="#7ce7ff" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#58dc8d" stopOpacity="0.25" />
-            </linearGradient>
-            <radialGradient id="glowPoint" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#7ce7ff" stopOpacity="0.6" />
-              <stop offset="100%" stopColor="#7ce7ff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <path d="M-20 80 C 140 120, 220 40, 360 160 S 520 280, 620 220" className="proof-film-flow-path" stroke="url(#flowGrad)" strokeWidth="1.5" />
-          <path d="M-20 240 C 120 180, 260 320, 420 200 S 540 80, 620 140" className="proof-film-flow-path" stroke="url(#flowGrad)" strokeWidth="1.5" style={{ animationDelay: "-7s" }} />
-          <circle cx={activeScene === 0 ? "140" : activeScene === 1 ? "260" : activeScene === 2 ? "380" : "500"} cy={activeScene === 0 ? "110" : activeScene === 1 ? "240" : activeScene === 2 ? "190" : "210"} r="32" fill="url(#glowPoint)" className="proof-film-glow-node" />
-        </svg>
-      </div>
-
+      {/* Top Specular Chrome Bar */}
       <div className="proof-film-chrome">
-        <div className="proof-film-window-dots" aria-hidden="true"><i /><i /><i /></div>
-        <span className="proof-film-brand">Anlyzr / evidence room</span>
+        <div className="proof-film-status-pill">
+          <i aria-hidden="true" />
+          <span>Interactive Evidence Ledger</span>
+        </div>
+
+        <span className="proof-film-brand">
+          {project?.name ? project.name : "Anlyzr / Live Simulation"}
+        </span>
+
         <button
           type="button"
           className="proof-film-play"
           onClick={() => setIsPlaying((current) => !current)}
-          aria-label={isPlaying ? "Pause product walkthrough" : "Play product walkthrough"}
+          aria-label={isPlaying ? "Pause walkthrough animation" : "Play walkthrough animation"}
+          title={isPlaying ? "Pause autoplay" : "Play autoplay"}
         >
-          {isPlaying ? <CirclePause size={17} /> : <CirclePlay size={17} />}
+          {isPlaying ? <CirclePause size={15} /> : <CirclePlay size={15} />}
         </button>
       </div>
 
+      {/* Main Interactive Stage */}
       <div className="proof-film-stage">
-        <div className="proof-film-scene" key={scene.id}>
+        <div className="proof-film-scene" key={currentScene.id}>
           <div className="proof-film-scene-copy">
-            <span>{scene.label}</span>
-            <h2>{scene.title}</h2>
-            <p>{scene.detail}</p>
+            <span>Stage {currentScene.step} · {currentScene.label}</span>
+            <h2>{currentScene.title}</h2>
+            <p>{currentScene.detail}</p>
           </div>
-          <SceneVisual sceneId={scene.id} />
+
+          {activeScene === 0 && (
+            <div className="proof-film-hypothesis">
+              <div className="proof-film-node proof-film-node--primary">
+                <span>Core Falsifiable Hypothesis</span>
+                <strong>{hypothesisText}</strong>
+              </div>
+              <div className="proof-film-node proof-film-node--risk">
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <ShieldAlert size={14} />
+                  <span>Fatal Assumption Under Test</span>
+                </div>
+                <strong>{riskText}</strong>
+              </div>
+              <div className="proof-film-node proof-film-node--threshold">
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Radar size={14} />
+                  <span>Pass Threshold Criteria</span>
+                </div>
+                <strong>3 Signed Pilot LOIs ($24k ARR commitment) before code</strong>
+              </div>
+            </div>
+          )}
+
+          {activeScene === 1 && (
+            <div className="proof-film-evidence-stream">
+              <article>
+                <FileCheck2 size={16} />
+                <div>
+                  <strong>Signed Pilot Agreement / LOI</strong>
+                  <span>{targetCustomerText} · Contract signed with deposit terms</span>
+                </div>
+                <b>+28%</b>
+              </article>
+              <article>
+                <Quote size={16} />
+                <div>
+                  <strong>Target Customer Interview</strong>
+                  <span>“Manual reconciliation costs our team 2 full days every billing cycle.”</span>
+                </div>
+                <b>+16%</b>
+              </article>
+              <article className="is-contradiction">
+                <ShieldAlert size={16} />
+                <div>
+                  <strong>Identified Friction / Risk</strong>
+                  <span>ERP access policy requires security review for cloud webhooks</span>
+                </div>
+                <b>−12%</b>
+              </article>
+            </div>
+          )}
+
+          {activeScene === 2 && (
+            <div className="proof-film-experiment">
+              <div className="proof-film-page">
+                <div className="proof-film-page-nav">
+                  <span>Demand Test Cohort · {targetCustomerText}</span>
+                  <div className="proof-film-live-tag">
+                    <i aria-hidden="true" /> Live Test
+                  </div>
+                </div>
+                <div className="proof-film-page-copy">
+                  <strong>{project?.name || "Pilot Validation Offer"}</strong>
+                  <small>
+                    Pre-launch reservation test measuring customer willingness to commit before development begins.
+                  </small>
+                  <b>Reserve Pilot Seat · $1,000 Deposit</b>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeScene === 3 && (
+            <div className="proof-film-decision">
+              <div className="proof-film-score">
+                <span>Calculated Confidence</span>
+                <strong className="num-tabular">{confidenceScore}%</strong>
+                <div>
+                  <i style={{ width: `${Math.min(confidenceScore, 100)}%` }} />
+                </div>
+              </div>
+
+              <div className="proof-film-verdict">
+                <span>
+                  <Check size={14} /> Recommended Decision
+                </span>
+                <strong>{decisionText}</strong>
+                <small>One security friction point requires confirmation before full Build.</small>
+              </div>
+
+              <div className="proof-film-audit">
+                <FlaskConical size={14} />
+                <span>8 customer signals · 3 verified sources · full decision audit trail</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
+      {/* Segmented Control Bar */}
       <div className="proof-film-controls" role="tablist" aria-label="Product walkthrough stages">
-        {FILM_SCENES.map((item, index) => (
+        {scenes.map((item, index) => (
           <button
             type="button"
             role="tab"
@@ -217,8 +252,7 @@ export function ProductProofFilm() {
               setIsPlaying(false);
             }}
           >
-            <i>{isPlaying && activeScene === index ? <span /> : null}</i>
-            <span>{item.label}</span>
+            <span>{item.step} {item.label}</span>
           </button>
         ))}
       </div>

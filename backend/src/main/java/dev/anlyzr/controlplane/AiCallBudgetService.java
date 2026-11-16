@@ -27,6 +27,14 @@ public class AiCallBudgetService {
         this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    public String tryAcquire(String provider, String model, int inputChars, int maxOutputTokens, int maxToolCalls) {
+        return begin(provider, model, inputChars, maxOutputTokens, maxToolCalls);
+    }
+
+    public String tryAcquire() {
+        return begin("openai-reply", "gpt-4o-mini", 5000, 350, 0);
+    }
+
     public String begin(String provider, String model, int inputChars, int maxOutputTokens, int maxToolCalls) {
         if (inputChars < 0 || inputChars > 30_000 || maxOutputTokens < 1 || maxOutputTokens > 8192
                 || maxToolCalls < 0 || maxToolCalls > 1 || model == null || model.length() > 200) {

@@ -156,4 +156,49 @@ class ValidationBoardWorkerTest {
         assertThat(worker.processRun("completed-run")).isTrue();
         verifyNoInteractions(provider, ledger);
     }
+
+    @Test
+    void processAvailableExecutesReadyWaveConcurrentlyUpToMaxConcurrency() throws Exception {
+        worker.setMaxConcurrency(2);
+
+        ValidationRun run = new ValidationRun();
+        set(run, "id", "run-1");
+        run.setProjectId("proj-1");
+        run.setInputIdea("AI tool");
+        run.setInputTargetCustomer("Devs");
+        run.setUserId("user-1");
+
+        AgentTask task1 = new AgentTask();
+        set(task1, "id", "task-1");
+        task1.setRole("investigator-1");
+
+        AgentTask task2 = new AgentTask();
+        set(task2, "id", "task-2");
+        task2.setRole("investigator-2");
+
+        ValidationBoardService.WorkerTask item1 = new ValidationBoardService.WorkerTask(run, task1);
+        ValidationBoardService.WorkerTask item2 = new ValidationBoardService.WorkerTask(run, task2);
+
+        when(boardService.claimNextForWorker())
+            .thenReturn(Optional.of(item1))
+            .thenReturn(Optional.of(item2))
+            .thenReturn(Optional.empty());
+
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(2);
+
+        ValidationBoardService.Result result = new ValidationBoardService.Result("Summary", java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
+        ValidationBoardService.Usage usage = new ValidationBoardService.Usage(10, 10, 5);
+
+        when(provider.execute(any(), any(), any(), any())).thenAnswer(invocation -> {
+            latch.countDown();
+            boolean finishedInTime = latch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(finishedInTime).isTrue();
+            return new BoardTaskProvider.ProviderResult(result, usage);
+        });
+
+        int processed = worker.processAvailable();
+
+        assertThat(processed).isEqualTo(2);
+        verify(boardService, times(2)).completeWorkerTask(any(), any(), any());
+    }
 }

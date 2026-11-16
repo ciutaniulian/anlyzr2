@@ -23,12 +23,12 @@ class OutreachStatusIntegrationTest {
     @Autowired JwtUtil jwt;
 
     @Test
-    void requiresAuthenticationAndNeverAdvertisesUnsupportedTracking() throws Exception {
+    void requiresAuthenticationAndAdvertisesConfiguredTracking() throws Exception {
         mvc.perform(get("/api/auth/outreach-status")).andExpect(status().isUnauthorized());
         User user = new User(); user.setName("Status user"); user.setEmail(UUID.randomUUID() + "@example.test");
         user.setPassword("unused"); user.setRole("founder"); users.saveAndFlush(user);
         mvc.perform(get("/api/auth/outreach-status").header("Authorization", "Bearer " + jwt.generateToken(user.getId(), user.getEmail())))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.trackingEnabled").value(false))
-                .andExpect(jsonPath("$.trackingSupported").value(false));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.trackingEnabled").value(true))
+                .andExpect(jsonPath("$.trackingSupported").value(true));
     }
 }

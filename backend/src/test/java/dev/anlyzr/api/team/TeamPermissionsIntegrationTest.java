@@ -3,7 +3,6 @@ package dev.anlyzr.api.team;
 import dev.anlyzr.api.auth.EmailService;
 import dev.anlyzr.api.project.ProjectService;
 import dev.anlyzr.api.project.ProjectDtos.ProjectDraftReq;
-import dev.anlyzr.controlplane.ControlPlaneService;
 import dev.anlyzr.controlplane.ValidationBoardService;
 import dev.anlyzr.domain.project.Project;
 import dev.anlyzr.domain.project.ProjectRepository;
@@ -40,7 +39,6 @@ class TeamPermissionsIntegrationTest {
     @Autowired SubscriptionRepository subscriptions;
     @Autowired ProjectRepository projects;
     @Autowired ProjectService projectService;
-    @Autowired ControlPlaneService control;
     @Autowired ValidationBoardService board;
     @Autowired JwtUtil jwt;
     @Autowired MockMvc http;
@@ -73,7 +71,7 @@ class TeamPermissionsIntegrationTest {
         Project project = project(owner);
         String bearer = "Bearer " + jwt.generateToken(reader.getId(), reader.getEmail());
         http.perform(get("/api/projects/" + project.getId()).header("Authorization", bearer)).andExpect(status().isOk());
-        for (String suffix : new String[]{"/research", "/reply-synthesis", "/validation-runs", "/validation-board-runs", "/autonomous/start", "/campaigns/x/dispatch", "/campaigns/x/approve"})
+        for (String suffix : new String[]{"/research", "/reply-synthesis", "/validation-board-runs", "/autonomous/start", "/campaigns/x/dispatch", "/campaigns/x/approve"})
             http.perform(post("/api/projects/" + project.getId() + suffix).header("Authorization", bearer).contentType("application/json").content("{}"))
                     .andExpect(status().isForbidden());
         http.perform(patch("/api/projects/" + project.getId()).header("Authorization", bearer).contentType("application/json").content("{\"name\":\"Changed\"}"))
@@ -82,7 +80,6 @@ class TeamPermissionsIntegrationTest {
                 .andExpect(status().isForbidden());
         assertThatThrownBy(() -> projectService.createHypothesis(reader.getId(), project.getId(), null)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> projectService.runResearch(reader.getId(), project.getId())).isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> control.start(reader.getId(), project.getId(), "read-only", null, null, null)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> board.start(reader.getId(), project.getId(), "read-only", null, null)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> teams.invite(reader.getId(), owner.getId(), user().getEmail(), "administrator")).isInstanceOf(ResponseStatusException.class);
         teams.changeMemberRole(owner.getId(), owner.getId(), reader.getId(), "administrator");
@@ -131,6 +128,46 @@ class TeamPermissionsIntegrationTest {
         teams.changeMemberRole(owner.getId(),owner.getId(),joined.getId(),"member");
         teams.deleteRole(owner.getId(),owner.getId(),role.id());
         assertThat(access.permissions(joined.getId(),owner.getId())).contains(TeamPermission.PROJECT_WRITE,TeamPermission.BOARD_RUN,TeamPermission.OUTREACH_SEND).doesNotContain(TeamPermission.TEAM_MANAGE);
+    }
+
+    @Test void customDomainEndpointsEnforceTeamPermissionsForObserverMemberAndOutsider() throws Exception {
+        User owner = user(), observer = user(), member = user(), outsider = user();
+        teamPlan(owner);
+        var observerRole = teams.saveRole(owner.getId(), owner.getId(), null, "Observer", Set.of(TeamPermission.PROJECT_READ));
+        membership(owner, observer, observerRole.id());
+        membership(owner, member, "member");
+        Project project = project(owner);
+
+        String observerBearer = "Bearer " + jwt.generateToken(observer.getId(), observer.getEmail());
+        String memberBearer = "Bearer " + jwt.generateToken(member.getId(), member.getEmail());
+        String outsiderBearer = "Bearer " + jwt.generateToken(outsider.getId(), outsider.getEmail());
+
+        // Case A: Invited team member with TeamPermission.PROJECT_READ (e.g. role "Observer")
+        http.perform(get("/api/projects/" + project.getId() + "/domains").header("Authorization", observerBearer))
+                .andExpect(status().isOk());
+        http.perform(post("/api/projects/" + project.getId() + "/domains")
+                .header("Authorization", observerBearer)
+                .contentType("application/json")
+                .content("{\"domain\":\"validate.example.org\"}"))
+                .andExpect(status().isForbidden());
+
+        // Case B: Invited team member with TeamPermission.PROJECT_WRITE (e.g. role "member")
+        http.perform(get("/api/projects/" + project.getId() + "/domains").header("Authorization", memberBearer))
+                .andExpect(status().isOk());
+        http.perform(post("/api/projects/" + project.getId() + "/domains")
+                .header("Authorization", memberBearer)
+                .contentType("application/json")
+                .content("{\"domain\":\"validate.example.org\"}"))
+                .andExpect(status().isCreated());
+
+        // Case C: Outsider user (not a team member)
+        http.perform(get("/api/projects/" + project.getId() + "/domains").header("Authorization", outsiderBearer))
+                .andExpect(status().isNotFound());
+        http.perform(post("/api/projects/" + project.getId() + "/domains")
+                .header("Authorization", outsiderBearer)
+                .contentType("application/json")
+                .content("{\"domain\":\"outsider.example.org\"}"))
+                .andExpect(status().isNotFound());
     }
 
     private User user() {

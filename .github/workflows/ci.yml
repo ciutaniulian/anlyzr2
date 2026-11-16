@@ -163,3 +163,141 @@ jobs:
           SPRING_DATASOURCE_USERNAME: anlyzr
           SPRING_DATASOURCE_PASSWORD: local-ci-password
           CORS_ALLOWED_ORIGINS: http://127.0.0.1:5173
+
+      - name: Start backend and Nginx for OWASP ZAP baseline
+        run: |
+          JAR=$(ls backend/target/*.jar | grep -v sources | head -n 1)
+          java -jar "$JAR" --spring.profiles.active=dev --server.port=8080 &
+          echo $! > backend.pid
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/actuator/health && break; sleep 2; done
+          docker build -t anlyzr-frontend:ci .
+          docker run -d --name zap-nginx --network host -e API_UPSTREAM=127.0.0.1:8080 anlyzr-frontend:ci
+          for i in $(seq 1 15); do curl -fsS http://127.0.0.1:80/api/mcp/health && break; sleep 1; done
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:5432/anlyzr_e2e
+          SPRING_DATASOURCE_USERNAME: anlyzr
+          SPRING_DATASOURCE_PASSWORD: local-ci-password
+          SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+          SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+          SPRING_H2_CONSOLE_ENABLED: "false"
+          ANLYZR_BOARD_WORKER_ENABLED: "false"
+          CORS_ALLOWED_ORIGINS: http://127.0.0.1
+
+      - name: OWASP ZAP Baseline scan
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: "http://127.0.0.1:80"
+          cmd_options: "-a -j -I"
+          allow_issue_writing: false
+          fail_action: true
+
+      - name: Stop OWASP ZAP target
+        if: always()
+        run: |
+          docker rm -f zap-nginx || true
+          [ -f backend.pid ] && kill "$(cat backend.pid)" || true
+
+  security:
+    name: Security — Secrets, Dependencies, IaC & OWASP SAST
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        run: docker run --rm -v "${{ github.workspace }}:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact
+
+      - name: Lint CloudFormation IaC
+        run: |
+          pip install --no-cache-dir cfn-lint
+          cfn-lint infra/cloudformation-ec2-test.yml
+
+      - name: Vulnerability and misconfig scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: OWASP Top 10 SAST (Semgrep)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep \
+            semgrep scan --config p/owasp-top-ten --config p/java --config p/typescript --config p/react --error
+
+  deploy:
+    name: Deploy to AWS (ECR + SSM)
+    needs: [frontend, backend, fullstack, security]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      TAG: ${{ github.sha }}
+    steps:
+      - name: Check AWS deploy configuration
+        id: config
+        env:
+          ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_DEPLOY_ROLE_ARN }}
+          INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID || vars.AWS_EC2_INSTANCE_ID }}
+        run: |
+          if [ -z "$ROLE_ARN" ] || [ -z "$INSTANCE_ID" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping deploy: configure AWS_DEPLOY_ROLE_ARN and AWS_EC2_INSTANCE_ID in the production environment."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.enabled == 'true'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN || vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        if: steps.config.outputs.enabled == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push immutable ARM64 images
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t "$REGISTRY/anlyzr-test-frontend:$TAG" .
+          docker build -t "$REGISTRY/anlyzr-test-backend:$TAG" ./backend
+          docker push "$REGISTRY/anlyzr-test-frontend:$TAG"
+          docker push "$REGISTRY/anlyzr-test-backend:$TAG"
+
+      - name: Roll out on EC2 via SSM
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID || vars.AWS_EC2_INSTANCE_ID }}
+        run: |
+          PAYLOAD=$(jq -n \
+            --arg fe "$REGISTRY/anlyzr-test-frontend:$TAG" \
+            --arg be "$REGISTRY/anlyzr-test-backend:$TAG" \
+            '{commands: [
+              "set -euo pipefail",
+              ("sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=" + $fe + "|\" /opt/anlyzr/deployment.env"),
+              ("sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=" + $be + "|\" /opt/anlyzr/deployment.env"),
+              "systemctl restart anlyzr.service",
+              "for i in $(seq 1 20); do curl -fsS http://127.0.0.1:80/api/mcp/health && exit 0; sleep 3; done; exit 1"
+            ]}')
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$PAYLOAD" \
+            --query "Command.CommandId" --output text)
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID"

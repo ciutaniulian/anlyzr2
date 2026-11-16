@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Building2,
   DollarSign,
   ExternalLink,
@@ -17,6 +18,10 @@ import { DropdownSelect } from "../../components/ui/DropdownSelect";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { AiProgressDialog, type AiProgressStage } from "../../components/ui/AiProgressDialog";
 import { useResearchStatus } from "../../hooks/useResearchStatus";
+import {
+  getProjectPipelineStatus,
+  setPipelineSectionStatus,
+} from "../workspace/initialAnalysisPipeline";
 
 interface ResearchViewProps {
   project: BusinessProject;
@@ -46,7 +51,14 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
     }
   }, [status?.externalAvailable]);
 
-  const hasResearchData = project.market.signals.length > 0 || project.competitors.length > 0;
+  const pipelineStatus = getProjectPipelineStatus(project.id);
+  const [isPendingRetry, setIsPendingRetry] = useState(
+    pipelineStatus?.research === "pending_retry"
+  );
+
+  useEffect(() => {
+    setIsPendingRetry(getProjectPipelineStatus(project.id)?.research === "pending_retry");
+  }, [project.id]);
 
   async function handleExecuteResearch() {
     if (!onRunResearch || isWorking || isResearchRunning) return;
@@ -59,10 +71,15 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
       const result = await onRunResearch(project.id, { provider: providerMode });
       const previousIds = new Set(project.evidence.map(item => item.id));
       setAddedEvidence(result.evidence.filter(item => !previousIds.has(item.id)).length);
+      setPipelineSectionStatus(project.id, "research", "completed");
+      setIsPendingRetry(false);
       setResearchResult(result);
       setIsComplete(true);
     } catch (error) {
-      setResearchError(error instanceof Error ? error.message : "Research failed. Retry the run or choose synthetic research.");
+      const msg = error instanceof Error ? error.message : "Research failed. Retry the run or choose synthetic research.";
+      setPipelineSectionStatus(project.id, "research", "pending_retry", msg);
+      setIsPendingRetry(true);
+      setResearchError(msg);
       setIsResearchRunning(false);
     }
   }
@@ -140,28 +157,58 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
           {onRunResearch && (
             <Button
               type="button"
-              variant="primary"
+              variant="secondary"
               disabled={isWorking || isResearchRunning || (providerMode === "verified" && !status?.externalAvailable)}
               icon={isResearchRunning ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}
               style={{ fontSize: "12.5px", padding: "6px 14px" }}
               aria-label={
                 isResearchRunning
                   ? "Executing research..."
-                  : hasResearchData
-                  ? `Re-run ${providerMode} research / Re-run synthetic research`
-                  : `Run ${providerMode} research / Run synthetic research`
+                  : `Re-run ${providerMode} research / Re-run synthetic research / Re-run research`
               }
               onClick={() => void handleExecuteResearch()}
             >
-              {isResearchRunning
-                ? "Executing research..."
-                : hasResearchData
-                ? `Re-run ${providerMode} research`
-                : `Run ${providerMode} research`}
+              {isResearchRunning ? "Executing research..." : `Re-run ${providerMode} research`}
             </Button>
           )}
         </div>
       </section>
+
+      {isPendingRetry && !researchError && (
+        <section
+          className="panel"
+          role="status"
+          style={{
+            padding: "12px 16px",
+            border: "1px solid var(--warn)",
+            borderRadius: "12px",
+            background: "var(--warn-soft)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--ink)" }}>
+            <AlertTriangle size={15} color="var(--warn)" />
+            <span>
+              <strong>Pending retry:</strong>{" "}
+              {pipelineStatus?.errors.research || "Initial automated research did not complete."}
+            </span>
+          </span>
+          {onRunResearch && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isWorking || isResearchRunning}
+              onClick={() => void handleExecuteResearch()}
+            >
+              Retry research
+            </Button>
+          )}
+        </section>
+      )}
 
       {statusError && <p role="alert">{statusError}</p>}
       {researchError && <p role="alert">{researchError} Retry the run or choose synthetic research.</p>}
@@ -349,7 +396,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
           <div className="card-list" style={{ padding: "0 20px 20px 20px", display: "grid", gap: "10px" }}>
             {project.competitors.length === 0 ? (
               <p className="empty-inline" style={{ padding: "16px 0" }}>
-                No competitors found yet. Run research to map alternatives.
+                No competitors mapped for this pass yet.
               </p>
             ) : (
               project.competitors.map((competitor) => (
@@ -434,7 +481,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
         <div style={{ padding: "0 20px 20px 20px" }}>
           {project.sources.length === 0 ? (
             <p className="empty-inline" style={{ padding: "16px 0" }}>
-              No research sources recorded yet. Run a research cycle to synthesize or ingest discovery sources.
+              No research sources recorded yet. Initial synthesis or verified external retrieval will populate citations here.
             </p>
           ) : (
             <div style={{ display: "grid", gap: "12px" }}>

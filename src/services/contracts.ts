@@ -10,7 +10,7 @@ import type {
   ProjectStage,
 } from "../domain/project";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
-import type { EvidenceDimension, EvidenceKind, EvidenceStatus } from "../domain/evidence";
+import type { DataProvenanceTier, EvidenceDimension, EvidenceKind, EvidenceStatus } from "../domain/evidence";
 import type { ExperimentStatus, ExperimentType, ValidationLandingPage } from "../domain/experiment";
 import type { Subscription, SubscriptionTier } from "../domain/subscription";
 import type { AuthSession } from "../domain/auth";
@@ -150,6 +150,10 @@ export interface ReplyPayload {
     | "timing_concern";
   quote?: string;
   prospectId?: string;
+  sentimentScore?: number;
+  objectionTags?: string[];
+  provenance?: DataProvenanceTier;
+  simulated?: boolean;
 }
 
 // ==========================================
@@ -326,7 +330,7 @@ export interface IProjectService {
   recordDecision(projectId: string, payload: RecordDecisionPayload): Promise<BusinessProject>;
 
   // Research & Evidence
-  runResearch(projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string }): Promise<BusinessProject>;
+  runResearch(projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string; isInitialPipeline?: boolean }): Promise<BusinessProject>;
   addEvidence(projectId: string, payload: AddEvidencePayload): Promise<BusinessProject>;
   attachEvidenceToHypothesis(
     projectId: string,

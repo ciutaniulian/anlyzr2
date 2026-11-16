@@ -1,12 +1,20 @@
-import type {
-  BoardSnapshot,
-  IValidationBoardService,
-  StartRunResponse,
+import {
+  type BoardSnapshot,
+  httpValidationBoardService,
+  type IValidationBoardService,
+  type StartRunResponse,
 } from "../http/httpValidationBoardService";
+import { usesMockServices } from "../serviceFactory";
 
 /** Deterministic, local-only board for demo and test mode. */
 export class DemoValidationBoardService implements IValidationBoardService {
-  private readonly startedProjects = new Set<string>();
+  private readonly startedProjects = new Set<string>([
+    "proj-b2b",
+    "proj-b2c",
+    "proj-fresh",
+    "proj-pivot",
+    "proj-stop",
+  ]);
 
   async startRun(projectId: string): Promise<StartRunResponse> {
     this.startedProjects.add(projectId);
@@ -55,3 +63,13 @@ export class DemoValidationBoardService implements IValidationBoardService {
 }
 
 export const demoValidationBoardService = new DemoValidationBoardService();
+
+export async function startValidationBoard(
+  projectId: string,
+  service: IValidationBoardService = usesMockServices
+    ? demoValidationBoardService
+    : httpValidationBoardService
+): Promise<BoardSnapshot> {
+  const run = await service.startRun(projectId);
+  return service.getRunSnapshot(projectId, run.id);
+}

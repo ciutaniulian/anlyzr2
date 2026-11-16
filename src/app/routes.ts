@@ -2,8 +2,8 @@ export type Route =
   | { name: "home" }
   | { name: "landing" }
   | { name: "pricing" }
-  | { name: "onboarding" }
   | { name: "projects" }
+  | { name: "boards" }
   | { name: "project"; projectId: string; tab: ProjectTab; stage: LifecycleStage }
   | { name: "report"; projectId: string }
   | { name: "shared_report" }
@@ -58,7 +58,7 @@ export const LIFECYCLE_STAGES: LifecycleStageConfig[] = [
     id: "validation",
     label: "Validation & Experiments",
     shortLabel: "Validation",
-    defaultTab: "board",
+    defaultTab: "validate",
     tabs: ["board", "validate", "diagnosis"],
   },
   {
@@ -154,9 +154,16 @@ export function parseRoute(pathname: string, hostname?: string, search?: string,
   if (segments[0] === "forgot-password") return { name: "forgot_password" };
   if (segments[0] === "team" && segments[1] === "invite") return { name: "team_invite" };
   if (segments[0] === "pricing") return { name: "pricing" };
-  if (segments[0] === "onboarding") return { name: "onboarding" };
   if (segments[0] === "landing") return { name: "landing" };
   if (segments[0] === "workspace") return { name: "home" };
+
+  const seg0 = segments[0]?.toLowerCase();
+  if (seg0 === "boards" || seg0 === "board") {
+    if (segments[1]) {
+      return { name: "project", projectId: segments[1], tab: "board", stage: "validation" };
+    }
+    return { name: "boards" };
+  }
 
   if (segments[0] === "projects" && segments[1]) {
     const projectId = segments[1];
@@ -168,6 +175,8 @@ export function parseRoute(pathname: string, hostname?: string, search?: string,
       ledger: "evidence",
       market: "research",
       courtroom: "board",
+      boards: "board",
+      board: "board",
       experiments: "validate",
       studio: "validate",
       memo: "dossier",

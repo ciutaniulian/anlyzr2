@@ -37,8 +37,8 @@ anlyzr:
       enabled: ${ANLYZR_BOARD_WORKER_ENABLED:true}
       poll-ms: ${ANLYZR_BOARD_WORKER_POLL_MS:3000}
     bedrock:
-      model: ${ANLYZR_BOARD_BEDROCK_MODEL:us.anthropic.claude-3-5-haiku-20241022-v1:0}
-      fallback-models: ${ANLYZR_BOARD_BEDROCK_FALLBACK_MODELS:}
+      model: ${ANLYZR_BOARD_BEDROCK_MODEL:eu.amazon.nova-lite-v1:0}
+      fallback-models: ${ANLYZR_BOARD_BEDROCK_FALLBACK_MODELS:eu.amazon.nova-micro-v1:0}
       region: ${AWS_REGION:us-east-1}
       max-tokens: ${ANLYZR_BOARD_BEDROCK_MAX_TOKENS:4096}
       temperature: ${ANLYZR_BOARD_BEDROCK_TEMPERATURE:0.2}
@@ -48,13 +48,13 @@ anlyzr:
       max-runs-per-user: ${ANLYZR_BOARD_LIMITS_MAX_RUNS_PER_USER:20}
       max-global-runs: ${ANLYZR_BOARD_LIMITS_MAX_GLOBAL_RUNS:200}
     cost:
-      input-micros-per-million: ${ANLYZR_BOARD_INPUT_MICROS_PER_MILLION:800000}
-      output-micros-per-million: ${ANLYZR_BOARD_OUTPUT_MICROS_PER_MILLION:4000000}
+      input-micros-per-million: ${ANLYZR_BOARD_INPUT_MICROS_PER_MILLION:60000}
+      output-micros-per-million: ${ANLYZR_BOARD_OUTPUT_MICROS_PER_MILLION:240000}
   research:
     provider: ${ANLYZR_RESEARCH_PROVIDER:bedrock}
     bedrock:
       model: ${ANLYZR_RESEARCH_BEDROCK_MODEL:openai.gpt-5.4}
-      region: ${AWS_REGION:us-east-1}
+      region: ${ANLYZR_RESEARCH_BEDROCK_REGION:us-east-1}
   domains:
     enabled: false
   outreach:

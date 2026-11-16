@@ -93,7 +93,8 @@ class BedrockBoardTaskProviderTest {
         var request = org.mockito.ArgumentCaptor.forClass(ConverseRequest.class);
         verify(mockClient).converse(request.capture());
         assertThat(request.getValue().messages().getFirst().content().getFirst().text())
-                .contains("No paid ads", "Teams use a free workaround", "Budget not confirmed", "unit economics");
+                .contains("No paid ads", "Teams use a free workaround", "Budget not confirmed", "unit economics")
+                .contains("Role mandate: " + BoardTaskProvider.roleDirective("prosecutor"));
 
         assertThat(result.result()).isNotNull();
         assertThat(result.result().summary()).isEqualTo("Adversarial critique summary for test");
@@ -209,11 +210,83 @@ class BedrockBoardTaskProviderTest {
     }
 
     @Test
-    void nonRetryableValidationExceptionDoesNotFallback() {
+    void validationExceptionFallsBackToNextConfiguredModel() throws Exception {
+        BedrockRuntimeClient mockClient = mock(BedrockRuntimeClient.class);
+        AtomicInteger calls = new AtomicInteger(0);
+
+        String validJson = "{\"summary\":\"Valid fallback after validation exception\",\"claims\":[],\"evidence\":[],\"arguments\":[],\"criticalAssumptions\":[],\"experiments\":[]}";
+
+        ConverseResponse successResponse = ConverseResponse.builder()
+                .output(ConverseOutput.builder()
+                        .message(Message.builder()
+                                .role(ConversationRole.ASSISTANT)
+                                .content(ContentBlock.fromText(validJson))
+                                .build())
+                        .build())
+                .usage(TokenUsage.builder().inputTokens(10).outputTokens(20).build())
+                .build();
+
+        when(mockClient.converse(any(ConverseRequest.class))).thenAnswer(invocation -> {
+            int count = calls.incrementAndGet();
+            if (count == 1) {
+                throw ValidationException.builder().message("The provided model identifier is invalid.").build();
+            }
+            return successResponse;
+        });
+
+        BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mockClient);
+        provider.setModel("invalid-model-id");
+        provider.setFallbackModels("eu.amazon.nova-lite-v1:0");
+
+        BoardTaskProvider.ProviderResult result = provider.execute("problem_investigator", "Project", "Customer");
+
+        assertThat(result.result().summary()).isEqualTo("Valid fallback after validation exception");
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void providerErrorFallsBackToNextConfiguredModel() throws Exception {
+        BedrockRuntimeClient mockClient = mock(BedrockRuntimeClient.class);
+        AtomicInteger calls = new AtomicInteger(0);
+
+        String validJson = "{\"summary\":\"Valid fallback after access denied\",\"claims\":[],\"evidence\":[],\"arguments\":[],\"criticalAssumptions\":[],\"experiments\":[]}";
+
+        ConverseResponse successResponse = ConverseResponse.builder()
+                .output(ConverseOutput.builder()
+                        .message(Message.builder()
+                                .role(ConversationRole.ASSISTANT)
+                                .content(ContentBlock.fromText(validJson))
+                                .build())
+                        .build())
+                .usage(TokenUsage.builder().inputTokens(10).outputTokens(20).build())
+                .build();
+
+        when(mockClient.converse(any(ConverseRequest.class))).thenAnswer(invocation -> {
+            int count = calls.incrementAndGet();
+            if (count == 1) {
+                throw (BedrockRuntimeException) BedrockRuntimeException.builder()
+                        .message("Model use case details have not been submitted for this account.")
+                        .build();
+            }
+            return successResponse;
+        });
+
+        BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mockClient);
+        provider.setModel("unauthorized-model");
+        provider.setFallbackModels("eu.amazon.nova-lite-v1:0");
+
+        BoardTaskProvider.ProviderResult result = provider.execute("defender", "Project", "Customer");
+
+        assertThat(result.result().summary()).isEqualTo("Valid fallback after access denied");
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void allCandidatesFailingValidationThrowsProviderInvalidRequest() {
         BedrockRuntimeClient mockClient = mock(BedrockRuntimeClient.class);
 
         when(mockClient.converse(any(ConverseRequest.class)))
-                .thenThrow(ValidationException.builder().message("Malformed input").build());
+                .thenThrow(ValidationException.builder().message("The provided model identifier is invalid.").build());
 
         BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mockClient);
         provider.setModel("primary-model");
@@ -223,8 +296,37 @@ class BedrockBoardTaskProviderTest {
                 .isInstanceOf(BoardProviderException.class)
                 .hasFieldOrPropertyWithValue("code", "provider_invalid_request");
 
-        // Should not have called fallback
-        verify(mockClient, times(1)).converse(any(ConverseRequest.class));
+        verify(mockClient, times(2)).converse(any(ConverseRequest.class));
+    }
+
+    @Test
+    void cleanJsonTextHandlesMarkdownAndProseVariations() {
+        // Raw JSON
+        assertThat(BedrockBoardTaskProvider.cleanJsonText("{\"summary\":\"ok\"}"))
+                .isEqualTo("{\"summary\":\"ok\"}");
+
+        // Markdown code fence with language tag
+        assertThat(BedrockBoardTaskProvider.cleanJsonText("```json\n{\"summary\":\"ok\"}\n```"))
+                .isEqualTo("{\"summary\":\"ok\"}");
+
+        // Markdown code fence with capital JSON
+        assertThat(BedrockBoardTaskProvider.cleanJsonText("```JSON\n{\"summary\":\"ok\"}\n```"))
+                .isEqualTo("{\"summary\":\"ok\"}");
+
+        // Markdown fence with prose before and after
+        String proseWithFence = "Here is the structured conclusion:\n```json\n{\"summary\":\"ok\"}\n```\nHope this is helpful.";
+        assertThat(BedrockBoardTaskProvider.cleanJsonText(proseWithFence))
+                .isEqualTo("{\"summary\":\"ok\"}");
+
+        // No markdown fence but prose surrounding JSON
+        String proseWithoutFence = "Analysis summary: {\"summary\":\"ok\"} End of evaluation.";
+        assertThat(BedrockBoardTaskProvider.cleanJsonText(proseWithoutFence))
+                .isEqualTo("{\"summary\":\"ok\"}");
+
+        // Null, empty, blank
+        assertThat(BedrockBoardTaskProvider.cleanJsonText(null)).isEqualTo("");
+        assertThat(BedrockBoardTaskProvider.cleanJsonText("")).isEqualTo("");
+        assertThat(BedrockBoardTaskProvider.cleanJsonText("   ")).isEqualTo("");
     }
 
     @Test
@@ -261,5 +363,27 @@ class BedrockBoardTaskProviderTest {
                 .isInstanceOfSatisfying(BoardProviderException.class,
                         e -> assertThat(e.code()).isEqualTo("provider_budget_exhausted"));
         verifyNoInteractions(client);
+    }
+
+    @Test
+    void outboundPromptIncludesRoleMandateDirective() throws Exception {
+        BedrockRuntimeClient mockClient = mock(BedrockRuntimeClient.class);
+        String validJson = "{\"summary\":\"Valid critique\",\"claims\":[],\"evidence\":[],\"arguments\":[],\"criticalAssumptions\":[],\"experiments\":[]}";
+        ConverseResponse response = ConverseResponse.builder()
+                .output(ConverseOutput.builder()
+                        .message(Message.builder().role(ConversationRole.ASSISTANT).content(ContentBlock.fromText(validJson)).build())
+                        .build())
+                .usage(TokenUsage.builder().inputTokens(10).outputTokens(10).build())
+                .build();
+        when(mockClient.converse(any(ConverseRequest.class))).thenReturn(response);
+
+        BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mockClient);
+        provider.setModel("primary-model");
+
+        provider.execute("problem_investigator", "Idea", "Customer");
+        var request = org.mockito.ArgumentCaptor.forClass(ConverseRequest.class);
+        verify(mockClient).converse(request.capture());
+        assertThat(request.getValue().messages().getFirst().content().getFirst().text())
+                .contains("Role mandate: " + BoardTaskProvider.roleDirective("problem_investigator"));
     }
 }

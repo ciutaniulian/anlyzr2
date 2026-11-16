@@ -51,11 +51,13 @@ export function AddEvidenceModal({
 
   // Fieldset 1: Core Observation
   const [claimText, setClaimText] = useState("");
+  const [isClaimCustomized, setIsClaimCustomized] = useState(false);
   const [dimension, setDimension] = useState<EvidenceDimension>("customer_problem");
   const [summary, setSummary] = useState("");
 
   // Fieldset 2: Provenance & Citation
   const [sourceTitle, setSourceTitle] = useState("");
+  const [isSourceTitleCustomized, setIsSourceTitleCustomized] = useState(false);
   const [sourceType, setSourceType] = useState<AddEvidencePayload["sourceType"]>("interview");
   const [sourcePublisher, setSourcePublisher] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
@@ -73,9 +75,11 @@ export function AddEvidenceModal({
   useEffect(() => {
     if (isOpen) {
       setClaimText("");
+      setIsClaimCustomized(false);
       setDimension("customer_problem");
       setSummary("");
       setSourceTitle("");
+      setIsSourceTitleCustomized(false);
       setSourceType("interview");
       setSourcePublisher("");
       setSourceUrl("");
@@ -87,6 +91,26 @@ export function AddEvidenceModal({
       setError(null);
     }
   }, [isOpen, project.currentHypothesis.id]);
+
+  const handleSummaryChange = (val: string) => {
+    setSummary(val);
+    if (!isClaimCustomized) {
+      const derived = deriveClaimFromSummary(val);
+      if (derived) setClaimText(derived);
+    }
+    if (!isSourceTitleCustomized) {
+      const detectedUrl = sourceUrl.trim() || extractUrlFromText(val) || "";
+      const derivedSrc = deriveSourceTitle(detectedUrl);
+      if (derivedSrc) setSourceTitle(derivedSrc);
+    }
+  };
+
+  const handleUrlChange = (val: string) => {
+    setSourceUrl(val);
+    if (!isSourceTitleCustomized && val.trim()) {
+      setSourceTitle(deriveSourceTitle(val.trim()));
+    }
+  };
 
   const isStep1Complete = summary.trim().length > 0;
   const isStep2Complete =
@@ -341,7 +365,7 @@ export function AddEvidenceModal({
               required
               rows={3}
               value={summary}
-              onChange={(e) => setSummary(e.target.value)}
+              onChange={(e) => handleSummaryChange(e.target.value)}
               onFocus={() => setActiveStep(1)}
               placeholder="Direct quote, observed workflow difficulty, or metric..."
               style={{
@@ -377,11 +401,11 @@ export function AddEvidenceModal({
           </div>
 
           <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-            <span style={{ color: "var(--ink)" }}>Associated Claim / Conclusion <small style={{ fontWeight: 400, color: "var(--muted)" }}>(auto-filled from observation if blank)</small></span>
+            <span style={{ color: "var(--ink)", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>Associated Claim / Conclusion <small style={{ fontWeight: 500, color: "var(--accent, #0071e3)" }}>(Default / auto-derived — editable)</small></span>
             <input
               required
               value={claimText}
-              onChange={(e) => setClaimText(e.target.value)}
+              onChange={(e) => { setIsClaimCustomized(true); setClaimText(e.target.value); }}
               onFocus={() => setActiveStep(1)}
               placeholder="e.g. 8 out of 10 controllers experience 4+ days of invoice review delays"
               style={{
@@ -471,11 +495,11 @@ export function AddEvidenceModal({
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-              <span style={{ color: "var(--ink)" }}>Source Name / Title</span>
+              <span style={{ color: "var(--ink)", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>Source Name / Title <small style={{ fontWeight: 500, color: "var(--accent, #0071e3)" }}>(Default / auto-derived — editable)</small></span>
               <input
                 required
                 value={sourceTitle}
-                onChange={(e) => setSourceTitle(e.target.value)}
+                onChange={(e) => { setIsSourceTitleCustomized(true); setSourceTitle(e.target.value); }}
                 onFocus={() => setActiveStep(2)}
                 placeholder="e.g. Interview #3 — Construction CFO"
                 style={{
@@ -546,7 +570,7 @@ export function AddEvidenceModal({
                 type="url"
                 required={evidenceKind === "external_research"}
                 value={sourceUrl}
-                onChange={(e) => setSourceUrl(e.target.value)}
+                onChange={(e) => handleUrlChange(e.target.value)}
                 onFocus={() => setActiveStep(2)}
                 placeholder="https://..."
                 style={{
@@ -611,7 +635,7 @@ export function AddEvidenceModal({
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-              <span style={{ color: "var(--ink)" }}>Evidence kind</span>
+              <span style={{ color: "var(--ink)", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>Evidence kind <small style={{ fontWeight: 500, color: "var(--accent, #0071e3)" }}>(Default / auto-derived — editable)</small></span>
               <select
                 value={evidenceKind}
                 onChange={(e) => setEvidenceKind(e.target.value as EvidenceKind)}
@@ -635,7 +659,7 @@ export function AddEvidenceModal({
             </label>
 
             <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
-              <span style={{ color: "var(--ink)" }}>Evidence Strength</span>
+              <span style={{ color: "var(--ink)", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>Evidence Strength <small style={{ fontWeight: 500, color: "var(--accent, #0071e3)" }}>(Default / auto-derived — editable)</small></span>
               <select
                 value={strength}
                 onChange={(e) => setStrength(e.target.value as "weak" | "medium" | "strong")}

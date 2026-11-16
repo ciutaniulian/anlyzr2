@@ -33,10 +33,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /** Maximum requests per IP per window. */
-    @Value("${anlyzr.public.rate-limit.max-requests:60}")
+    @Value("${anlyzr.public.rate-limit.max-requests:${anlyzr.public.rate-limit.pageview-per-min:60}}")
     private int maxRequests;
 
-    @Value("${anlyzr.public.rate-limit.cta-max-requests:5}")
+    @Value("${anlyzr.public.rate-limit.cta-max-requests:${anlyzr.public.rate-limit.cta-per-min:5}}")
     private int maxCtaRequests;
 
     @Value("${anlyzr.mcp.rate-limit.max-requests:120}")
@@ -170,8 +170,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private boolean isBoardStartRequest(HttpServletRequest request) {
         if (!"POST".equalsIgnoreCase(request.getMethod())) return false;
         String path = request.getRequestURI();
-        return path.matches("^/api/projects/[^/]+/(validation-runs|validation-board-runs|autonomous/start)$")
-                || path.matches("^/api/projects/[^/]+/validation-runs/[^/]+/retry$");
+        return path.matches("^/api/projects/[^/]+/(validation-board-runs|autonomous/start)$");
     }
 
     private void reject(HttpServletResponse response, long retryAfterSeconds) throws IOException {

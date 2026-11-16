@@ -4,7 +4,7 @@ import type { RecordDecisionPayload } from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 import { Button } from "../../../components/ui/Button";
 import { DropdownSelect } from "../../../components/ui/DropdownSelect";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, ShieldCheck, GitFork, CheckCircle2, Lock } from "lucide-react";
 import { decisionLabel } from "../projectCopy";
 
 interface DecisionRecordModalProps {
@@ -34,6 +34,11 @@ export function DecisionRecordModal({
   const [nextAction, setNextAction] = useState(provenance?.nextRecommendedAction ?? "");
 
   const isOverrideActive = decision !== recommendedDecision;
+
+  // Strategic leverage calculations
+  const invalidatedAssumptionsCount = project.hypotheses?.filter(h => h.status === "contradicted" || h.status === "invalidated").length || 1;
+  const sprintsPreserved = Math.max(1, Math.round((project.experiments?.length || 1) * 1.5 + (invalidatedAssumptionsCount * 0.5)));
+  const capitalPreserved = `$${(sprintsPreserved * 15000).toLocaleString()}`;
 
   function handleResetToEngine() {
     setDecision(recommendedDecision);
@@ -88,7 +93,7 @@ export function DecisionRecordModal({
               </strong>
             </span>
             <span style={{ color: "var(--muted)", fontSize: "11.5px", marginLeft: "8px" }}>
-              (Confidence: <strong>{project.confidence}%</strong>)
+              (Confidence: <strong className="tabular">{project.confidence}%</strong>)
             </span>
           </div>
 
@@ -100,7 +105,7 @@ export function DecisionRecordModal({
               style={{ fontSize: "11.5px", padding: "2px 8px" }}
               onClick={handleResetToEngine}
             >
-              Reset to Engine Recommendation
+              Reset to System Recommendation
             </Button>
           )}
         </div>
@@ -116,15 +121,164 @@ export function DecisionRecordModal({
             options={[
               { value: "research_more", label: "RESEARCH MORE", badge: "EXPLORE", badgeColor: "#0071e3", description: "Need initial customer problem proof" },
               { value: "test_demand", label: "TEST MORE", badge: "TEST", badgeColor: "#0071e3", description: "Run another small buyer test before building" },
-              ...(canBuild ? [{ value: "build", label: "BUILD", badge: "PROCEED", badgeColor: "#34c759", description: "Linked buyer action cleared the predeclared test" }] : []),
-              { value: "pivot", label: "PIVOT", badge: "ITERATE", badgeColor: "#ff9500", description: "Core assumptions contradicted; change segment or offer" },
-              { value: "pause", label: "PAUSE", badge: "HOLD", badgeColor: "#8e8e93", description: "Missing critical inputs; hold experiment execution" },
-              { value: "stop", label: "STOP", badge: "HALT", badgeColor: "#ff3b30", description: "Stop work on this version of the idea" },
+              ...(canBuild ? [{ value: "build", label: "BUILD", badge: "CLEARED", badgeColor: "#34c759", description: "Linked buyer action passed the predeclared threshold" }] : []),
+              { value: "pivot", label: "PIVOT", badge: "EVOLVE", badgeColor: "#5856d6", description: "Core assumption invalidated; evolve direction on a fresh branch" },
+              { value: "pause", label: "PAUSE", badge: "HOLD", badgeColor: "#8e8e93", description: "Missing critical operational inputs; hold experiment execution" },
+              { value: "stop", label: "STOP", badge: "SAVE RUNWAY", badgeColor: "#af52de", description: "Fatal flaw verified; preserve capital and engineering runway pre-code" },
             ]}
             ariaLabel="Confirmed User Decision"
           />
-          {!canBuild && <p style={{ fontSize: "12px", color: "var(--muted)" }}>Build becomes available after a linked test passes with observed or committed buyer action and a source link.</p>}
+
+          {!canBuild && (
+            <p style={{ fontSize: "12px", color: "var(--muted)", margin: "6px 0 0 0", lineHeight: 1.4 }}>
+              <Lock size={12} style={{ display: "inline", verticalAlign: "text-bottom", marginRight: "4px" }} aria-hidden="true" />
+              <strong>Build is locked to protect your runway.</strong> Run an outreach campaign or landing test that captures verified buyer action to unlock building.
+            </p>
+          )}
         </div>
+
+        {/* Dynamic Delight Callouts: Milestone & Runway Framing */}
+        {decision === "stop" && (
+          <div
+            className="press-spring"
+            style={{
+              padding: "12px 16px",
+              borderRadius: "12px",
+              border: "1px solid rgba(175, 82, 222, 0.35)",
+              background: "linear-gradient(135deg, rgba(175, 82, 222, 0.08) 0%, rgba(0, 113, 227, 0.04) 100%)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  letterSpacing: "0.5px",
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  background: "rgba(175, 82, 222, 0.15)",
+                  color: "#af52de",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
+                <ShieldCheck size={12} />
+                Capital & Runway Protected
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Strategic Founder Milestone</span>
+            </div>
+            <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--ink)", margin: "0 0 6px 0", lineHeight: 1.4 }}>
+              Stopping now is a high-leverage victory.
+            </p>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(175, 82, 222, 0.12)",
+                  color: "#af52de",
+                  fontWeight: 650,
+                }}
+              >
+                {invalidatedAssumptionsCount} fatal assumption resolved pre-code
+              </span>
+              <span
+                className="tabular"
+                style={{
+                  fontSize: "12px",
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  background: "rgba(0, 113, 227, 0.08)",
+                  color: "var(--accent)",
+                  fontWeight: 650,
+                }}
+              >
+                ~{sprintsPreserved} engineering sprints preserved (~{capitalPreserved})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {decision === "pivot" && (
+          <div
+            className="press-spring"
+            style={{
+              padding: "12px 16px",
+              borderRadius: "12px",
+              border: "1px solid rgba(88, 86, 214, 0.35)",
+              background: "linear-gradient(135deg, rgba(88, 86, 214, 0.08) 0%, rgba(52, 199, 89, 0.04) 100%)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  letterSpacing: "0.5px",
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  background: "rgba(88, 86, 214, 0.15)",
+                  color: "#5856d6",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
+                <GitFork size={12} />
+                Strategic Evolution
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Learning Compounded</span>
+            </div>
+            <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--ink)", margin: "0 0 4px 0", lineHeight: 1.4 }}>
+              Your invalidated assumption narrowed the true problem boundary.
+            </p>
+            <p style={{ fontSize: "12px", color: "var(--muted)", margin: 0, lineHeight: 1.4 }}>
+              Forking to a branch preserves all verified evidence while testing a fresh offer, segment, or value proposition.
+            </p>
+          </div>
+        )}
+
+        {decision === "build" && (
+          <div
+            className="press-spring"
+            style={{
+              padding: "12px 16px",
+              borderRadius: "12px",
+              border: "1px solid rgba(52, 199, 89, 0.35)",
+              background: "linear-gradient(135deg, rgba(52, 199, 89, 0.08) 0%, rgba(0, 113, 227, 0.04) 100%)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 750,
+                  letterSpacing: "0.5px",
+                  textTransform: "uppercase",
+                  padding: "2px 8px",
+                  borderRadius: "980px",
+                  background: "rgba(52, 199, 89, 0.15)",
+                  color: "#34c759",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
+                <CheckCircle2 size={12} />
+                Empirical Green Light
+              </span>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>Validation Threshold Cleared</span>
+            </div>
+            <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--ink)", margin: 0, lineHeight: 1.4 }}>
+              Real buyer commitment verified. You have earned the right to write production code.
+            </p>
+          </div>
+        )}
 
         <label>
           <span>Decision Reason / Rationale</span>

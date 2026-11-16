@@ -160,7 +160,7 @@ describe("PublicLandingPage Redesign", () => {
     expect(onNavigate).toHaveBeenCalledWith("/projects");
   });
 
-  it("navigates to registration or onboarding from pricing cards", async () => {
+  it("navigates to registration from pricing cards", async () => {
     const onNavigate = vi.fn();
     render(<PublicLandingPage isAuthenticated={false} onNavigate={onNavigate} />);
 

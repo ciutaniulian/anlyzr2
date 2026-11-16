@@ -635,10 +635,11 @@ class ProjectServiceTest {
         server.start();
         try {
             ReflectionTestUtils.setField(projectService, "replyAiKey", "test-key");
-            ReflectionTestUtils.setField(projectService, "replyAiModel", "gpt-6-luna");
+            ReflectionTestUtils.setField(projectService, "replyAiModel", "gpt-4o-mini");
             ReflectionTestUtils.setField(projectService, "replyAiUrl", "http://localhost:" + server.getAddress().getPort() + "/v1/chat/completions");
             assertThat(projectService.synthesizeReplies("user-456", "proj-123").replySynthesis().ideaAdjustment())
                     .isEqualTo("Test a smaller starter plan.");
+            verify(subscriptionService).consumeCredits("user-456", 1);
             projectService.synthesizeReplies("user-456", "proj-123");
             assertThat(calls).hasValue(1);
         } finally {

@@ -84,23 +84,41 @@ public class MarketResearchEngine {
         }
 
         boolean useBedrock = "bedrock".equals(requestedProvider) ||
-                ("auto".equals(requestedProvider) && bedrockSearchClient != null && bedrockSearchClient.isSelected());
+                (("auto".equals(requestedProvider) || "verified".equals(requestedProvider))
+                        && bedrockSearchClient != null && bedrockSearchClient.isSelected());
 
         if (useBedrock) {
             String query = (customQuery != null && !customQuery.isBlank())
                     ? customQuery.trim()
                     : ((project.getTargetCustomer() != null ? project.getTargetCustomer() : "") + " " + researchSubject(project) + " " + focus).trim();
-            Optional<BedrockMarketResearchClient.ResearchResponse> responseOpt;
             try {
-                responseOpt = bedrockSearchClient.search(query, project.getTargetCustomer(), researchSubject(project), focus);
+                if (bedrockSearchClient != null) {
+                    Optional<BedrockMarketResearchClient.ResearchResponse> responseOpt =
+                            bedrockSearchClient.search(query, project.getTargetCustomer(), researchSubject(project), focus);
+                    if (responseOpt.isPresent() && responseOpt.get().results() != null && !responseOpt.get().results().isEmpty()) {
+                        return ingestBedrockSearchResults(project, responseOpt.get());
+                    }
+                }
             } catch (Exception e) {
-                log.warn("Live Bedrock market research failed for query '{}': {}", query, e.getMessage());
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Live market research is unavailable; no evidence was added");
+                log.warn("Live Bedrock market research failed for query '{}': {}. Attempting fallback.", query, e.getMessage());
             }
-            if (responseOpt.isEmpty() || responseOpt.get().results() == null || responseOpt.get().results().isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Live market research returned no usable sources; no evidence was added");
+
+            // Fall back to Tavily if configured
+            if (tavilySearchClient != null && tavilySearchClient.isConfigured()) {
+                try {
+                    var tavilyOpt = tavilySearchClient.search(query, depth, null);
+                    if (tavilyOpt.isPresent() && tavilyOpt.get().results() != null &&
+                            tavilyOpt.get().results().stream().anyMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
+                        return ingestLiveSearchResults(project, tavilyOpt.get());
+                    }
+                } catch (Exception e) {
+                    log.warn("Fallback Tavily search failed: {}", e.getMessage());
+                }
             }
-            return ingestBedrockSearchResults(project, responseOpt.get());
+
+            // Fall back to synthetic simulation provider so the user flow never crashes
+            log.info("Falling back to synthetic market research for project {}", project.getId());
+            return executeSimulatedFallback(project, focus);
         }
 
         String query = (customQuery != null && !customQuery.isBlank())

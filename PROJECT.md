@@ -1,82 +1,65 @@
-# Project: Anlyzr End-to-End UX Audit, Interaction Consolidation & Design Token Fidelity
+# Project: Anlyzr Reliability & Bedrock Integration
 
 ## Architecture
-- **Top-of-Funnel & Authentication**:
-  - `src/app/routes.ts`: Maps `/` cleanly to `PublicLandingPage` for unauthenticated visitors so the core hypothesis loop is the first experience builders encounter.
-  - `src/app/App.tsx`: Routes `/` to landing, handles unauthenticated `/onboarding` without 401 traps, harmonizes CTA destinations, and guarantees symmetric `localStorage` + `sessionStorage` recovery for idea drafts.
-  - `src/features/public/PublicLandingPage.tsx` & components: Restores `<ValidationMethodsSection id="methods">`, converts static text spans into interactive links, and aligns with `DESIGN.md` Apple Light Silver tokens.
-  - `src/features/auth/AuthView.tsx` & `src/features/onboarding/OnboardingView.tsx`: Elevates auth and onboarding dialogs with VisionOS frosted glass (`rgba(255, 255, 255, 0.72); backdrop-filter: blur(20px)`), hairline borders, and Apple pill CTA buttons.
-- **Decision Ergonomics & Project Overview**:
-  - `src/features/projects/ProjectOverviewView.tsx`: Merges the dual-card hero (Stepper vs Next Best Action) and the detached STOP/PIVOT milestone banner into a single unified **Executive Decision Hero** with ≤3 prioritized actions complying with Miller's law. Preserves all verbatim test strings.
-  - In-hero STOP/PIVOT framing computes and highlights preserved founder capital and engineering runway (~$50k / 6+ months) with a 1-click "Spawn Pivot Branch" trigger.
-  - `src/components/ui/CommandPalette.tsx`: Consolidates and reorders navigation items into contiguous groups, eliminating the duplicate "Navigation" category header.
-  - `tabular-nums`: Applied across `ProjectOverviewView.tsx`, `ConfidenceExplainer.tsx`, `ProjectsListView.tsx`, `ProjectPage.tsx`, and `DecisionLoopRail.tsx`.
-- **Validation Board & Evidence Workflow Drawer Unification**:
-  - `src/features/validation/components/ValidationStudioDrawer.tsx`: Token refinement with VisionOS frosted glass, hairline borders, pill buttons, viewport width `tabular-nums`, and live synchronized preview.
-  - `src/features/evidence/components/EvidenceAddDrawer.tsx` (and `EvidenceLedgerView.tsx`): Replaces unchunked 11-field modal with a unified slide-over drawer structured into 3 progressive fieldsets:
-    1. *Core Observation* (Hypothesis linkage, observation text, finding category)
-    2. *Provenance & Citation* (Source URL, title, date, verified external indicator)
-    3. *Confidence Weighting* (Credibility score, impact weight, sentiment polarity)
-  - `src/features/board/ValidationBoardView.tsx`: Refined courtroom deliberation outcome banner with direct 1-click pivot branch creation, protected runway calculation, and `tabular-nums` on scores and confidence metrics.
-- **Design System Token Fidelity & Build Integrity**:
-  - Canonical token alignment per `DESIGN.md`: VisionOS frosted glass panels, Apple Silver canvas, SF Pro typography, tabular numbers on all dynamic metrics, 0 linter errors, 0 detector warnings, 100% tests passing.
-
----
+Anlyzr is a full-stack startup validation platform composed of:
+1. **Frontend**: Vite + React 19 + TypeScript SPA with Tailwind CSS, custom client-side router (`src/app/routes.ts`), and real-time state hooks (`src/hooks/useProjects.ts`).
+2. **Backend**: Spring Boot 3.3.4 (Java 21/27 compatible) control plane orchestrating validation boards and market research.
+3. **AI Services**:
+   - `dev.anlyzr.controlplane.BedrockBoardTaskProvider`: Generates adversarial critiques for 10 board personas using AWS Bedrock Converse API.
+   - `dev.anlyzr.research.BedrockMarketResearchClient` & `MarketResearchEngine`: Conducts live market research with multi-tier fallbacks.
+4. **AWS Infrastructure**:
+   - CloudFormation stack `anlyzr-test` in `eu-central-1`.
+   - EC2 instance `i-0cb7d9d4f26ff8826` (ARM64 t4g.small) running Docker Compose with metadata firewall.
+   - ECR repositories for immutable container releases.
+   - S3 bucket `anlyzr-test-backupbucket-187cfz81xizo` for backups and deployment artifacts.
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |
 |---|---------|-------------|-----------|--------|
-| F1 | Public Root Route (`/`) Resolution | Resolves domain root `/` to `PublicLandingPage` for unauthenticated visitors | M1 | Survey 11_1 |
-| F2 | CTA Harmonization & `/onboarding` 401 Trap Elimination | Removes auth trap on onboarding, harmonizes CTA destinations, and wires draft transfer | M1 | Survey 11_1 |
-| F3 | Dual-Storage Draft Persistence | Synchronizes `localStorage` and `sessionStorage` in `HeroIdeaTeaser`, `App.tsx`, and `OnboardingView` | M1 | Survey 11_1 |
-| F4 | Public Landing Polish & Dead-End Elimination | Restores `ValidationMethodsSection` `#methods` anchor, converts static text to interactive links | M1 | Survey 11_1 |
-| F5 | Top-of-Funnel Design Token Alignment | Applies VisionOS frosted glass and Apple pill buttons to `AuthView`, `OnboardingView`, and `landingCinematic.css` | M1 | Survey 11_1 |
-| F6 | Unified Executive Decision Hero | Merges dual-card hero into a single Executive Decision Hero with ≤3 prioritized actions (Miller's law) | M2 | Survey 11_2 |
-| F7 | In-Hero STOP/PIVOT Founder Runway Reframing | Embeds capital preserved (~$50k / 6+ mo) and 1-click pivot branching directly in Decision Hero | M2 | Survey 11_2 |
-| F8 | Command Palette Header Deduplication | Groups navigation items contiguously in `CommandPalette.tsx`, updating test assertion | M2 | Survey 11_2 |
-| F9 | Overview & Rail Tabular Numerals | Enforces `tabular-nums` across dynamic counters in `ProjectOverviewView`, `ConfidenceExplainer`, `ProjectsListView`, `DecisionLoopRail` | M2 | Survey 11_2 |
-| F10 | Validation Studio Drawer Token Refinement | Aligns `ValidationStudioDrawer` with VisionOS glass, hairline borders, and viewport `tabular-nums` | M3 | Survey 11_3 |
-| F11 | Add Evidence Progressive Slide-Over Drawer | Replaces unchunked 11-field modal with 3 progressive fieldsets in a slide-over drawer | M3 | Survey 11_3 |
-| F12 | Courtroom STOP/PIVOT Runway & 1-Click Pivot | Courtroom banner computes preserved founder runway with 1-click pivot branching | M3 | Survey 11_3 |
-| F13 | Validation & Evidence Tabular Numerals | Enforces `tabular-nums` on scores, confidence levels, and deliberation metrics | M3 | Survey 11_3 |
-| F14 | Fluid Spring Micro-Interactions & GPU Transforms | Eliminates layout animations, enforces GPU composited transforms across interactive panels | M4 | Survey R4 |
-| F15 | Zero Impeccable Detector Violations | Clean AST detector run (`node .agents/skills/impeccable/scripts/detect.mjs --json src/`) | M4 | Survey R4 |
-| F16 | Full Regression & Build Verification | Clean typecheck, clean lint, 100% test pass rate, clean production bundle build | M5 | Survey R5 |
-
----
+| 1 | Stable Board View Mounting | Prevent workspace unmounting during background `refresh()` when projects exist | M1 | R1 (Survey 1) |
+| 2 | Guard `onRunSettled` Trigger | Only trigger settlement callbacks on active transitions, not on historic initial load | M1 | R1 (Survey 1) |
+| 3 | First-Class `/boards` Route | Map `/boards` and aliases in `routes.ts` & `App.tsx` with authentication guard | M1 | R1 (Survey 1) |
+| 4 | Non-blocking Project Refresh | Prevent flashing loading states in `useProjects.ts` during periodic re-fetches | M1 | R1 (Survey 1) |
+| 5 | Active Bedrock Models for Frankfurt | Configure `eu.amazon.nova-lite-v1:0` and `eu.amazon.nova-micro-v1:0` as primary & fallback | M2 | R2 (Survey 2) |
+| 6 | Resilient Candidate Fallback Loop | Allow `BedrockBoardTaskProvider` to advance through model candidates on provider/request errors | M2 | R2 (Survey 2) |
+| 7 | Market Research Region Property Binding | Bind `anlyzr.research.bedrock.region` to dedicated env var to avoid `AWS_REGION` collision | M2 | R2 (Survey 2) |
+| 8 | Multi-Stage Research Fallback | Ensure `MarketResearchEngine` falls back to Tavily and synthetic simulation on Bedrock failure | M2 | R2 (Survey 2) |
+| 9 | Robust JSON Markdown Extraction | Support mixed markdown fences and preamble text in `cleanJsonText` | M2 | R2 (Survey 2) |
+| 10 | Local Build & Test Verification | Validate 100% passing tests for frontend (Vitest) and backend (Maven) | M3 | R3 (Survey 3) |
+| 11 | AWS ARM64 Remote Build & Push | Build and push immutable container images tagged `test-v2` on EC2 via S3 bundle | M4 | R3 (Survey 3) |
+| 12 | Service Restart & Live E2E Verification | Update `deployment.env`, restart `anlyzr.service`, verify `/boards` and AI execution via SSM tunnel | M4 | R3 (Survey 3) |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Top-of-Funnel & Onboarding Streamlining | F1, F2, F3, F4, F5: Root route resolution, onboarding trap elimination, dual-storage draft persistence, landing polish, VisionOS auth/onboarding | none | IN_PROGRESS |
-| M2 | Decision Ergonomics & Project Overview Consolidation | F6, F7, F8, F9: Executive Decision Hero (≤3 actions), STOP/PIVOT runway reframing, Command Palette deduplication, tabular numerals | none | PLANNED |
-| M3 | Validation Board & Evidence Workflow Drawer Unification | F10, F11, F12, F13: Validation Studio drawer refinement, Add Evidence 3-fieldset slide-over drawer, Courtroom pivot branching, tabular numerals | none | PLANNED |
-| M4 | Design System Token Alignment & Fluid Motion | F14, F15: Apple Silver & VisionOS tokens across all surfaces, GPU transforms, zero Impeccable detector violations | M1, M2, M3 | PLANNED |
-| M5 | Full Automated Verification & Victory Audit | F16: Complete Vitest suite (351+ tests), typecheck, lint, build, multi-agent gate verification | M1, M2, M3, M4 | PLANNED |
+| M1 | Frontend `/boards` & Reload Loop Fix | Resolve circular reload loop, protect workspace DOM from unmounting, add `/boards` route support | none | DONE |
+| M2 | Backend AI Models & Bedrock Integration | Update Bedrock model configurations to Nova Lite/Micro, fix candidate fallback loop, fix research region binding, add graceful research fallback, improve JSON extraction | none | DONE |
+| M3 | Local Test & Build Verification | Run full local test suite for frontend (445 Vitest tests) and backend (Maven tests & JAR packaging) | M1, M2 | DONE |
+| M4 | AWS Private Test Deployment & E2E Verification | Remote ARM64 build on EC2, push `:test-v2` images, update `deployment.env`, restart service, and verify live with `tester@anlyzr.test` | M3 | DONE |
 
----
+## Interface Contracts
+### Frontend Route Contract (`src/app/routes.ts` <-> `src/app/App.tsx`)
+- Route type includes `{ name: "boards" }`.
+- When accessing `/boards`, authenticated users are routed to their active project's board tab `/projects/{projectId}/board`. Unauthenticated users are redirected to `/login`.
+- Subtab alias maps `boards: "board"` and `board: "board"`.
 
-## Code Layout & Write Boundaries
-- **Milestone M1**:
-  - `src/app/routes.ts`
-  - `src/app/App.tsx`
-  - `src/features/public/PublicLandingPage.tsx`
-  - `src/features/public/components/PublicFooter.tsx`
-  - `src/features/public/components/HeroIdeaTeaser.tsx`
-  - `src/features/public/components/landingCinematic.css`
-  - `src/features/auth/AuthView.tsx`
-  - `src/features/onboarding/OnboardingView.tsx`
-- **Milestone M2**:
-  - `src/features/projects/ProjectOverviewView.tsx`
-  - `src/components/ui/CommandPalette.tsx`
-  - `src/app/App.challengerR1.test.tsx`
-  - `src/features/projects/ConfidenceExplainer.tsx`
-  - `src/features/projects/ProjectsListView.tsx`
-  - `src/features/projects/ProjectPage.tsx`
-  - `src/features/projects/DecisionLoopRail.tsx`
-- **Milestone M3**:
-  - `src/features/validation/components/ValidationStudioDrawer.tsx`
-  - `src/features/evidence/components/AddEvidenceModal.tsx` / `EvidenceAddDrawer.tsx`
-  - `src/features/evidence/EvidenceLedgerView.tsx`
-  - `src/features/board/ValidationBoardView.tsx`
-  - `src/features/validation/ValidationView.tsx`
+### Workspace Loading Contract (`src/app/App.tsx` <-> `src/hooks/useProjects.ts`)
+- Background refreshes of projects do NOT replace the rendered workspace DOM with `<LoadingState />` if `projects.length > 0`.
+- Component tree for `<ProjectPage>` and `<ValidationBoardView>` remains mounted across background updates.
+
+### Bedrock Board Provider Contract (`BedrockBoardTaskProvider` <-> `BedrockRuntimeClient`)
+- Primary Model: `eu.amazon.nova-lite-v1:0` in `eu-central-1`.
+- Fallback Model: `eu.amazon.nova-micro-v1:0` in `eu-central-1`.
+- Pricing: input 60000 micros/million, output 240000 micros/million.
+- Fallback Loop: Traverses candidates on `ValidationException` (invalid model ID) and `BedrockRuntimeException` (unauthorized / not found).
+
+### Market Research Contract (`MarketResearchEngine` <-> Research Providers)
+- Graceful degradation: Bedrock Search -> Tavily Search -> Simulated Market Research.
+- Under no circumstances does a failure in external search throw HTTP 503 to the end user.
+
+## Code Layout
+- Frontend Source: `src/app/App.tsx`, `src/app/routes.ts`, `src/features/board/ValidationBoardView.tsx`, `src/hooks/useProjects.ts`, `src/features/projects/ProjectPage.tsx`
+- Frontend Tests: `src/features/board/ValidationBoardView.test.tsx`, `src/app/routes.test.ts`, `src/app/App.test.tsx`
+- Backend Source: `backend/src/main/java/dev/anlyzr/controlplane/BedrockBoardTaskProvider.java`, `backend/src/main/java/dev/anlyzr/controlplane/BoardTaskProvider.java`, `backend/src/main/java/dev/anlyzr/research/MarketResearchEngine.java`, `backend/src/main/resources/application.yml`, `backend/src/main/resources/application-aws-test.yml`
+- Backend Tests: `backend/src/test/java/dev/anlyzr/controlplane/BedrockBoardTaskProviderTest.java`, `backend/src/test/java/dev/anlyzr/research/MarketResearchEngineTest.java`
+- Deployment & Infra: `docker-compose.aws-test.yml`, `infra/cloudformation-ec2-test.yml`

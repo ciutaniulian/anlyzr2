@@ -93,11 +93,11 @@ export const InteractiveProductMockup: React.FC<InteractiveProductMockupProps> =
               <code>
                 <span className="terminal-prompt">$</span> {cliCommand}
                 {"\n"}
-                <span className="terminal-output-success">✔ Initialized {projectName} runtime environment</span>
+                <span className="terminal-output-success"><Check size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} aria-hidden="true" />Initialized {projectName} runtime environment</span>
                 {"\n"}
-                <span className="terminal-output-info">ℹ Connecting intelligent automation pipeline...</span>
+                <span className="terminal-output-info"><Terminal size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} aria-hidden="true" />Connecting intelligent automation pipeline...</span>
                 {"\n"}
-                <span className="terminal-output-accent">⚡ Status: Ready for autonomous dispatch (latency &lt; 8ms)</span>
+                <span className="terminal-output-accent"><Zap size={12} style={{ display: "inline", verticalAlign: "middle", marginRight: "4px" }} aria-hidden="true" />Status: Ready for autonomous dispatch (latency &lt; 8ms)</span>
               </code>
             </pre>
           )}

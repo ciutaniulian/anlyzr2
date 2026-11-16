@@ -72,7 +72,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
       searchQuery.trim() === "" ||
       project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       project.targetCustomer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      project.currentHypothesis.statement.toLowerCase().includes(searchQuery.toLowerCase());
+      (project.currentHypothesis?.statement ?? project.originalIdea).toLowerCase().includes(searchQuery.toLowerCase());
 
     if (verdictFilter === "all") return matchesSearch;
     if (verdictFilter === "active") return matchesSearch && project.stage !== "archived";
@@ -352,7 +352,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                   </strong>
                   {workspaceLabel(project) && <span style={{ display: "block", fontSize: "11px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{workspaceLabel(project)}</span>}
                   <span style={{ display: "block", fontSize: "12px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: "2px" }}>
-                    &ldquo;{project.currentHypothesis.statement}&rdquo;
+                    &ldquo;{project.currentHypothesis?.statement ?? project.originalIdea}&rdquo;
                   </span>
                 </div>
 
@@ -428,7 +428,7 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
                   </h3>
                   {workspaceLabel(project) && <span style={{ display: "block", fontSize: "11px", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{workspaceLabel(project)}</span>}
                   <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.45 }}>
-                    {project.currentHypothesis.statement}
+                    {project.currentHypothesis?.statement ?? project.originalIdea}
                   </p>
                 </div>
 

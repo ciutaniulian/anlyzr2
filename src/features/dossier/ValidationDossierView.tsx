@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   HelpCircle,
   Layers,
+  Link2,
   Printer,
   Scale,
   Share2,
@@ -15,7 +16,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { DossierProject } from "./reportTypes";
-import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { DataProvenanceBadge, ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { sanitizeProjectForDossier } from "../settings/integrationsStore";
 import { Modal } from "../../components/ui/Modal";
 import { createReportShare, revokeReportShares } from "../../services/reportService";
 import { isDemoMode } from "../../services/serviceFactory";
@@ -32,14 +34,16 @@ interface ValidationDossierViewProps {
 }
 
 export function ValidationDossierView({
-  project,
+  project: rawProject,
   onNavigate,
   onCreatePivotBranch,
+  onNotice,
   isWorking = false,
   isStandalone = false,
   isShared = false,
   canShare = true,
 }: ValidationDossierViewProps) {
+  const project = sanitizeProjectForDossier(rawProject);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedMcpSpec, setCopiedMcpSpec] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -111,6 +115,7 @@ export function ValidationDossierView({
         await navigator.clipboard.writeText(url);
         setCopiedLink(true);
         setShareMessage("Snapshot link copied. It expires in 7 days.");
+        onNotice?.("Snapshot link copied to clipboard. It expires in 7 days.");
       } catch {
         setShareMessage("Link created. Copy it from the field below.");
       }
@@ -185,16 +190,32 @@ export function ValidationDossierView({
             </button>
           )}
 
-          {!isShared && canShare && <button
-            type="button"
-            className="btn-secondary"
-            style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
-            onClick={() => { setShareOpen(true); setCopiedLink(false); setShareMessage(""); }}
-            aria-label="Share Report Link"
-          >
-            {copiedLink ? <Check size={13} color="var(--accent)" /> : <Share2 size={13} />}
-            {copiedLink ? "Link Copied!" : "Share Report"}
-          </button>}
+          {!isShared && canShare && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
+                onClick={() => void handleCopyShareLink()}
+                disabled={shareBusy}
+                aria-label="Quick Copy Share Link"
+              >
+                {copiedLink ? <Check size={13} color="var(--accent)" /> : <Link2 size={13} />}
+                {copiedLink ? "Link Copied!" : shareBusy ? "Creating Link…" : "Quick Copy Share Link"}
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
+                onClick={() => { setShareOpen(true); setCopiedLink(false); setShareMessage(""); }}
+                aria-label="Share Report"
+              >
+                <Share2 size={13} />
+                Share Report
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -470,11 +491,14 @@ export function ValidationDossierView({
                       fontSize: "12.5px",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px", gap: "8px", flexWrap: "wrap" }}>
                       <span style={{ fontWeight: 600, color: "var(--ink, #1d1d1f)" }}>{ev.summary}</span>
-                      <span className="status status-strong" style={{ fontSize: "11px", padding: "2px 6px" }}>
-                        VERIFIED PROOF
-                      </span>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <DataProvenanceBadge evidence={ev} />
+                        <span className="status status-strong" style={{ fontSize: "11px", padding: "2px 6px" }}>
+                          VERIFIED PROOF
+                        </span>
+                      </div>
                     </div>
                     <div style={{ display: "flex", gap: "14px", color: "var(--muted, #86868b)", fontSize: "11.5px" }}>
                       <span>Dimension: <strong style={{ textTransform: "capitalize" }}>{ev.dimension.replaceAll("_", " ")}</strong></span>
@@ -491,8 +515,12 @@ export function ValidationDossierView({
               Founder-supplied and other unverified records ({unverifiedEvidence.length})
             </div>
             {unverifiedEvidence.map((ev) => (
-              <div key={ev.id} style={{ border: "1px solid var(--line, #e5e5ea)", borderRadius: "6px", padding: "8px 12px", marginBottom: "6px", fontSize: "12px" }}>
-                {ev.summary} <ProvenanceBadge state={ev.status} />
+              <div key={ev.id} style={{ border: "1px solid var(--line, #e5e5ea)", borderRadius: "6px", padding: "8px 12px", marginBottom: "6px", fontSize: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span>{ev.summary}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <DataProvenanceBadge evidence={ev} />
+                  <ProvenanceBadge state={ev.status} />
+                </span>
               </div>
             ))}
           </div>
@@ -523,9 +551,12 @@ export function ValidationDossierView({
                     }}
                   >
                     <span style={{ color: "var(--muted, #86868b)" }}>{ev.summary}</span>
-                    <span className="status status-unknown" style={{ fontSize: "10.5px", padding: "1px 5px" }}>
-                      AI HYPOTHESIS
-                    </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+                      <DataProvenanceBadge evidence={ev} />
+                      <span className="status status-unknown" style={{ fontSize: "10.5px", padding: "1px 5px" }}>
+                        AI HYPOTHESIS
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

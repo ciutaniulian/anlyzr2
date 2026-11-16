@@ -1,7 +1,15 @@
 import { ArrowRight, ChevronRight, Lightbulb, Plus } from "lucide-react";
 import { useState } from "react";
+import { AiProgressDialog } from "../../components/ui/AiProgressDialog";
 import type { BusinessProject, ProjectDraft } from "../../domain/project";
 import { EmptyState } from "../../components/ui/EmptyState";
+import {
+  INITIAL_ANALYSIS_STAGES,
+  runInitialAnalysisPipeline,
+  subscribeInitialPipelineProgress,
+  wasPipelineExecuted,
+} from "./initialAnalysisPipeline";
+import { useHeroPropositions } from "./useHeroPropositions";
 
 interface WorkspaceHomeViewProps {
   projects: BusinessProject[];
@@ -9,392 +17,261 @@ interface WorkspaceHomeViewProps {
   attentionCount?: number;
   onNavigate: (path: string) => void;
   onRunResearch?: (projectId: string) => Promise<BusinessProject>;
-  onCreateProject?: (draft: ProjectDraft, destinationTabPath?: string) => Promise<void>;
+  onStartValidationBoard?: (projectId: string) => Promise<unknown>;
+  onSynthesizeDiagnosis?: (project: BusinessProject) => Promise<unknown>;
+  onCreateProject?: (draft: ProjectDraft, destinationTabPath?: string) => Promise<BusinessProject | void>;
 }
 
 export function WorkspaceHomeView({
   projects,
   onNavigate,
+  onRunResearch,
+  onStartValidationBoard,
+  onSynthesizeDiagnosis,
   onCreateProject,
 }: WorkspaceHomeViewProps) {
+  const { currentPhrase, skipToNext } = useHeroPropositions({ manual: true });
   const [promptText, setPromptText] = useState("");
   const [isContextExpanded, setIsContextExpanded] = useState(false);
   const [areExamplesVisible, setAreExamplesVisible] = useState(false);
   const [targetAudience, setTargetAudience] = useState("");
   const [marketGeography, setMarketGeography] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pipelineStageIndex, setPipelineStageIndex] = useState(0);
+  const [pipelineDetail, setPipelineDetail] = useState(INITIAL_ANALYSIS_STAGES[0].label);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const suggestions = [
-    { label: "AI invoice reconciliation", target: "Construction sub-contractors", geo: "US regional firms", mode: "validate" as const },
-    { label: "Campus roommate finder", target: "University students", geo: "North America campuses", mode: "research" as const },
-    { label: "Local handyman marketplace", target: "Suburban homeowners", geo: "Suburban metros", mode: "explore" as const },
-    { label: "Home fitness for busy parents", target: "Parents with young children", geo: "Global remote", mode: "validate" as const },
+    { label: "AI invoice reconciliation", target: "Construction sub-contractors", geo: "US regional firms" },
+    { label: "Campus roommate finder", target: "University students", geo: "North America campuses" },
+    { label: "Local handyman marketplace", target: "Suburban homeowners", geo: "Suburban metros" },
+    { label: "Home fitness for busy parents", target: "Parents with young children", geo: "Global remote" },
   ];
 
   const recentProjects = projects.slice(0, 4);
 
-  async function handleAnalyzePrompt() {
+  async function handleSubmitIdea() {
     const ideaToSubmit = promptText.trim();
     if (!ideaToSubmit || isSubmitting) return;
 
     setErrorMessage(null);
+    setPipelineStageIndex(0);
+    setPipelineDetail(INITIAL_ANALYSIS_STAGES[0].label);
     setIsSubmitting(true);
 
     const destinationPath = "";
 
     const combinedTarget = [targetAudience.trim(), marketGeography.trim()].filter(Boolean).join(" · ") || "Target audience";
 
+    const unsubscribe = subscribeInitialPipelineProgress((_projectId, stageIndex, detailMessage) => {
+      setPipelineStageIndex(stageIndex);
+      setPipelineDetail(detailMessage);
+    });
+
     try {
       if (onCreateProject) {
-        await onCreateProject({ idea: ideaToSubmit, targetCustomer: combinedTarget }, destinationPath);
+        const created = await onCreateProject(
+          { idea: ideaToSubmit, targetCustomer: combinedTarget },
+          destinationPath
+        );
+        if (created && typeof created === "object" && "id" in created && !wasPipelineExecuted(created.id)) {
+          await runInitialAnalysisPipeline(created, {
+            runResearch: onRunResearch,
+            startValidationBoard: onStartValidationBoard,
+            synthesizeDiagnosis: onSynthesizeDiagnosis,
+            onStageChange: (stageIdx, detail) => {
+              setPipelineStageIndex(stageIdx);
+              setPipelineDetail(detail);
+            },
+          });
+          onNavigate(`/projects/${created.id}${destinationPath}`);
+        }
       } else {
         onNavigate("/projects");
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to analyze idea. Please try again.");
     } finally {
+      unsubscribe();
       setIsSubmitting(false);
     }
   }
 
   return (
-    <div className="workspace-home" style={{ display: "flex", flexDirection: "column", minHeight: "100%", gap: "24px" }}>
-      {/* 1. HERO COMPOSER LAUNCHPAD */}
-      <section
-        className="workspace-home-hero"
-        style={{
-          padding: "36px 20px 24px 20px",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          textAlign: "center",
-          position: "relative",
-        }}
-      >
-        {/* Hero Title */}
-        <h1
-          style={{
-            fontSize: "32px",
-            fontWeight: 800,
-            letterSpacing: "-0.025em",
-            margin: "0 0 10px 0",
-            color: "var(--ink)",
-            lineHeight: 1.25,
-          }}
-        >
-          What business idea are we validating?
-        </h1>
+    <div className="workspace-home">
+      <section className="workspace-launch">
+        <div className="workspace-launch-intro">
+          <h1>
+            <button
+              type="button"
+              className="workspace-proposition"
+              onClick={skipToNext}
+              title="Click to cycle next proposition"
+            >
+              {currentPhrase}
+            </button>
+          </h1>
+          <p>
+            Start with the idea you want to validate. Turn uncertain assumptions into falsifiable hypotheses, gather evidence, and make data-driven build or pivot decisions.
+          </p>
+        </div>
 
-        <p style={{ fontSize: "15px", color: "var(--muted)", margin: "0 0 24px 0", maxWidth: "580px", lineHeight: 1.55 }}>
-          Start with the idea you want to validate. Turn uncertain assumptions into falsifiable hypotheses, gather evidence, and make data-driven build or pivot decisions.
-        </p>
-
-        {/* Central Context Window / Composer Box */}
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "700px",
-            background: "var(--surface-solid, #ffffff)",
-            border: "1px solid var(--line-strong, rgba(0,0,0,0.14))",
-            borderRadius: "16px",
-            padding: "16px 20px",
-            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "12px",
-            textAlign: "left",
-            transition: "box-shadow 0.2s ease, border-color 0.2s ease",
-          }}
-        >
+        <div className="workspace-composer">
           <textarea
             aria-label="Ask Anlyzr prompt input"
-            rows={3}
+            rows={4}
             value={promptText}
             onChange={(e) => setPromptText(e.target.value)}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault();
-                void handleAnalyzePrompt();
+                void handleSubmitIdea();
               }
             }}
             placeholder="Describe an idea, audience, or signal to test..."
-            style={{
-              width: "100%",
-              background: "transparent",
-              border: "none",
-              outline: "none",
-              fontSize: "15px",
-              color: "var(--ink)",
-              resize: "none",
-              lineHeight: 1.5,
-              padding: 0,
-            }}
           />
 
-          {/* Progressive Context Drawer */}
           {isContextExpanded && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "12px",
-                paddingTop: "12px",
-                borderTop: "1px dashed var(--line)",
-              }}
-            >
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: "4px" }}>
-                  <span>Target Audience / ICP</span>
-                  <input
-                    type="text"
-                    value={targetAudience}
-                    onChange={(e) => setTargetAudience(e.target.value)}
-                    placeholder="e.g. Construction project controllers"
-                    maxLength={120}
-                    style={{
-                      fontSize: "13px",
-                      padding: "6px 10px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--line)",
-                      background: "var(--surface)",
-                      width: "100%",
-                      marginTop: "4px",
-                    }}
-                  />
-                </label>
-              </div>
-
-              <div>
-                <label style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: "4px" }}>
-                  <span>Geography / Market Context</span>
-                  <input
-                    type="text"
-                    value={marketGeography}
-                    onChange={(e) => setMarketGeography(e.target.value)}
-                    placeholder="e.g. US regional subcontractors"
-                    maxLength={120}
-                    style={{
-                      fontSize: "13px",
-                      padding: "6px 10px",
-                      borderRadius: "8px",
-                      border: "1px solid var(--line)",
-                      background: "var(--surface)",
-                      width: "100%",
-                      marginTop: "4px",
-                    }}
-                  />
-                </label>
-              </div>
+            <div className="workspace-context-grid" id="workspace-customer-context">
+              <label>
+                Target Audience / ICP
+                <input
+                  type="text"
+                  value={targetAudience}
+                  onChange={(e) => setTargetAudience(e.target.value)}
+                  placeholder="e.g. Construction project controllers"
+                  maxLength={120}
+                />
+              </label>
+              <label>
+                Geography / Market Context
+                <input
+                  type="text"
+                  value={marketGeography}
+                  onChange={(e) => setMarketGeography(e.target.value)}
+                  placeholder="e.g. US regional subcontractors"
+                  maxLength={120}
+                />
+              </label>
             </div>
           )}
 
-          {/* Keep optional context separate from the one clear next action. */}
-          <div
-            className="workspace-context-toolbar"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingTop: "10px",
-              borderTop: "1px solid var(--line)",
-              flexWrap: "wrap",
-              gap: "10px",
-            }}
-          >
+          <div className="workspace-context-toolbar">
             <button
               type="button"
+              className="btn-ghost workspace-inline-action"
+              aria-expanded={isContextExpanded}
+              aria-controls={isContextExpanded ? "workspace-customer-context" : undefined}
               onClick={() => setIsContextExpanded((prev) => !prev)}
-              style={{
-                background: "none",
-                border: "none",
-                padding: "4px 8px",
-                fontSize: "12.5px",
-                fontWeight: 600,
-                color: "var(--muted)",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
             >
-              <Plus size={14} style={{ transform: isContextExpanded ? "rotate(45deg)" : "none", transition: "transform 0.2s ease" }} />
-              <span>{isContextExpanded ? "Hide extra context" : "Add target customer context"}</span>
+              <Plus size={14} />
+              {isContextExpanded ? "Hide extra context" : "Add target customer context"}
             </button>
-
-            <div className="workspace-context-actions" style={{ display: "flex", alignItems: "center" }}>
-              <button
-                type="button"
-                className="primary-action workspace-context-submit"
-                style={{ height: "36px", padding: "0 16px", fontSize: "13px", gap: "6px" }}
-                disabled={!promptText.trim() || isSubmitting}
-                onClick={() => void handleAnalyzePrompt()}
-              >
-                {isSubmitting ? "Starting..." : "Start validation"} <ArrowRight size={14} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="primary-action workspace-context-submit"
+              disabled={!promptText.trim() || isSubmitting}
+              onClick={() => void handleSubmitIdea()}
+            >
+              {isSubmitting ? "Running AI analysis..." : "Start validation"} <ArrowRight size={14} />
+            </button>
           </div>
+
+          {errorMessage && <div className="workspace-composer-error" role="alert">{errorMessage}</div>}
         </div>
 
-        {/* Error message */}
-        {errorMessage && (
-          <div
-            role="alert"
-            style={{
-              marginTop: "12px",
-              padding: "10px 16px",
-              borderRadius: "10px",
-              background: "var(--bad-soft, rgba(255, 59, 48, 0.12))",
-              color: "var(--bad, #ff3b30)",
-              fontSize: "13px",
-              fontWeight: 500,
-              maxWidth: "700px",
-              textAlign: "left",
-            }}
-          >
-            {errorMessage}
-          </div>
-        )}
-
-        <div style={{ maxWidth: "700px", marginTop: "12px", textAlign: "center" }}>
+        <div className="workspace-examples">
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost workspace-inline-action"
+            aria-expanded={areExamplesVisible}
             onClick={() => setAreExamplesVisible((visible) => !visible)}
-            style={{ fontSize: "12px" }}
           >
             {areExamplesVisible ? "Hide examples" : "Need an example?"}
           </button>
-          {areExamplesVisible && <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center", marginTop: "8px" }}>
-          {suggestions.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              disabled={isSubmitting}
-              style={{
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                borderRadius: "999px",
-                padding: "5px 12px",
-                fontSize: "12px",
-                color: "var(--ink)",
-                cursor: isSubmitting ? "not-allowed" : "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                transition: "all 0.15s ease",
-              }}
-              onClick={() => {
-                setPromptText(item.label);
-                setTargetAudience(item.target);
-                setMarketGeography(item.geo);
-                setIsContextExpanded(true);
-                setErrorMessage(null);
-              }}
-            >
-              <Lightbulb size={12} style={{ color: "var(--accent)" }} /> {item.label}
-            </button>
-          ))}
-          </div>}
+          {areExamplesVisible && (
+            <div className="workspace-example-list">
+              {suggestions.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="btn-secondary"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setPromptText(item.label);
+                    setTargetAudience(item.target);
+                    setMarketGeography(item.geo);
+                    setIsContextExpanded(true);
+                    setErrorMessage(null);
+                  }}
+                >
+                  <Lightbulb size={14} /> {item.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* 2. RECENT SCENARIOS / PROJECT LIBRARY OVERVIEW */}
-      <section
-        className="panel"
-        style={{
-          borderRadius: "16px",
-          padding: "24px",
-          background: "var(--surface)",
-          border: "1px solid var(--line)",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
+      <section className="workspace-scenarios">
+        <header className="workspace-scenarios-header">
           <div>
-            <h2 style={{ fontSize: "17px", margin: 0, fontWeight: 700 }}>Your Business Scenarios</h2>
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>{projects.length} tracked projects</span>
+            <h2>Your Business Scenarios</h2>
+            <span>{projects.length} tracked projects</span>
           </div>
-
-          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={() => onNavigate("/projects")}
-              style={{
-                background: "none",
-                border: "none",
-                color: "var(--accent)",
-                fontSize: "12.5px",
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-                marginLeft: "8px",
-              }}
-            >
-              Browse all <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onNavigate("/projects")}
+          >
+            Browse all <ChevronRight size={14} />
+          </button>
+        </header>
 
         {recentProjects.length === 0 ? (
           <EmptyState
             title="No business scenarios yet"
             description="Describe an idea above or create a project to start gathering evidence and testing customer willingness to pay."
             actionLabel="Start a new scenario"
-            onAction={() => onNavigate("/onboarding")}
+            onAction={() => onNavigate("/projects")}
           />
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "16px" }}>
+          <ul className="workspace-scenario-list">
             {recentProjects.map((project) => (
-              <button
-                key={project.id}
-                type="button"
-                onClick={() => onNavigate(`/projects/${project.id}`)}
-                style={{
-                  border: "1px solid var(--line)",
-                  borderRadius: "12px",
-                  background: "var(--surface)",
-                  padding: "16px",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  minHeight: "160px",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "all 0.16s ease",
-                  boxShadow: "0 2px 6px rgba(0, 0, 0, 0.02)",
-                  width: "100%",
-                }}
-              >
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                    <span className={`status status-${project.health}`} style={{ fontSize: "11px", padding: "2px 8px" }}>
-                      {project.stage.replaceAll("_", " ")}
-                    </span>
-                    <strong style={{ fontSize: "12.5px", color: "var(--accent)" }}>{project.confidence}% conf.</strong>
+              <li key={project.id}>
+                <button
+                  type="button"
+                  className="workspace-scenario-row"
+                  onClick={() => onNavigate(`/projects/${project.id}`)}
+                >
+                  <div className="workspace-scenario-name">
+                    <h3>{project.name}</h3>
+                    <p>{project.currentHypothesis.statement}</p>
                   </div>
-                  <h3 style={{ fontSize: "15px", fontWeight: 700, margin: "0 0 4px 0", color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {project.name}
-                  </h3>
-                  <p style={{ fontSize: "12.5px", color: "var(--muted)", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.45 }}>
-                    {project.currentHypothesis.statement}
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid var(--line-subtle, rgba(0,0,0,0.06))" }}>
-                  <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                    Verdict: <strong style={{ color: "var(--ink)" }}>{project.decision.replaceAll("_", " ").toUpperCase()}</strong>
+                  <span className={`status status-${project.health}`}>
+                    {project.stage.replaceAll("_", " ")}
                   </span>
-                  <span style={{ fontSize: "12px", color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "2px" }}>
-                    Open <ChevronRight size={12} />
+                  <span className="workspace-scenario-confidence tabular"><strong>{project.confidence}%</strong> conf.</span>
+                  <span className="workspace-scenario-verdict">
+                    Verdict: <strong>{project.decision.replaceAll("_", " ")}</strong>
                   </span>
-                </div>
-              </button>
+                  <span className="workspace-scenario-open">Open <ChevronRight size={14} /></span>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </section>
+
+      <AiProgressDialog
+        isOpen={isSubmitting}
+        title="Running Automated Analysis Pipeline"
+        subtitle="Researching market signals, running validation board, and synthesizing baseline thesis..."
+        stages={INITIAL_ANALYSIS_STAGES}
+        currentStageIndex={pipelineStageIndex}
+        detailMessage={pipelineDetail}
+        isComplete={false}
+      />
     </div>
   );
 }

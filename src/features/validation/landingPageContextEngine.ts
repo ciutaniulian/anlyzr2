@@ -222,7 +222,7 @@ export function synthesizeLandingPageFromContext(options: SynthesisOptions): Syn
     case "consumer":
       valueProposition = "Experience effortless daily calm with an intuitive tool designed for real life.";
       valuePropBullets = [
-        "5-minute frictionless onboarding without complex setup",
+        "5-minute frictionless setup without complex configuration",
         "Private by default with zero public profile exposure",
         "Guaranteed priority cohort access for founding members",
       ];

@@ -150,12 +150,18 @@ public class McpSessionManager {
     private void pollRelay() {
         if (relay == null) return;
         try {
+            if (activeSessions.isEmpty()) {
+                return;
+            }
             for (McpSession session : activeSessions.values()) {
                 if (session.isClosed() || !tokenValid(session)) {
                     removeSession(session.getSessionId());
                 } else {
                     relay.renew(session.getSessionId(), ownerId);
                 }
+            }
+            if (activeSessions.isEmpty()) {
+                return;
             }
             int free = 72 - commands.getActiveCount() - commands.getQueue().size();
             if (free <= 0) return;

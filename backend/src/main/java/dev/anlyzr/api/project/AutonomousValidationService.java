@@ -7,6 +7,7 @@ import dev.anlyzr.api.team.TeamAccessService;
 import dev.anlyzr.controlplane.AgentTask;
 import dev.anlyzr.controlplane.AgentTaskRepository;
 import dev.anlyzr.controlplane.BoardQueuePublisher;
+import dev.anlyzr.controlplane.RunArtifact;
 import dev.anlyzr.controlplane.RunArtifactRepository;
 import dev.anlyzr.controlplane.ValidationBoardService;
 import dev.anlyzr.controlplane.ValidationRun;
@@ -19,7 +20,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Projects the durable board queue into the autonomous workflow contract. */
 @Service
@@ -90,15 +93,35 @@ public class AutonomousValidationService {
 
     public List<AutonomousRunDto> forProject(String userId, String projectId) {
         if (teamAccess != null) teamAccess.requireProject(userId, projectId);
-        return runs.findByProjectIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(projectId)
-                .stream().limit(20).map(this::toDto).toList();
+        List<ValidationRun> projectRuns = runs.findByProjectIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(projectId)
+                .stream().limit(20).toList();
+        if (projectRuns.isEmpty()) {
+            return List.of();
+        }
+        List<String> runIds = projectRuns.stream().map(ValidationRun::getId).toList();
+        Map<String, List<AgentTask>> tasksByRunId = tasks.findByRunIdInOrderById(runIds).stream()
+                .collect(Collectors.groupingBy(AgentTask::getRunId));
+        Map<String, List<RunArtifact>> artifactsByRunId = artifacts == null ? Map.of()
+                : artifacts.findByRunIdInOrderByCreatedAtAsc(runIds).stream()
+                        .collect(Collectors.groupingBy(RunArtifact::getRunId));
+
+        return projectRuns.stream().map(run -> toDto(run,
+                tasksByRunId.getOrDefault(run.getId(), List.of()),
+                artifactsByRunId.getOrDefault(run.getId(), List.of()))).toList();
     }
 
     private AutonomousRunDto toDto(ValidationRun run) {
         List<AgentTask> runTasks = tasks.findByRunIdOrderById(run.getId());
-        int currentIteration = runTasks.stream().filter(task -> !"queued".equals(task.getStatus()))
+        List<RunArtifact> runArtifacts = ("completed".equals(run.getStatus()) && artifacts != null)
+                ? artifacts.findByRunIdOrderByCreatedAtAsc(run.getId())
+                : List.of();
+        return toDto(run, runTasks, runArtifacts);
+    }
+
+    private AutonomousRunDto toDto(ValidationRun run, List<AgentTask> allRunTasks, List<RunArtifact> runArtifacts) {
+        int currentIteration = allRunTasks.stream().filter(task -> !"queued".equals(task.getStatus()))
                 .mapToInt(AgentTask::getIteration).max().orElse(0);
-        runTasks = runTasks.stream().filter(task -> task.getIteration() == Math.max(1, currentIteration)).toList();
+        List<AgentTask> runTasks = allRunTasks.stream().filter(task -> task.getIteration() == Math.max(1, currentIteration)).toList();
         String stage = "decomposition";
         if (runTasks.stream().anyMatch(task -> Set.of("problem_investigator", "icp_investigator", "market_investigator",
                 "competitive_investigator", "distribution_investigator", "economics_investigator").contains(task.getRole())
@@ -112,8 +135,8 @@ public class AutonomousValidationService {
         String summary = null;
         String unresolvedRisk = null;
         String nextExperiment = null;
-        if ("completed".equals(run.getStatus()) && artifacts != null) {
-            for (var artifact : artifacts.findByRunIdOrderByCreatedAtAsc(run.getId())) {
+        if ("completed".equals(run.getStatus()) && artifacts != null && runArtifacts != null && json != null) {
+            for (var artifact : runArtifacts) {
                 if (artifact.getContentJson() == null) continue;
                 try {
                     JsonNode result = json.readTree(artifact.getContentJson());

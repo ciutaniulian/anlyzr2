@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** Durable, dependency-aware board. Providers submit structured conclusions; this service never fabricates research. */
 @Service
@@ -36,10 +37,11 @@ public class ValidationBoardService {
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
     @org.springframework.beans.factory.annotation.Autowired
     public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json, TeamAccessService teamAccess, BoardRunAvailability availability, SharedRateLimiter startLimiter, OperationalAuditService audit) { this.projects=projects;this.runs=runs;this.tasks=tasks;this.dependencies=dependencies;this.artifacts=artifacts;this.arguments=arguments;this.events=events;this.claims=claims;this.evidence=evidence;this.sources=sources;this.hypotheses=hypotheses;this.experiments=experiments;this.json=json;this.teamAccess=teamAccess;this.availability=availability;this.startLimiter=startLimiter;this.audit=audit; }
+
+
+
     public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json, TeamAccessService teamAccess, BoardRunAvailability availability, SharedRateLimiter startLimiter) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,teamAccess,availability,startLimiter,null); }
-    public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json, TeamAccessService teamAccess, BoardRunAvailability availability) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,teamAccess,availability,null); }
-    public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json, TeamAccessService teamAccess) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,teamAccess,null); }
-    public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,null,null); }
+    public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,null,null,null,null); }
     public void requireStartAvailable() { if (availability != null) availability.requireReady(); }
     @Transactional public ValidationRun start(String userId, String projectId, String key, String provider, String model) {
         return startQueued(userId, projectId, key, provider, model, "VALIDATION_BOARD_STARTED");
@@ -109,7 +111,7 @@ public class ValidationBoardService {
         lockRun(run);
         if (!active(run)) return Optional.empty();
         Instant now=Instant.now();
-        for(AgentTask task:tasks.findByStatusOrderById("queued")) if(task.getRunId().equals(runId)&&ready(task)) {
+        for(AgentTask task:tasks.findReadyQueuedTasksByRunId(runId)) {
             task.setStatus("running");task.setClaimedAt(now);task.setLeaseUntil(now.plus(Duration.ofMinutes(10)));
             task.setAttemptCount(task.getAttemptCount()+1);
             if(run.getStartedAt()==null){run.setStartedAt(now);run.setStatus("running");}
@@ -127,7 +129,10 @@ public class ValidationBoardService {
         // Match TIMESTAMP precision so a database round trip preserves the attempt fence.
         Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         Instant leaseUntil=now.plus(Duration.ofMinutes(10));
-        for(AgentTask task:tasks.findByStatusOrderById("queued")) if((runId==null||runId.equals(task.getRunId()))&&ready(task)) {
+        List<AgentTask> candidates = (runId == null)
+                ? tasks.findReadyQueuedTasks()
+                : tasks.findReadyQueuedTasksByRunId(runId);
+        for(AgentTask task:candidates) {
             ValidationRun run=runs.findById(task.getRunId()).orElseThrow();
             lockRun(run);
             if(!active(run))continue;
@@ -239,19 +244,56 @@ public class ValidationBoardService {
             try {
                 Result result = json.readValue(artifact.getContentJson(), Result.class);
                 List<String> findings = new ArrayList<>();
-                list(result.arguments()).stream().limit(1).forEach(argument -> findings.add(argument.kind() + ": " + clip(argument.statement(), 160)));
-                list(result.evidence()).stream().limit(1).forEach(proof -> findings.add("Unverified evidence: " + clip(proof.summary(), 160)));
-                list(result.claims()).stream().limit(1).forEach(claim -> findings.add("Claim: " + clip(claim.statement(), 160)));
+                list(result.arguments()).stream().limit(2).forEach(argument -> findings.add(argument.kind() + ": " + clip(argument.statement(), 160)));
+                list(result.evidence()).stream().limit(2).forEach(proof -> findings.add("Unverified evidence: " + clip(proof.summary(), 160)));
+                list(result.claims()).stream().limit(2).forEach(claim -> findings.add("Claim: " + clip(claim.statement(), 160)));
                 conclusions.add(new BoardTaskProvider.Conclusion(task.getRole(), task.getIteration(),
-                        clip(result.summary(), 800), findings.stream().limit(3).toList()));
+                        clip(result.summary(), 800), findings.stream().limit(6).toList()));
             } catch (JsonProcessingException | IllegalArgumentException failure) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Saved prerequisite result cannot be read", failure);
+            }
+        }
+        List<BoardTaskProvider.ProjectEvidence> existingEvidence = new ArrayList<>();
+        if (this.evidence != null) {
+            Map<String, Source> sourceMap = new HashMap<>();
+            List<Source> projectSources = this.sources != null
+                    ? sources.findByProjectIdOrderByCapturedAtDesc(item.run().getProjectId())
+                    : List.of();
+            if (projectSources != null) {
+                for (Source s : projectSources) {
+                    if (s != null && s.getId() != null) {
+                        sourceMap.putIfAbsent(s.getId(), s);
+                    }
+                }
+            }
+            List<Evidence> projectEvidenceList = evidence.findByProjectIdOrderByCapturedAtDesc(item.run().getProjectId());
+            if (projectEvidenceList != null) {
+                projectEvidenceList.stream()
+                        .filter(e -> (e.getStatus() != null && !Set.of("candidate", "unverified").contains(e.getStatus().toLowerCase(Locale.ROOT)))
+                                || (e.getSourceId() != null && !e.getSourceId().isBlank()))
+                        .limit(8)
+                        .forEach(e -> {
+                            String sourceUrl = "";
+                            if (e.getSourceId() != null && sourceMap.containsKey(e.getSourceId())) {
+                                Source s = sourceMap.get(e.getSourceId());
+                                if (s != null && s.getUrl() != null) {
+                                    sourceUrl = s.getUrl();
+                                }
+                            }
+                            existingEvidence.add(new BoardTaskProvider.ProjectEvidence(
+                                    clip(e.getDimension(), 40),
+                                    clip(e.getStrength(), 20),
+                                    clip(e.getStatus(), 30),
+                                    clip(e.getSummary(), 200),
+                                    clip(sourceUrl, 300)
+                            ));
+                        });
             }
         }
         ValidationRun run = item.run();
         return new BoardTaskProvider.TaskContext(run.getAutonomousGoal() == null ? "validate_current_idea" : run.getAutonomousGoal(),
                 run.getAutonomousConstraints(), item.task().getIteration(),
-                run.getAutonomousMaxIterations() == null ? 1 : run.getAutonomousMaxIterations(), conclusions);
+                run.getAutonomousMaxIterations() == null ? 1 : run.getAutonomousMaxIterations(), conclusions, existingEvidence);
     }
 
     private void collectAncestors(String taskId, Set<String> ancestors) {
@@ -274,7 +316,159 @@ public class ValidationBoardService {
                 .map(run -> new RunSnapshot(run,snapshotFor(run.getId())));
     }
     private Snapshot snapshotFor(String runId){return new Snapshot(tasks.findByRunIdOrderById(runId),artifacts.findByRunIdOrderByCreatedAtAsc(runId),arguments.findByRunIdOrderByCreatedAtAsc(runId));}
-    private void persist(ValidationRun run,AgentTask task,Result result){Map<String,String> claimIds=new HashMap<>();for(ClaimInput x:list(result.claims())){Claim c=claims.findByProjectIdAndText(run.getProjectId(),x.statement()).orElseGet(()->{Claim created=new Claim();created.setProjectId(run.getProjectId());created.setText(x.statement());created.setAssumptionType(x.category());created.setConfidence(x.confidence());created.setStatus("ai_inference");return claims.save(created);});claimIds.put(x.key(),c.getId());}for(EvidenceInput x:list(result.evidence())){Evidence e=new Evidence();e.setProjectId(run.getProjectId());e.setClaimId(claimIds.get(x.claimKey()));e.setSummary(x.summary());e.setDimension(x.dimension());e.setStrength(x.strength());if(x.sourceUrl()==null||x.sourceUrl().isBlank()){e.setStatus("candidate");}else{Source source=sources.findByProjectIdAndUrl(run.getProjectId(),x.sourceUrl()).orElseGet(()->{Source created=new Source();created.setProjectId(run.getProjectId());created.setUrl(x.sourceUrl());created.setTitle(x.sourceTitle()==null||x.sourceTitle().isBlank()?x.sourceUrl():x.sourceTitle());created.setType(x.sourceType()==null||x.sourceType().isBlank()?"web":x.sourceType());created.setStatus("discovered");return sources.save(created);});e.setSourceId(source.getId());e.setStatus("discovered");}evidence.save(e);}for(ArgumentInput x:list(result.arguments())){ValidationBoardArgument a=new ValidationBoardArgument();a.setRunId(run.getId());a.setTaskId(task.getId());a.setKind(x.kind());a.setStatement(x.statement());a.setStatus(x.status());a.setEvidenceJson(write(x.evidenceRefs()));arguments.save(a);}for(String x:list(result.criticalAssumptions())){Hypothesis h=new Hypothesis();h.setProjectId(run.getProjectId());h.setCategory("risk");h.setStatement(x);h.setUnresolvedQuestion("What real-world evidence would invalidate this?");h.setStatus("untested");hypotheses.save(h);}for(ExperimentInput x:list(result.experiments())){Experiment e=new Experiment();e.setProjectId(run.getProjectId());e.setType(x.type());e.setHypothesis(x.hypothesis());e.setMethod(x.method());e.setAudience(x.audience());e.setExpectedOutcome(x.successCriteria());e.setTargetMetricLabel(x.metricLabel());e.setTargetMetricValue(x.successCriteria());experiments.save(e);}}
+    @Transactional public ValidationRun cancel(String userId, String projectId, String runId) {
+        if (teamAccess != null) teamAccess.requireProject(userId, projectId, TeamPermission.BOARD_RUN);
+        ValidationRun run = owned(userId, projectId, runId);
+        lockRun(run);
+        if ("completed".equals(run.getStatus()) || "cancelled".equals(run.getStatus())) return run;
+        for (AgentTask task : tasks.findByRunIdOrderById(runId)) {
+            if (!"completed".equals(task.getStatus())) {
+                task.setStatus("cancelled");
+                task.setLeaseUntil(null);
+                task.setClaimedAt(null);
+            }
+        }
+        run.setStatus("cancelled");
+        run.setCancelRequestedAt(Instant.now());
+        run.setCompletedAt(Instant.now());
+        event(run, "run.cancelled", "user", userId, "{}");
+        return run;
+    }
+    @Transactional public ValidationRun retry(String userId, String projectId, String runId) {
+        if (teamAccess != null) teamAccess.requireProject(userId, projectId, TeamPermission.BOARD_RUN);
+        ValidationRun run = owned(userId, projectId, runId);
+        lockRun(run);
+        if (!"failed".equals(run.getStatus()) && !"cancelled".equals(run.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only failed or cancelled runs can be retried");
+        }
+        if (run.getInputIdea() == null || run.getInputTargetCustomer() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Start a new run to capture its starting inputs");
+        }
+        if (run.getAttemptCount() >= 2) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Retry limit reached");
+        }
+        for (AgentTask task : tasks.findByRunIdOrderById(runId)) {
+            if (!"completed".equals(task.getStatus())) {
+                task.setStatus("queued");
+                task.setAttemptCount(0);
+                task.setClaimedAt(null);
+                task.setLeaseUntil(null);
+                task.setErrorCode(null);
+                task.setErrorMessage(null);
+            }
+        }
+        run.setAttemptCount(run.getAttemptCount() + 1);
+        run.setVersion(run.getVersion() + 1);
+        run.setStatus("queued");
+        run.setCompletedAt(null);
+        run.setCancelRequestedAt(null);
+        event(run, "run.retried", "user", userId, "{\"attempt\":" + run.getAttemptCount() + "}");
+        return run;
+    }
+    private static String normalizeText(String value) {
+        return value == null ? "" : value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    private void persist(ValidationRun run, AgentTask task, Result result) {
+        Map<String, String> claimIds = new HashMap<>();
+        for (ClaimInput x : list(result.claims())) {
+            Claim c = claims.findByProjectIdAndText(run.getProjectId(), x.statement()).orElseGet(() -> {
+                Claim created = new Claim();
+                created.setProjectId(run.getProjectId());
+                created.setText(x.statement());
+                created.setAssumptionType(x.category());
+                created.setConfidence(x.confidence());
+                created.setStatus("ai_inference");
+                return claims.save(created);
+            });
+            claimIds.put(x.key(), c.getId());
+        }
+
+        Set<String> seenEvidenceSummaries = evidence.findByProjectId(run.getProjectId()).stream()
+                .map(e -> normalizeText(e.getSummary()))
+                .filter(s -> !s.isBlank())
+                .collect(Collectors.toCollection(HashSet::new));
+        for (EvidenceInput x : list(result.evidence())) {
+            String norm = normalizeText(x.summary());
+            if (norm.isBlank() || seenEvidenceSummaries.contains(norm)) continue;
+            seenEvidenceSummaries.add(norm);
+
+            Evidence e = new Evidence();
+            e.setProjectId(run.getProjectId());
+            e.setClaimId(claimIds.get(x.claimKey()));
+            e.setSummary(x.summary());
+            e.setDimension(x.dimension());
+            e.setStrength(x.strength());
+            if (x.sourceUrl() == null || x.sourceUrl().isBlank()) {
+                e.setStatus("candidate");
+            } else {
+                Source source = sources.findByProjectIdAndUrl(run.getProjectId(), x.sourceUrl()).orElseGet(() -> {
+                    Source created = new Source();
+                    created.setProjectId(run.getProjectId());
+                    created.setUrl(x.sourceUrl());
+                    created.setTitle(x.sourceTitle() == null || x.sourceTitle().isBlank() ? x.sourceUrl() : x.sourceTitle());
+                    created.setType(x.sourceType() == null || x.sourceType().isBlank() ? "web" : x.sourceType());
+                    created.setStatus("discovered");
+                    return sources.save(created);
+                });
+                e.setSourceId(source.getId());
+                e.setStatus("discovered");
+            }
+            evidence.save(e);
+        }
+
+        for (ArgumentInput x : list(result.arguments())) {
+            ValidationBoardArgument a = new ValidationBoardArgument();
+            a.setRunId(run.getId());
+            a.setTaskId(task.getId());
+            a.setKind(x.kind());
+            a.setStatement(x.statement());
+            a.setStatus(x.status());
+            a.setEvidenceJson(write(x.evidenceRefs()));
+            arguments.save(a);
+        }
+
+        Set<String> seenHypotheses = hypotheses.findByProjectIdOrderByCreatedAtAsc(run.getProjectId()).stream()
+                .map(h -> normalizeText(h.getStatement()))
+                .filter(s -> !s.isBlank())
+                .collect(Collectors.toCollection(HashSet::new));
+        for (String x : list(result.criticalAssumptions())) {
+            String norm = normalizeText(x);
+            if (norm.isBlank() || seenHypotheses.contains(norm)) continue;
+            seenHypotheses.add(norm);
+
+            Hypothesis h = new Hypothesis();
+            h.setProjectId(run.getProjectId());
+            h.setCategory("risk");
+            h.setStatement(x);
+            h.setUnresolvedQuestion("What real-world evidence would invalidate this?");
+            h.setStatus("untested");
+            hypotheses.save(h);
+        }
+
+        Set<String> seenExperiments = experiments.findByProjectIdOrderByCreatedAtDesc(run.getProjectId()).stream()
+                .map(ex -> normalizeText(ex.getMethod()) + "::" + normalizeText(ex.getHypothesis()))
+                .filter(s -> !"::".equals(s))
+                .collect(Collectors.toCollection(HashSet::new));
+        for (ExperimentInput x : list(result.experiments())) {
+            String normMethod = normalizeText(x.method());
+            String normHypothesis = normalizeText(x.hypothesis());
+            String expKey = normMethod + "::" + normHypothesis;
+            if ("::".equals(expKey) || seenExperiments.contains(expKey)) continue;
+            seenExperiments.add(expKey);
+
+            Experiment e = new Experiment();
+            e.setProjectId(run.getProjectId());
+            e.setType(x.type());
+            e.setHypothesis(x.hypothesis());
+            e.setMethod(x.method());
+            e.setAudience(x.audience());
+            e.setExpectedOutcome(x.successCriteria());
+            e.setTargetMetricLabel(x.metricLabel());
+            e.setTargetMetricValue(x.successCriteria());
+            experiments.save(e);
+        }
+    }
     private boolean ready(AgentTask task){return dependencies.findByTaskId(task.getId()).stream().map(TaskDependency::getDependsOnTaskId).map(tasks::findById).allMatch(t->t.isPresent()&&"completed".equals(t.get().getStatus()));}
     private ValidationRun owned(String user,String project,String run){
         if(teamAccess!=null) {

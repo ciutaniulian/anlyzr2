@@ -41,7 +41,7 @@ export function PublicNav({ isAuthenticated, onNavigate, onCtaClick }: PublicNav
     setMobileMenuOpen(false);
     if (isAuthenticated) onNavigate("/projects");
     else if (onCtaClick) onCtaClick();
-    else onNavigate("/onboarding");
+    else onNavigate("/register");
   }
 
   return (

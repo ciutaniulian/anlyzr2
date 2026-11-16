@@ -1,6 +1,7 @@
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
 import type { ExperimentStatus, ValidationLandingPage } from "../../domain/experiment";
 import type { BusinessMetric, BusinessProject, HypothesisStatus, ProjectDraft } from "../../domain/project";
+import { normalizeProject } from "../../domain/projectNormalization";
 import type {
   AddEvidencePayload,
   BulkUpdateProspectsPayload,
@@ -23,15 +24,22 @@ import type {
 } from "../contracts";
 import { HttpError, httpFetch } from "./httpClient";
 
+async function fetchProject(url: string, init?: RequestInit): Promise<BusinessProject> {
+  const raw = await httpFetch<BusinessProject>(url, init);
+  return normalizeProject(raw);
+}
+
 export class HttpProjectService implements IProjectService {
   // Projects & Lifecycle
   async listProjects(): Promise<BusinessProject[]> {
-    return httpFetch<BusinessProject[]>("/api/projects");
+    const list = await httpFetch<BusinessProject[]>("/api/projects");
+    return Array.isArray(list) ? list.map(normalizeProject) : [];
   }
 
   async getProject(projectId: string): Promise<BusinessProject | null> {
     try {
-      return await httpFetch<BusinessProject>(`/api/projects/${projectId}`);
+      const raw = await httpFetch<BusinessProject>(`/api/projects/${projectId}`);
+      return raw ? normalizeProject(raw) : null;
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) return null;
       throw error;
@@ -39,27 +47,27 @@ export class HttpProjectService implements IProjectService {
   }
 
   async createProject(draft: ProjectDraft): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>("/api/projects", {
+    return fetchProject("/api/projects", {
       method: "POST",
       body: JSON.stringify(draft),
     });
   }
 
   async updateProject(projectId: string, payload: UpdateProjectPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}`, {
+    return fetchProject(`/api/projects/${projectId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
   }
 
   async archiveProject(projectId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/archive`, {
+    return fetchProject(`/api/projects/${projectId}/archive`, {
       method: "POST",
     });
   }
 
   async restoreProject(projectId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/restore`, {
+    return fetchProject(`/api/projects/${projectId}/restore`, {
       method: "POST",
     });
   }
@@ -72,27 +80,27 @@ export class HttpProjectService implements IProjectService {
 
   // Hypotheses
   async createHypothesis(projectId: string, payload: CreateHypothesisPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/hypotheses`, {
+    return fetchProject(`/api/projects/${projectId}/hypotheses`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
   }
 
   async updateHypothesis(projectId: string, hypothesisId: string, payload: UpdateHypothesisPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/hypotheses/${hypothesisId}`, {
+    return fetchProject(`/api/projects/${projectId}/hypotheses/${hypothesisId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
   }
 
   async setCurrentHypothesis(projectId: string, hypothesisId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/hypotheses/${hypothesisId}/set-current`, {
+    return fetchProject(`/api/projects/${projectId}/hypotheses/${hypothesisId}/set-current`, {
       method: "POST",
     });
   }
 
   async updateHypothesisStatus(projectId: string, hypothesisId: string, status: HypothesisStatus): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/hypotheses/${hypothesisId}/status`, {
+    return fetchProject(`/api/projects/${projectId}/hypotheses/${hypothesisId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     });
@@ -100,7 +108,7 @@ export class HttpProjectService implements IProjectService {
 
   // Decision
   async recordDecision(projectId: string, payload: RecordDecisionPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/decision`, {
+    return fetchProject(`/api/projects/${projectId}/decision`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -109,16 +117,17 @@ export class HttpProjectService implements IProjectService {
   // Research & Evidence
   async runResearch(
     projectId: string,
-    options?: { provider?: "synthetic" | "verified"; focus?: string }
+    options?: { provider?: "synthetic" | "verified"; focus?: string; isInitialPipeline?: boolean }
   ): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/research`, {
+    const body = options ? { provider: options.provider, focus: options.focus } : {};
+    return fetchProject(`/api/projects/${projectId}/research`, {
       method: "POST",
-      body: JSON.stringify(options ?? {}),
+      body: JSON.stringify(body),
     });
   }
 
   async addEvidence(projectId: string, payload: AddEvidencePayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/evidence`, {
+    return fetchProject(`/api/projects/${projectId}/evidence`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -130,7 +139,7 @@ export class HttpProjectService implements IProjectService {
     evidenceId: string,
     relationship: "supports" | "contradicts"
   ): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/evidence/${evidenceId}/attach`, {
+    return fetchProject(`/api/projects/${projectId}/evidence/${evidenceId}/attach`, {
       method: "POST",
       body: JSON.stringify({ hypothesisId, relationship }),
     });
@@ -138,14 +147,14 @@ export class HttpProjectService implements IProjectService {
 
   // Branches
   async createBranch(projectId: string, payload?: CreateBranchPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches`, {
+    return fetchProject(`/api/projects/${projectId}/branches`, {
       method: "POST",
       body: JSON.stringify(payload || { name: "New Pivot Branch", reason: "Testing customer segment" }),
     });
   }
 
   async updateBranch(projectId: string, branchId: string, payload: UpdateBranchPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches/${branchId}`, {
+    return fetchProject(`/api/projects/${projectId}/branches/${branchId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
@@ -156,14 +165,14 @@ export class HttpProjectService implements IProjectService {
     branchId: string,
     status: "active" | "testing" | "rejected" | "paused"
   ): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches/${branchId}/status`, {
+    return fetchProject(`/api/projects/${projectId}/branches/${branchId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     });
   }
 
   async promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/branches/${branchId}/promote`, {
+    return fetchProject(`/api/projects/${projectId}/branches/${branchId}/promote`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -177,21 +186,21 @@ export class HttpProjectService implements IProjectService {
     verificationState?: "synthetic" | "needs_review" | "verified" | "failed",
     recipientEmail?: string
   ): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/prospects/${prospectId}`, {
+    return fetchProject(`/api/projects/${projectId}/prospects/${prospectId}`, {
       method: "PATCH",
       body: JSON.stringify({ state, verificationState, recipientEmail }),
     });
   }
 
   async bulkUpdateProspects(projectId: string, payload: BulkUpdateProspectsPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/prospects/bulk`, {
+    return fetchProject(`/api/projects/${projectId}/prospects/bulk`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
   }
 
   async saveOutreachMessage(projectId: string, payload: SaveOutreachMessagePayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/outreach-messages`, {
+    return fetchProject(`/api/projects/${projectId}/outreach-messages`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -202,59 +211,59 @@ export class HttpProjectService implements IProjectService {
     messageId: string,
     reviewState: OutreachMessageReviewState
   ): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/outreach-messages/${messageId}`, {
+    return fetchProject(`/api/projects/${projectId}/outreach-messages/${messageId}`, {
       method: "PATCH",
       body: JSON.stringify({ reviewState }),
     });
   }
 
   async approveCampaign(projectId: string, campaignId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/campaigns/${campaignId}/approve`, {
+    return fetchProject(`/api/projects/${projectId}/campaigns/${campaignId}/approve`, {
       method: "POST",
     });
   }
 
   async recordCampaignReplies(projectId: string, campaignId: string, replies: ReplyPayload[]): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/campaigns/${campaignId}/replies`, {
+    return fetchProject(`/api/projects/${projectId}/campaigns/${campaignId}/replies`, {
       method: "POST",
       body: JSON.stringify({ replies }),
     });
   }
 
   async synthesizeReplies(projectId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/reply-synthesis`, { method: "POST" });
+    return fetchProject(`/api/projects/${projectId}/reply-synthesis`, { method: "POST" });
   }
 
   // Experiments
   async createExperiment(projectId: string, payload: CreateExperimentPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/experiments`, {
+    return fetchProject(`/api/projects/${projectId}/experiments`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
   }
 
   async updateExperiment(projectId: string, experimentId: string, updates: UpdateExperimentPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/experiments/${experimentId}`, {
+    return fetchProject(`/api/projects/${projectId}/experiments/${experimentId}`, {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
   }
 
   async updateExperimentStatus(projectId: string, experimentId: string, status: ExperimentStatus): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/experiments/${experimentId}/status`, {
+    return fetchProject(`/api/projects/${projectId}/experiments/${experimentId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     });
   }
 
   async duplicateExperiment(projectId: string, experimentId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/experiments/${experimentId}/duplicate`, {
+    return fetchProject(`/api/projects/${projectId}/experiments/${experimentId}/duplicate`, {
       method: "POST",
     });
   }
 
   async recordExperimentResult(projectId: string, experimentId: string, payload: RecordExperimentPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/experiments/${experimentId}/record-result`, {
+    return fetchProject(`/api/projects/${projectId}/experiments/${experimentId}/record-result`, {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -262,26 +271,26 @@ export class HttpProjectService implements IProjectService {
 
   // Landing Pages & Hosted Verification
   async updateLandingPage(projectId: string, pageId: string, updates: Partial<ValidationLandingPage>): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}`, {
+    return fetchProject(`/api/projects/${projectId}/landing-pages/${pageId}`, {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
   }
 
   async publishLandingPage(projectId: string, pageId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}/publish`, {
+    return fetchProject(`/api/projects/${projectId}/landing-pages/${pageId}/publish`, {
       method: "POST",
     });
   }
 
   async unpublishLandingPage(projectId: string, pageId: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}/unpublish`, {
+    return fetchProject(`/api/projects/${projectId}/landing-pages/${pageId}/unpublish`, {
       method: "POST",
     });
   }
 
   async recordLandingPageMetrics(projectId: string, pageId: string, metrics: LandingMetricsPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/landing-pages/${pageId}/metrics`, {
+    return fetchProject(`/api/projects/${projectId}/landing-pages/${pageId}/metrics`, {
       method: "POST",
       body: JSON.stringify(metrics),
     });
@@ -289,14 +298,14 @@ export class HttpProjectService implements IProjectService {
 
   // ICP & Category
   async updateIcp(projectId: string, updates: Partial<IcpProfile>): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/icp`, {
+    return fetchProject(`/api/projects/${projectId}/icp`, {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
   }
 
   async updateValidationCategory(projectId: string, category: BusinessCategory): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/category`, {
+    return fetchProject(`/api/projects/${projectId}/category`, {
       method: "PATCH",
       body: JSON.stringify({ category }),
     });
@@ -304,27 +313,27 @@ export class HttpProjectService implements IProjectService {
 
   // Metrics & Marketing Iterations
   async recordMetric(projectId: string, metric: BusinessMetric): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/metrics`, {
+    return fetchProject(`/api/projects/${projectId}/metrics`, {
       method: "POST",
       body: JSON.stringify(metric),
     });
   }
 
   async deleteMetric(projectId: string, metricLabel: string): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/metrics/${encodeURIComponent(metricLabel)}`, {
+    return fetchProject(`/api/projects/${projectId}/metrics/${encodeURIComponent(metricLabel)}`, {
       method: "DELETE",
     });
   }
 
   async launchMarketingExperiment(projectId: string, payload?: CreateMarketingIterationPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/marketing-iterations`, {
+    return fetchProject(`/api/projects/${projectId}/marketing-iterations`, {
       method: "POST",
       body: JSON.stringify(payload || {}),
     });
   }
 
   async startAutonomousValidation(projectId: string, payload: StartAutonomousValidationPayload): Promise<BusinessProject> {
-    return httpFetch<BusinessProject>(`/api/projects/${projectId}/autonomous/start`, {
+    return fetchProject(`/api/projects/${projectId}/autonomous/start`, {
       method: "POST",
       body: JSON.stringify(payload),
     });

@@ -1,0 +1,490 @@
+package dev.anlyzr.api.project;
+
+import dev.anlyzr.api.audit.OperationalAuditService;
+import dev.anlyzr.api.outreach.OutreachQueueIntegrityService;
+import dev.anlyzr.api.project.ProjectDtos.*;
+import dev.anlyzr.api.subscription.SubscriptionService;
+import dev.anlyzr.api.team.TeamAccessService;
+import dev.anlyzr.api.team.TeamPermission;
+import dev.anlyzr.domain.campaign.Campaign;
+import dev.anlyzr.domain.campaign.CampaignRepository;
+import dev.anlyzr.domain.evidence.Claim;
+import dev.anlyzr.domain.evidence.ClaimRepository;
+import dev.anlyzr.domain.evidence.Evidence;
+import dev.anlyzr.domain.evidence.EvidenceRepository;
+import dev.anlyzr.domain.evidence.Source;
+import dev.anlyzr.domain.evidence.SourceRepository;
+import dev.anlyzr.domain.experiment.Experiment;
+import dev.anlyzr.domain.experiment.ExperimentRepository;
+import dev.anlyzr.domain.hypothesis.Hypothesis;
+import dev.anlyzr.domain.hypothesis.HypothesisRepository;
+import dev.anlyzr.domain.outreach.OutreachMessage;
+import dev.anlyzr.domain.outreach.OutreachMessageRepository;
+import dev.anlyzr.domain.project.Project;
+import dev.anlyzr.domain.project.ProjectRepository;
+import dev.anlyzr.domain.prospect.Prospect;
+import dev.anlyzr.domain.prospect.ProspectRepository;
+import dev.anlyzr.domain.reply.ReplyInsight;
+import dev.anlyzr.domain.reply.ReplyInsightRepository;
+import dev.anlyzr.domain.subscription.Subscription;
+import dev.anlyzr.domain.subscription.SubscriptionRepository;
+import dev.anlyzr.domain.timeline.TimelineEvent;
+import dev.anlyzr.domain.timeline.TimelineRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+
+@Service
+public class ProjectOutreachService {
+
+    public static final Set<String> PROSPECT_STATES = Set.of(
+            "discovered", "qualified", "rejected", "needs_review",
+            "approved", "contacted", "replied", "interested", "interview", "pilot", "waitlist", "not_interested");
+    public static final Set<String> PROSPECT_VERIFICATION_STATES = Set.of("synthetic", "needs_review", "verified", "failed");
+    public static final Set<String> MESSAGE_REVIEW_STATES = Set.of("draft", "needs_review", "approved", "rejected", "ready");
+    public static final Set<String> REPLY_LABELS = Set.of(
+            "positive", "negative", "objection", "interview_accepted",
+            "pilot_interest", "wrong_person", "price_concern", "timing_concern");
+
+    private final ProjectRepository projectRepository;
+    private final ProspectRepository prospectRepository;
+    private final CampaignRepository campaignRepository;
+    private final OutreachMessageRepository outreachMessageRepository;
+    private final SourceRepository sourceRepository;
+    private final ClaimRepository claimRepository;
+    private final EvidenceRepository evidenceRepository;
+    private final ReplyInsightRepository replyInsightRepository;
+    private final SubscriptionRepository subscriptionRepository;
+    private final SubscriptionService subscriptionService;
+    private final TimelineRepository timelineRepository;
+    private final HypothesisRepository hypothesisRepository;
+    private final ExperimentRepository experimentRepository;
+    private final TeamAccessService teamAccess;
+    private final OperationalAuditService audit;
+    private final OutreachQueueIntegrityService outreachQueueIntegrity;
+
+    @Autowired
+    public ProjectOutreachService(
+            ProjectRepository projectRepository,
+            ProspectRepository prospectRepository,
+            CampaignRepository campaignRepository,
+            OutreachMessageRepository outreachMessageRepository,
+            SourceRepository sourceRepository,
+            ClaimRepository claimRepository,
+            EvidenceRepository evidenceRepository,
+            ReplyInsightRepository replyInsightRepository,
+            SubscriptionRepository subscriptionRepository,
+            SubscriptionService subscriptionService,
+            TimelineRepository timelineRepository,
+            HypothesisRepository hypothesisRepository,
+            ExperimentRepository experimentRepository,
+            @Autowired(required = false) TeamAccessService teamAccess,
+            @Autowired(required = false) OperationalAuditService audit,
+            @Autowired(required = false) OutreachQueueIntegrityService outreachQueueIntegrity
+    ) {
+        this.projectRepository = projectRepository;
+        this.prospectRepository = prospectRepository;
+        this.campaignRepository = campaignRepository;
+        this.outreachMessageRepository = outreachMessageRepository;
+        this.sourceRepository = sourceRepository;
+        this.claimRepository = claimRepository;
+        this.evidenceRepository = evidenceRepository;
+        this.replyInsightRepository = replyInsightRepository;
+        this.subscriptionRepository = subscriptionRepository;
+        this.subscriptionService = subscriptionService;
+        this.timelineRepository = timelineRepository;
+        this.hypothesisRepository = hypothesisRepository;
+        this.experimentRepository = experimentRepository;
+        this.teamAccess = teamAccess;
+        this.audit = audit;
+        this.outreachQueueIntegrity = outreachQueueIntegrity;
+    }
+
+    public Project updateProspectState(String userId, String projectId, String pId, String state, String verificationState, String recipientEmail) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (outreachQueueIntegrity != null) {
+            outreachQueueIntegrity.lockProject(projectId);
+            if (recipientEmail != null || verificationState != null) {
+                outreachQueueIntegrity.requireRecipientEditable(projectId, pId);
+            }
+        }
+        Prospect p = prospectRepository.findByIdAndProjectId(pId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
+        if (state != null && !PROSPECT_STATES.contains(state)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid prospect state");
+        }
+        if (verificationState != null && !PROSPECT_VERIFICATION_STATES.contains(verificationState)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid prospect verification state");
+        }
+        if (state != null) p.setState(state);
+        if (recipientEmail != null) {
+            String normalizedEmail = recipientEmail.trim().toLowerCase(Locale.ROOT);
+            if (normalizedEmail.length() > 255 || !normalizedEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid recipient email is required");
+            }
+            if (!normalizedEmail.equals(p.getRecipientEmail()) && verificationState == null) {
+                p.setVerificationState("needs_review");
+            }
+            p.setRecipientEmail(normalizedEmail);
+        }
+        if (verificationState != null) p.setVerificationState(verificationState);
+        if ("verified".equals(p.getVerificationState()) && p.getRecipientEmail() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A verified prospect requires a recipient email");
+        }
+        prospectRepository.save(p);
+
+        evaluateAndApplyVerdict(project);
+        recordAudit(userId, projectId, "PROSPECT_UPDATED");
+        return projectRepository.save(project);
+    }
+
+    public Project bulkUpdateProspects(String userId, String projectId, BulkUpdateProspectsReq req) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (req.action() == null || !Set.of("approve", "reject", "needs_review", "add_to_campaign").contains(req.action())
+                || req.prospectIds() == null || req.prospectIds().stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid bulk prospect update");
+        }
+        if ("add_to_campaign".equals(req.action()) && (req.campaignId() == null || req.campaignId().isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A campaign is required");
+        }
+        requireCampaignReference(projectId, req.campaignId());
+        List<Prospect> prospects = safeList(prospectRepository.findByIdInAndProjectId(req.prospectIds(), projectId));
+        if (prospects.size() != new HashSet<>(req.prospectIds()).size()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found");
+        }
+
+        for (Prospect p : prospects) {
+            if ("approve".equals(req.action())) p.setState("approved");
+            else if ("reject".equals(req.action())) p.setState("rejected");
+            else if ("needs_review".equals(req.action())) p.setState("needs_review");
+        }
+        prospectRepository.saveAll(prospects);
+
+        if ("add_to_campaign".equals(req.action())) {
+            List<OutreachMessage> selectedMessages = new ArrayList<>();
+            for (Prospect prospect : prospects) {
+                for (OutreachMessage message : safeList(outreachMessageRepository.findByProjectIdAndProspectId(projectId, prospect.getId()))) {
+                    if (message.getCampaignId() == null || message.getCampaignId().isBlank()
+                            || req.campaignId().equals(message.getCampaignId())) {
+                        message.setCampaignId(req.campaignId());
+                        selectedMessages.add(message);
+                    }
+                }
+            }
+            outreachMessageRepository.saveAll(selectedMessages);
+            syncCampaignMessageStates(projectId, req.campaignId());
+        }
+
+        recordAudit(userId, projectId, "PROSPECTS_BULK_UPDATED");
+        return project;
+    }
+
+    public Project saveOutreachMessage(String userId, String projectId, SaveOutreachMessageReq req) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (outreachQueueIntegrity != null) {
+            outreachQueueIntegrity.lockProject(projectId);
+            if (req.id() != null && !req.id().isBlank()) outreachQueueIntegrity.requireMessageEditable(req.id());
+        }
+        requireMessageReviewState(req.reviewState());
+        if (req.prospectId() == null || req.prospectId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A prospect is required");
+        }
+        prospectRepository.findByIdAndProjectId(req.prospectId(), projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
+        requireCampaignReference(projectId, req.campaignId());
+        OutreachMessage msg;
+        if (req.id() != null && !req.id().isBlank()) {
+            msg = outreachMessageRepository.findByIdAndProjectId(req.id(), projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Outreach message not found"));
+        } else {
+            msg = new OutreachMessage();
+        }
+
+        String previousCampaignId = msg.getCampaignId();
+        msg.setProjectId(projectId);
+        msg.setProspectId(req.prospectId());
+        msg.setCampaignId(req.campaignId() == null || req.campaignId().isBlank() ? null : req.campaignId());
+        msg.setSubject(req.subject());
+        msg.setBody(req.body());
+        msg.setReviewState(req.reviewState());
+        msg.setRiskReason(req.riskReason());
+        outreachMessageRepository.save(msg);
+
+        syncCampaignMessageStates(projectId, previousCampaignId);
+        if (!Objects.equals(previousCampaignId, msg.getCampaignId())) syncCampaignMessageStates(projectId, msg.getCampaignId());
+
+        recordAudit(userId, projectId, "OUTREACH_MESSAGE_SAVED");
+        return project;
+    }
+
+    public Project updateOutreachMessageState(String userId, String projectId, String msgId, String reviewState) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (outreachQueueIntegrity != null) {
+            outreachQueueIntegrity.lockProject(projectId);
+            outreachQueueIntegrity.requireMessageEditable(msgId);
+        }
+        OutreachMessage msg = outreachMessageRepository.findByIdAndProjectId(msgId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Outreach message not found"));
+        requireMessageReviewState(reviewState);
+        prospectRepository.findByIdAndProjectId(msg.getProspectId(), projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
+        requireCampaignReference(projectId, msg.getCampaignId());
+        msg.setReviewState(reviewState);
+        outreachMessageRepository.save(msg);
+
+        syncCampaignMessageStates(projectId, msg.getCampaignId());
+
+        recordAudit(userId, projectId, "OUTREACH_MESSAGE_STATE_CHANGED");
+        return project;
+    }
+
+    public Project approveCampaign(String userId, String projectId, String campaignId) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.OUTREACH_SEND);
+        Campaign c = campaignRepository.findByIdAndProjectId(campaignId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
+
+        Subscription sub = subscriptionRepository.findByUserId(project.getUserId()).orElse(null);
+        if (sub == null || "free".equalsIgnoreCase(sub.getTier()) || "builder".equalsIgnoreCase(sub.getTier())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sending outreach emails requires a Pro subscription or higher.");
+        }
+        if (subscriptionService != null) {
+            subscriptionService.consumeCredits(project.getUserId(), 1);
+        }
+
+        if (c.getReadyProspectIds().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campaign cannot be approved with zero approved messages.");
+        }
+
+        c.setStatus("approved");
+        campaignRepository.save(c);
+
+        addTimelineEvent(projectId, "Outreach campaign approved", "Approved campaign " + c.getName() + " with " + c.getReadyProspectIds().size() + " ready prospects.", "outreach");
+        evaluateAndApplyVerdict(project);
+        recordAudit(userId, projectId, "CAMPAIGN_APPROVED");
+        return projectRepository.save(project);
+    }
+
+    public Project recordCampaignReplies(String userId, String projectId, String campaignId, List<ReplyReq> replies) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Project result = recordCampaignReplies(project, campaignId, replies, false);
+        recordAudit(userId, projectId, "CAMPAIGN_REPLIES_RECORDED");
+        return result;
+    }
+
+    public void recordInboundReply(String projectId, String campaignId, ReplyReq reply) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        recordCampaignReplies(project, campaignId, List.of(reply), true);
+        recordAudit(null, projectId, "INBOUND_REPLY_INGESTED");
+    }
+
+    private Project recordCampaignReplies(Project project, String campaignId, List<ReplyReq> replies, boolean verifiedInbound) {
+        String projectId = project.getId();
+        String campaignName = "Outreach Campaign";
+        if (campaignId != null && !campaignId.isBlank()) {
+            campaignName = campaignRepository.findByIdAndProjectId(campaignId, projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found")).getName();
+        }
+
+        for (ReplyReq reply : safeList(replies)) {
+            if (reply == null || reply.label() == null || !REPLY_LABELS.contains(reply.label())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid reply label");
+            }
+            String prospectContext = "";
+            if (reply.prospectId() != null && !reply.prospectId().isBlank()) {
+                Prospect p = prospectRepository.findByIdAndProjectId(reply.prospectId(), projectId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
+                prospectContext = " (" + p.getCompany() + ")";
+                if (verifiedInbound && ("positive".equals(reply.label()) || "interview_accepted".equals(reply.label()) || "pilot_interest".equals(reply.label()))) {
+                    p.setState("replied");
+                } else if (verifiedInbound && "negative".equals(reply.label())) {
+                    p.setState("not_interested");
+                }
+                if (verifiedInbound) prospectRepository.save(p);
+            }
+
+            boolean isNegative = "negative".equals(reply.label()) || "price_concern".equals(reply.label()) || "wrong_person".equals(reply.label()) || "timing_concern".equals(reply.label()) || "objection".equals(reply.label());
+            String status = verifiedInbound ? (isNegative ? "contradictory" : "verified") : "user_supplied";
+            String dimension = "price_concern".equals(reply.label()) ? "willingness_to_pay" : "demand";
+
+            Source src = new Source();
+            src.setId(dev.anlyzr.common.IdGenerator.newId());
+            src.setProjectId(projectId);
+            src.setTitle("Outreach Reply: " + reply.label() + prospectContext);
+            src.setType("outreach_reply");
+            src.setPublisher(campaignName);
+            src.setStatus(status);
+            src.setNote((verifiedInbound ? "Authenticated inbound reply: " : "Owner-reported reply, not independently verified: ")
+                    + (reply.quote() != null && !reply.quote().isBlank() ? reply.quote() : reply.label()));
+            Source savedSrc = sourceRepository.save(src);
+            String srcId = savedSrc != null && savedSrc.getId() != null ? savedSrc.getId() : src.getId();
+
+            Claim cl = new Claim();
+            cl.setId(dev.anlyzr.common.IdGenerator.newId());
+            cl.setProjectId(projectId);
+            cl.setText(reply.quote() != null && !reply.quote().isBlank()
+                    ? "Customer quote" + prospectContext + ": \"" + reply.quote() + "\""
+                    : "Customer reply classified as " + reply.label() + prospectContext);
+            cl.setAssumptionType(dimension);
+            cl.setConfidence(verifiedInbound ? 75 : 0);
+            cl.setStatus(status);
+            Claim savedCl = claimRepository.save(cl);
+            String clId = savedCl != null && savedCl.getId() != null ? savedCl.getId() : cl.getId();
+
+            Evidence ev = new Evidence();
+            ev.setId(dev.anlyzr.common.IdGenerator.newId());
+            ev.setProjectId(projectId);
+            ev.setClaimId(clId);
+            ev.setSourceId(srcId);
+            ev.setDimension(dimension);
+            ev.setStatus(status);
+            ev.setEvidenceKind("customer_statement");
+            ev.setStrength(verifiedInbound ? "medium" : "weak");
+            ev.setSummary(reply.quote() != null && !reply.quote().isBlank()
+                    ? (verifiedInbound ? "Quote" : "Owner-reported quote") + prospectContext + ": \"" + reply.quote() + "\""
+                    : (verifiedInbound ? "Inbound signal" : "Owner-reported signal") + " (" + reply.label() + ")" + prospectContext);
+            Evidence savedEv = evidenceRepository.save(ev);
+
+            if (verifiedInbound) {
+                final String evidenceId = savedEv != null && savedEv.getId() != null ? savedEv.getId() : ev.getId();
+                ReplyInsight ri = replyInsightRepository.findByProjectIdAndLabel(projectId, reply.label())
+                        .orElseGet(() -> {
+                            ReplyInsight newRi = new ReplyInsight();
+                            newRi.setProjectId(projectId);
+                            newRi.setLabel(reply.label());
+                            return newRi;
+                        });
+                ri.setCount(ri.getCount() + 1);
+                ri.setEvidenceId(evidenceId);
+                replyInsightRepository.save(ri);
+            }
+        }
+
+        addTimelineEvent(projectId, verifiedInbound ? "Inbound reply ingested" : "Reported replies recorded",
+                "Recorded " + safeList(replies).size() + (verifiedInbound ? " authenticated inbound" : " owner-reported") + " replies with provenance.", "outreach");
+        evaluateAndApplyVerdict(project);
+        return projectRepository.save(project);
+    }
+
+    public void addTimelineEvent(String projectId, String label, String detail, String type) {
+        if (timelineRepository == null) return;
+        TimelineEvent te = new TimelineEvent();
+        te.setProjectId(projectId);
+        te.setLabel(label);
+        te.setDetail(detail);
+        te.setType(type);
+        timelineRepository.save(te);
+    }
+
+    public void evaluateAndApplyVerdict(Project project) {
+        if (evidenceRepository == null || experimentRepository == null || hypothesisRepository == null) return;
+        List<Evidence> evidenceList = safeList(evidenceRepository.findByProjectId(project.getId()));
+        List<Experiment> expList = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(project.getId()));
+        Hypothesis riskiest = hypothesisRepository.findCurrentByProjectId(project.getId()).orElse(null);
+        Experiment result = expList.stream().filter(ex -> "complete".equals(ex.getStatus()) && ex.getDecision() != null &&
+                riskiest != null && riskiest.getId().equals(ex.getHypothesisId())).findFirst().orElse(null);
+        Experiment next = expList.stream().filter(ex -> riskiest != null && riskiest.getId().equals(ex.getHypothesisId()) &&
+                Set.of("recommended", "draft", "running", "needs_review").contains(ex.getStatus())).findFirst().orElse(null);
+        long publicSources = evidenceList.stream().filter(e -> "external_research".equals(e.getEvidenceKind()) ||
+                Set.of("retrieved", "inferred", "synthetic").contains(e.getStatus())).count();
+        project.setConfidence(result == null ? 20 : "build".equals(result.getDecision()) ? 75 :
+                "failure".equals(result.getResultOutcome()) ? 20 : 40);
+        project.setHealth(result == null ? "unknown" : "build".equals(result.getDecision()) ? "strong" :
+                "failure".equals(result.getResultOutcome()) ? "weak" : "promising");
+        String recDecision = result != null ? result.getDecision() : "test_demand";
+        project.setRecommendedDecision(recDecision);
+        project.setVerdictReason(result != null ? result.getRationale() :
+                "This is an untested assumption. Run the smallest buyer commitment test before deciding to build.");
+        project.setStrongestSupport(result != null && "success".equals(result.getResultOutcome()) ? result.getRationale() :
+                "No measured buyer commitment supports this hypothesis yet.");
+        project.setStrongestContradiction(result != null && "failure".equals(result.getResultOutcome()) ? result.getRationale() :
+                "No measured contradiction recorded for the current hypothesis.");
+        project.setBiggestUnknown(riskiest != null ? riskiest.getUnresolvedQuestion() : "Select the riskiest hypothesis.");
+        project.setNextRecommendedAction(result != null ?
+                ("build".equals(recDecision) ? "Build a narrow MVP for the tested buyer commitment." :
+                        "Review the measured result and decide whether to test again, pivot, pause, or stop.") :
+                (next != null ? "Run the linked " + next.getType() + " test with its predeclared thresholds." :
+                        "Define one small test with success and failure thresholds."));
+        if (publicSources > 0 && result == null) {
+            project.setStrongestSupport(publicSources + " public or synthetic research item(s) offer context, not observed buyer behavior.");
+        }
+
+        if (result == null && replyInsightRepository != null) {
+            List<ReplyInsight> replies = safeList(replyInsightRepository.findByProjectId(project.getId()));
+            ReplyInsight concern = replies.stream().filter(r -> Set.of("price_concern", "timing_concern", "objection", "negative", "wrong_person").contains(r.getLabel()))
+                    .max(Comparator.comparingInt(ReplyInsight::getCount)).orElse(null);
+            if (concern != null) {
+                project.setStrongestContradiction(concern.getCount() + " prospect reply(s) raised " + concern.getLabel().replace('_', ' ') + ".");
+                project.setNextRecommendedAction(switch (concern.getLabel()) {
+                    case "price_concern" -> "Test a smaller offer or different price with the next prospects.";
+                    case "wrong_person" -> "Refine the target buyer and retest outreach.";
+                    case "timing_concern" -> "Ask when the problem becomes urgent and retest then.";
+                    default -> "Review prospect objections and revise the value proposition before the next outreach test.";
+                });
+            }
+            ReplyInsight support = replies.stream().filter(r -> Set.of("interview_accepted", "pilot_interest", "positive").contains(r.getLabel()))
+                    .max(Comparator.comparingInt(ReplyInsight::getCount)).orElse(null);
+            if (support != null) {
+                project.setStrongestSupport(support.getCount() + " prospect reply(s) showed " + support.getLabel().replace('_', ' ') + "; confirm commitment in a measured test.");
+                if (concern == null) project.setNextRecommendedAction("Ask interested prospects for a concrete pilot commitment and measure the result.");
+            }
+        }
+
+        if ("build".equals(project.getUserDecision()) && !"build".equals(recDecision)) {
+            project.setDecision(recDecision);
+        } else if (project.getUserDecision() != null && !project.getUserDecision().isBlank()) {
+            project.setDecision(project.getUserDecision());
+        } else {
+            project.setDecision(recDecision);
+        }
+    }
+
+    private void requireMessageReviewState(String state) {
+        if (state == null || !MESSAGE_REVIEW_STATES.contains(state)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid outreach message review state");
+        }
+    }
+
+    private void requireCampaignReference(String projectId, String campaignId) {
+        if (campaignId != null && !campaignId.isBlank()) {
+            campaignRepository.findByIdAndProjectId(campaignId, projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
+        }
+    }
+
+    private void syncCampaignMessageStates(String projectId, String campaignId) {
+        if (campaignId == null || campaignId.isBlank()) return;
+        campaignRepository.findByIdAndProjectId(campaignId, projectId).ifPresent(campaign -> {
+            campaign.getReadyProspectIds().clear();
+            campaign.getNeedsReviewProspectIds().clear();
+            campaign.getRejectedProspectIds().clear();
+            for (OutreachMessage message : safeList(outreachMessageRepository.findByProjectIdAndCampaignId(projectId, campaignId))) {
+                if ("approved".equals(message.getReviewState()) || "ready".equals(message.getReviewState())) {
+                    campaign.getReadyProspectIds().add(message.getProspectId());
+                } else if ("needs_review".equals(message.getReviewState())) {
+                    campaign.getNeedsReviewProspectIds().add(message.getProspectId());
+                } else if ("rejected".equals(message.getReviewState())) {
+                    campaign.getRejectedProspectIds().add(message.getProspectId());
+                }
+            }
+            campaignRepository.save(campaign);
+        });
+    }
+
+    private Project getProjectForPermission(String userId, String projectId, TeamPermission permission) {
+        if (teamAccess != null) return teamAccess.requireProject(userId, projectId, permission);
+        return projectRepository.findByIdAndUserId(projectId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found or access denied"));
+    }
+
+    private void recordAudit(String userId, String projectId, String action) {
+        if (audit != null) audit.record(userId, projectId, action, "PROJECT", projectId, "SUCCEEDED");
+    }
+
+    private <T> List<T> safeList(List<T> list) {
+        return list == null ? List.of() : list;
+    }
+}

@@ -39,7 +39,7 @@ const mockProjects = [
     updatedAt: "2026-09-02T00:00:00Z",
     currentHypothesis: {
       id: "hyp-2",
-      statement: "KYC onboarding takes 3 days",
+      statement: "KYC verification takes 3 days",
       targetCustomer: "Compliance",
       category: "problem",
       status: "untested",

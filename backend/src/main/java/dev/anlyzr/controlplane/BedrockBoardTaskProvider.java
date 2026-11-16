@@ -29,8 +29,8 @@ import java.util.List;
 public class BedrockBoardTaskProvider implements BoardTaskProvider {
 
     private static final Logger log = LoggerFactory.getLogger(BedrockBoardTaskProvider.class);
-    private static final int MAX_SUMMARY_CHARS = 12_000;
-    private static final int MAX_ITEMS_PER_SECTION = 50;
+
+
 
     @Autowired(required = false)
     private AiCallBudgetService budget;
@@ -40,11 +40,11 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
     private final ObjectMapper json;
     private final BedrockRuntimeClient bedrockClient;
 
-    @Value("${anlyzr.board.bedrock.model:us.anthropic.claude-3-5-haiku-20241022-v1:0}")
-    private String model = "us.anthropic.claude-3-5-haiku-20241022-v1:0";
+    @Value("${anlyzr.board.bedrock.model:eu.amazon.nova-lite-v1:0}")
+    private String model = "eu.amazon.nova-lite-v1:0";
 
-    @Value("${anlyzr.board.bedrock.fallback-models:}")
-    private String fallbackModels = "";
+    @Value("${anlyzr.board.bedrock.fallback-models:eu.amazon.nova-micro-v1:0}")
+    private String fallbackModels = "eu.amazon.nova-micro-v1:0";
 
     @Value("${anlyzr.board.bedrock.region:us-east-1}")
     private String region = "us-east-1";
@@ -58,11 +58,11 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
     @Value("${anlyzr.board.bedrock.max-response-bytes:100000}")
     private int maxResponseBytes = 100000;
 
-    @Value("${anlyzr.board.cost.input-micros-per-million:800000}")
-    private long inputMicrosPerMillion = 800000; // Default $0.80/1M (Claude 3.5 Haiku)
+    @Value("${anlyzr.board.cost.input-micros-per-million:60000}")
+    private long inputMicrosPerMillion = 60000; // Default $0.06/1M (Nova Lite)
 
-    @Value("${anlyzr.board.cost.output-micros-per-million:4000000}")
-    private long outputMicrosPerMillion = 4000000; // Default $4.00/1M (Claude 3.5 Haiku)
+    @Value("${anlyzr.board.cost.output-micros-per-million:240000}")
+    private long outputMicrosPerMillion = 240000; // Default $0.24/1M (Nova Lite)
 
     @Autowired
     public BedrockBoardTaskProvider(
@@ -105,7 +105,7 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
 
     @Override
     public ProviderResult execute(String role, String idea, String targetCustomer, TaskContext context) throws BoardProviderException {
-        List<String> modelCandidates = candidates();
+        List<String> modelCandidates = BoardTaskProvider.parseCandidates(model, fallbackModels);
         if (modelCandidates.isEmpty()) {
             throw new BoardProviderException("provider_unavailable", "No Bedrock model configured");
         }
@@ -118,7 +118,7 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
                 lastException = ex;
                 log.warn("Bedrock execution failed for candidate model '{}': {} ({})",
                         candidate, ex.getMessage(), ex.code());
-                if (!retryable(ex.code())) {
+                if (!BoardTaskProvider.isCandidateRetryable(ex.code())) {
                     break;
                 }
             }
@@ -130,14 +130,7 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
 
     private ProviderResult executeWithModel(String candidateModel, String role, String idea, String targetCustomer, TaskContext context)
             throws BoardProviderException {
-        String prompt = "You are the " + role + " on an adversarial business-validation board. Return only JSON matching this shape: " +
-                "{\"summary\":string,\"claims\":[{\"key\":string,\"statement\":string,\"category\":string,\"confidence\":number}]," +
-                "\"evidence\":[{\"claimKey\":string,\"summary\":string,\"dimension\":string,\"strength\":string,\"sourceTitle\":string,\"sourceUrl\":string,\"sourceType\":string}]," +
-                "\"arguments\":[{\"kind\":string,\"statement\":string,\"status\":string,\"evidenceRefs\":[string]}]," +
-                "\"criticalAssumptions\":[string]," +
-                "\"experiments\":[{\"type\":string,\"hypothesis\":string,\"method\":string,\"audience\":string,\"metricLabel\":string,\"successCriteria\":string}]}. " +
-                "Evidence without a real URL must have empty source fields and is only AI candidate inference. Do not invent citations. " +
-                "Idea: " + idea + ". Target customer: " + targetCustomer + context.prompt(json);
+        String prompt = BoardTaskProvider.buildPrompt(role, idea, targetCustomer, context, json);
 
         String attemptId = null;
         boolean accounted = false;
@@ -194,7 +187,7 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
             }
 
             ValidationBoardService.Result result = json.readValue(cleanContent, ValidationBoardService.Result.class);
-            validate(result);
+            BoardTaskProvider.validateResult(result);
 
             long inTokens = 0;
             long outTokens = 0;
@@ -232,70 +225,33 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
     static String cleanJsonText(String text) {
         if (text == null) return "";
         String trimmed = text.trim();
-        if (trimmed.startsWith("```json")) {
-            trimmed = trimmed.substring(7);
-        } else if (trimmed.startsWith("```")) {
-            trimmed = trimmed.substring(3);
-        }
-        if (trimmed.endsWith("```")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 3);
-        }
-        return trimmed.trim();
-    }
+        if (trimmed.isEmpty()) return "";
 
-    private List<String> candidates() {
-        List<String> values = new ArrayList<>();
-        if (model != null && !model.isBlank()) {
-            values.add(model.trim());
-        }
-        if (fallbackModels != null && !fallbackModels.isBlank()) {
-            for (String value : fallbackModels.split(",")) {
-                String clean = value.trim();
-                if (!clean.isBlank() && !values.contains(clean)) {
-                    values.add(clean);
+        int fenceStart = trimmed.indexOf("```");
+        if (fenceStart >= 0) {
+            int contentStart = fenceStart + 3;
+            if (trimmed.regionMatches(true, contentStart, "json", 0, 4)) {
+                contentStart += 4;
+            }
+            int fenceEnd = trimmed.indexOf("```", contentStart);
+            if (fenceEnd > contentStart) {
+                String inside = trimmed.substring(contentStart, fenceEnd).trim();
+                int firstBrace = inside.indexOf('{');
+                int lastBrace = inside.lastIndexOf('}');
+                if (firstBrace >= 0 && lastBrace > firstBrace) {
+                    return inside.substring(firstBrace, lastBrace + 1).trim();
                 }
+                return inside;
             }
         }
-        return values;
+
+        int firstBrace = trimmed.indexOf('{');
+        int lastBrace = trimmed.lastIndexOf('}');
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+            return trimmed.substring(firstBrace, lastBrace + 1).trim();
+        }
+
+        return trimmed;
     }
 
-    private static boolean retryable(String code) {
-        return "rate_limited".equals(code) ||
-                "provider_unavailable".equals(code) ||
-                "provider_timeout".equals(code) ||
-                "provider_invalid_response".equals(code);
-    }
-
-    private static void validate(ValidationBoardService.Result result) throws BoardProviderException {
-        if (result == null || result.summary() == null || result.summary().isBlank() || result.summary().length() > MAX_SUMMARY_CHARS) {
-            throw new BoardProviderException("provider_invalid_response", "Result summary is missing or oversized");
-        }
-        if (tooMany(result.claims()) || tooMany(result.evidence()) || tooMany(result.arguments()) ||
-                tooMany(result.criticalAssumptions()) || tooMany(result.experiments())) {
-            throw new BoardProviderException("provider_invalid_response", "Result has too many structured items");
-        }
-        if (result.claims() != null) {
-            for (var claim : result.claims()) {
-                if (claim.key() == null || claim.key().isBlank() ||
-                        claim.statement() == null || claim.statement().isBlank() ||
-                        claim.confidence() < 0 || claim.confidence() > 100) {
-                    throw new BoardProviderException("provider_invalid_response", "Invalid claim");
-                }
-            }
-        }
-        if (result.evidence() != null) {
-            for (var evidence : result.evidence()) {
-                if (evidence.claimKey() == null || evidence.claimKey().isBlank() ||
-                        evidence.summary() == null || evidence.summary().isBlank() ||
-                        (evidence.sourceUrl() != null && !evidence.sourceUrl().isBlank() &&
-                                !(evidence.sourceUrl().startsWith("https://") || evidence.sourceUrl().startsWith("http://")))) {
-                    throw new BoardProviderException("provider_invalid_response", "Invalid evidence");
-                }
-            }
-        }
-    }
-
-    private static boolean tooMany(List<?> values) {
-        return values != null && values.size() > MAX_ITEMS_PER_SECTION;
-    }
 }

@@ -1,6 +1,6 @@
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, HelpCircle, Plus, Search, Zap } from "lucide-react";
 import type { BusinessProject } from "../../domain/project";
-import { LIFECYCLE_STAGES, projectTabs, type Route } from "../routes";
+import type { Route } from "../routes";
 import { isDemoMode } from "../../services/serviceFactory";
 
 interface TopStripProps {
@@ -9,18 +9,12 @@ interface TopStripProps {
   onCommand: () => void;
   onCreate: () => void;
   onNavigate?: (path: string) => void;
+  onShortcuts?: () => void;
 }
 
-export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: TopStripProps) {
-  const currentStageConfig =
-    route.name === "project"
-      ? LIFECYCLE_STAGES.find((s) => s.id === route.stage) ?? null
-      : null;
-  const currentTabLabel =
-    route.name === "project"
-      ? projectTabs.find((t) => t.id === route.tab)?.label ?? "Overview"
-      : null;
-
+export function TopStrip({ route, project, onCommand, onCreate, onNavigate, onShortcuts }: TopStripProps) {
+  const isMac = typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.userAgent);
+  const modKey = isMac ? "⌘" : "Ctrl";
   return (
     <header className="top-strip">
       <nav aria-label="Breadcrumb" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", flexWrap: "wrap", minWidth: 0 }}>
@@ -42,7 +36,7 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
         {route.name === "projects" && (
           <>
             <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
-            <strong style={{ color: "var(--ink)", fontWeight: 600 }}>Business Scenarios</strong>
+            <strong style={{ color: "var(--ink)", fontWeight: 600 }}>Projects</strong>
           </>
         )}
 
@@ -61,7 +55,7 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
               onClick={() => onNavigate?.("/projects")}
               style={{ background: "none", border: 0, padding: 0, color: "var(--muted)", fontWeight: 500, cursor: "pointer", flexShrink: 0 }}
             >
-              Scenarios
+              Projects
             </button>
             <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
             <button
@@ -71,10 +65,10 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
                 background: "none",
                 border: 0,
                 padding: 0,
-                color: "var(--muted)",
-                fontWeight: 500,
+                color: "var(--ink)",
+                fontWeight: 600,
                 cursor: "pointer",
-                maxWidth: "min(200px, 32vw)",
+                maxWidth: "min(300px, 40vw)",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
@@ -84,41 +78,6 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
             >
               {project?.name ?? "Project"}
             </button>
-
-            {currentStageConfig && (
-              <>
-                <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
-                <button
-                  type="button"
-                  onClick={() =>
-                    project &&
-                    onNavigate?.(
-                      `/projects/${project.id}${
-                        currentStageConfig.defaultTab === "overview" ? "" : `/${currentStageConfig.defaultTab}`
-                      }`
-                    )
-                  }
-                  style={{
-                    background: "none",
-                    border: 0,
-                    padding: 0,
-                    color: "var(--muted)",
-                    fontWeight: 500,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                >
-                  {currentStageConfig.label}
-                </button>
-              </>
-            )}
-
-            {currentTabLabel && (
-              <>
-                <ChevronRight size={13} style={{ color: "var(--faint)", flexShrink: 0 }} />
-                <strong style={{ color: "var(--ink)", fontWeight: 600, flexShrink: 0 }}>{currentTabLabel}</strong>
-              </>
-            )}
           </>
         )}
 
@@ -143,8 +102,39 @@ export function TopStrip({ route, project, onCommand, onCreate, onNavigate }: To
         <button type="button" className="search-trigger" onClick={onCommand}>
           <Search size={15} />
           <span>Search projects or routes</span>
-          <kbd>Ctrl K</kbd>
+          <kbd>{modKey} K</kbd>
         </button>
+
+        {route.name === "project" && (
+          <button
+            type="button"
+            className="quick-capture-trigger"
+            onClick={() => {
+              const pid = project?.id ?? route.projectId;
+              onNavigate?.(`/projects/${pid}/evidence?quick=true`);
+            }}
+            title="Quick capture evidence (E)"
+            aria-label="Quick capture evidence"
+          >
+            <Zap size={14} style={{ color: "var(--accent)" }} />
+            <span>Capture</span>
+            <kbd>E</kbd>
+          </button>
+        )}
+
+        {onShortcuts && (
+          <button
+            type="button"
+            className="shortcuts-trigger"
+            onClick={onShortcuts}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <HelpCircle size={15} />
+            <kbd>?</kbd>
+          </button>
+        )}
+
         <button type="button" onClick={onCreate}>
           <Plus size={15} /> New idea
         </button>

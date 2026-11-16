@@ -183,7 +183,7 @@ export function CommandPalette({
         id: "nav-new",
         label: "Create new business project",
         category: "Actions",
-        path: "/onboarding",
+        path: "/projects",
         icon: <Plus size={15} />,
       },
       ...(activeProject ? [

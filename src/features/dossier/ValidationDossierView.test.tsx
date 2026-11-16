@@ -241,6 +241,25 @@ describe("ValidationDossierView", () => {
     expect(createReportShare).toHaveBeenCalledWith("proj-dossier-test");
   });
 
+  it("generates and copies share link immediately via 1-click Quick Copy Share Link", async () => {
+    const notifySpy = vi.fn();
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    render(<ValidationDossierView project={mockProject} onNotice={notifySpy} />);
+
+    const quickBtn = screen.getByRole("button", { name: /Quick Copy Share Link/i });
+    expect(quickBtn).toBeInTheDocument();
+    fireEvent.click(quickBtn);
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining("/shared-report#token=secure-token")));
+    expect(createReportShare).toHaveBeenCalledWith("proj-dossier-test");
+    expect(notifySpy).toHaveBeenCalledWith(expect.stringContaining("Snapshot link copied to clipboard"));
+  });
+
   it("does not describe exploratory research as a founder stop decision", () => {
     render(<ValidationDossierView project={{ ...mockProject, decision: "research_more", recommendedDecision: "research_more", decisionProvenance: undefined }} />);
     expect(screen.getByText(/Validation is still in progress/)).toBeInTheDocument();

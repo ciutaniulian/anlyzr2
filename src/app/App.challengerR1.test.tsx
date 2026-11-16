@@ -46,7 +46,7 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       expect(r4).toEqual({
         name: "project",
         projectId: "proj-1",
-        tab: "board",
+        tab: "validate",
         stage: "validation",
       });
     });
@@ -70,12 +70,12 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
         stage: "strategy",
       });
 
-      // Invalid sub-tab under validation falls back to board (default)
+      // Invalid sub-tab under validation falls back to validate (default)
       const r3 = parseRoute("/projects/proj-1/validation/randomTab");
       expect(r3).toEqual({
         name: "project",
         projectId: "proj-1",
-        tab: "board",
+        tab: "validate",
         stage: "validation",
       });
 
@@ -167,16 +167,16 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
 
       expect(await screen.findByText(/Project not found/i, {}, { timeout: 5000 })).toBeInTheDocument();
       expect(screen.getByText(/This workspace could not find that project ID/i)).toBeInTheDocument();
-      const backBtn = screen.getByRole("button", { name: /Back to scenarios/i });
+      const backBtn = screen.getByRole("button", { name: /Back to projects/i });
       expect(backBtn).toBeInTheDocument();
 
       // TopStrip breadcrumbs should degrade gracefully to "Project"
       const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
       expect(breadcrumbNav).toHaveTextContent("Workspace");
-      expect(breadcrumbNav).toHaveTextContent("Scenarios");
+      expect(breadcrumbNav).toHaveTextContent("Projects");
       expect(breadcrumbNav).toHaveTextContent("Project");
 
-      // Clicking "Back to scenarios" navigates to /projects
+      // Clicking "Back to projects" navigates to /projects
       await userEvent.click(backBtn);
       await waitFor(() => {
         expect(window.location.pathname).toBe("/projects");
@@ -198,7 +198,7 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       expect(screen.queryByRole("navigation", { name: "Validation decision loop" })).toBeNull();
 
       await userEvent.click(stageButton(/3\. Validation/i));
-      expect(window.location.pathname).toBe("/projects/proj-b2b/board");
+      expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
       expect(await screen.findByRole("navigation", { name: "Validation decision loop" })).toBeInTheDocument();
 
       await userEvent.click(stageButton(/4\. Verdict/i));
@@ -211,7 +211,7 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
 
       // Return to stage 3
       await userEvent.click(stageButton(/3\. Validation/i));
-      expect(window.location.pathname).toBe("/projects/proj-b2b/board");
+      expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
       expect(await screen.findByRole("navigation", { name: "Validation decision loop" })).toBeInTheDocument();
 
       // Return to stage 2
@@ -290,27 +290,18 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
 
       const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
       expect(breadcrumbNav).toHaveTextContent("Workspace");
-      expect(breadcrumbNav).toHaveTextContent("Scenarios");
+      expect(breadcrumbNav).toHaveTextContent("Projects");
       expect(breadcrumbNav).toHaveTextContent("AI invoice reconciliation");
-      expect(breadcrumbNav).toHaveTextContent("Validation & Experiments");
-      expect(breadcrumbNav).toHaveTextContent("Diagnosis");
 
-      // 1. Click "Validation & Experiments" stage segment in breadcrumb -> navigates to board (stage default tab)
-      const stageBtn = within(breadcrumbNav).getByRole("button", { name: /Validation & Experiments/i });
-      await userEvent.click(stageBtn);
-      await waitFor(() => {
-        expect(window.location.pathname).toBe("/projects/proj-b2b/board");
-      });
-
-      // 2. Click project name segment in breadcrumb -> navigates to root project overview
+      // 1. Click project name segment in breadcrumb -> navigates to root project overview
       const projectBtn = within(breadcrumbNav).getByRole("button", { name: /AI invoice reconciliation/i });
       await userEvent.click(projectBtn);
       await waitFor(() => {
         expect(window.location.pathname).toBe("/projects/proj-b2b");
       });
 
-      // 3. Click "Scenarios" in breadcrumb -> navigates to /projects
-      const scenariosBtn = within(breadcrumbNav).getByRole("button", { name: "Scenarios" });
+      // 2. Click "Projects" in breadcrumb -> navigates to /projects
+      const scenariosBtn = within(breadcrumbNav).getByRole("button", { name: "Projects" });
       await userEvent.click(scenariosBtn);
       await waitFor(() => {
         expect(window.location.pathname).toBe("/projects");
@@ -337,10 +328,10 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
         expect(window.location.pathname).toBe("/projects/proj-b2b/evidence");
       });
 
-      // Navigate to Stage 3: Board
+      // Navigate to Stage 3: Validation (defaults to validate)
       await userEvent.click(stageButton(/3\. Validation/i));
       await waitFor(() => {
-        expect(window.location.pathname).toBe("/projects/proj-b2b/board");
+        expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
       });
       expect(await screen.findByRole("navigation", { name: "Validation decision loop" })).toBeInTheDocument();
 
@@ -349,7 +340,7 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       window.dispatchEvent(new PopStateEvent("popstate"));
 
       await waitFor(() => {
-        expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Evidence");
+        expect(within(screen.getByRole("navigation", { name: /Lifecycle stages/i })).getByRole("button", { name: /2\. Discovery/i })).toHaveAttribute("aria-current", "step");
       });
       // DecisionLoopRail must unmount when popping back to Stage 2
       expect(screen.queryByRole("navigation", { name: "Validation decision loop" })).toBeNull();
@@ -359,15 +350,15 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       window.dispatchEvent(new PopStateEvent("popstate"));
 
       await waitFor(() => {
-        expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Overview");
+        expect(within(screen.getByRole("navigation", { name: /Lifecycle stages/i })).getByRole("button", { name: /1\. Strategy/i })).toHaveAttribute("aria-current", "step");
       });
 
-      // Simulate Browser Forward Button (popstate back to /projects/proj-b2b/board)
-      window.history.pushState({}, "", "/projects/proj-b2b/board");
+      // Simulate Browser Forward Button (popstate back to /projects/proj-b2b/validate)
+      window.history.pushState({}, "", "/projects/proj-b2b/validate");
       window.dispatchEvent(new PopStateEvent("popstate"));
 
       await waitFor(() => {
-        expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Board");
+        expect(within(screen.getByRole("navigation", { name: /Lifecycle stages/i })).getByRole("button", { name: /3\. Validation/i })).toHaveAttribute("aria-current", "step");
       });
       expect(await screen.findByRole("navigation", { name: "Validation decision loop" })).toBeInTheDocument();
     });
@@ -394,12 +385,10 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       window.dispatchEvent(new PopStateEvent("popstate"));
       const railAgain = await screen.findByRole("navigation", { name: "Validation decision loop" });
 
-      // 2. Click "Decision" step -> /projects/proj-b2b/history
+      // 2. Click "Decision" step -> opens DecisionRecordModal directly (F-06 / F-16)
       const decisionStep = within(railAgain).getByRole("button", { name: /Decision:/i });
       await userEvent.click(decisionStep);
-      await waitFor(() => {
-        expect(window.location.pathname).toBe("/projects/proj-b2b/history");
-      });
+      expect(await screen.findByRole("dialog", { name: /Record validation decision/i })).toBeInTheDocument();
     });
   });
 
@@ -473,15 +462,16 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
         const headings = await screen.findAllByRole("heading", { name: /AI invoice reconciliation/i }, { timeout: 10000 });
         expect(headings.length).toBeGreaterThanOrEqual(1);
 
-        // 1. Breadcrumbs reflect correct stage and tab
+        // 1. Breadcrumbs reflect workspace, projects, and project name
         const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
-        expect(breadcrumbNav).toHaveTextContent(r.stageLabel);
-        expect(breadcrumbNav).toHaveTextContent(r.tabLabel);
+        expect(breadcrumbNav).toHaveTextContent("Workspace");
+        expect(breadcrumbNav).toHaveTextContent("Projects");
+        expect(breadcrumbNav).toHaveTextContent("AI invoice reconciliation");
 
-        // 2. Project sections shows the active tool and keeps alternatives in a selector.
+        // 2. Project sections shows the active tool via active tab button
         const projectSections = screen.getByRole("navigation", { name: "Project sections" });
         expect(projectSections).toHaveTextContent(r.tabLabel);
-        expect(within(projectSections).getByLabelText(new RegExp(`More tools in ${r.stageLabel}`, "i"))).toHaveValue(r.tabLabel.toLowerCase());
+        expect(within(projectSections).getByRole("button", { name: r.tabLabel })).toHaveAttribute("aria-current", "page");
 
         // 3. DecisionLoopRail mount invariant
         if (r.hasRail) {
@@ -519,9 +509,12 @@ describe("Adversarial Empirical Challenge: Milestone R1 Navigation & IA", () => 
       const stagePillsNavs = screen.getAllByRole("navigation", { name: "Lifecycle stages" });
       expect(stagePillsNavs).toHaveLength(1);
 
-      // The validation tool selector is the only secondary navigation in the active stage.
+      // Stage tabs are clean pill buttons without duplicate select dropdown (F-01)
       const projectSections = screen.getByRole("navigation", { name: "Project sections" });
-      expect(within(projectSections).getByLabelText(/More tools in Validation & Experiments/i)).toHaveValue("board");
+      expect(within(projectSections).getByRole("button", { name: "Board" })).toBeInTheDocument();
+      expect(within(projectSections).getByRole("button", { name: "Validate" })).toBeInTheDocument();
+      expect(within(projectSections).getByRole("button", { name: "Diagnosis" })).toBeInTheDocument();
+      expect(within(projectSections).queryByRole("combobox")).toBeNull();
     });
   });
 });

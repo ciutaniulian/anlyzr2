@@ -60,6 +60,7 @@ export interface Prospect {
   reasonForFit: string;
   probablePain: string;
   suggestedBuyer: string;
+  channel?: string;
   recipientEmail?: string | null;
   contacts: Contact[];
   state: ProspectState;

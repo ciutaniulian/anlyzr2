@@ -44,13 +44,13 @@ test.describe(`Full-Stack Integration E2E: Frontend -> Spring Boot -> ${database
     const authToken = await page.evaluate(() => localStorage.getItem("anlyzr_auth_token"));
     expect(authToken).not.toBeNull();
 
-    // 4. Navigate to Onboarding / Create Project
-    await page.goto("/onboarding");
-    await expect(page.getByRole("heading", { name: /Validate your B2B SaaS idea before building/i })).toBeVisible();
+    // 4. Navigate to Scenarios / Create Project
+    await page.goto("/projects");
+    await expect(page.getByRole("heading", { name: /Business Scenarios/i })).toBeVisible();
+    await page.getByRole("button", { name: /\+ New scenario/i }).click();
 
-    await page.getByLabel(/What would the software help a business do/i).fill(testIdea.idea);
-    await page.getByLabel(/Which buyer would you ask first/i).fill(testIdea.targetCustomer);
-    await page.getByRole("button", { name: /Review the riskiest hypothesis/i }).click();
+    await page.getByPlaceholder(/Automated lien waiver and invoice reconciliation/i).fill(testIdea.idea);
+    await page.getByRole("button", { name: /Create scenario/i }).click();
 
     // 5. Verify redirection to project dashboard
     await expect(page).toHaveURL(/\/projects\/(proj-[a-zA-Z0-9]+|[a-f0-9-]+)/);

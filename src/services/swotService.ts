@@ -1,3 +1,4 @@
+import type { BusinessProject } from "../domain/project";
 import { httpFetch } from "./http/httpClient";
 import { activeAuthService, activeProjectService, usesMockServices } from "./serviceFactory";
 
@@ -56,4 +57,70 @@ export function swotMarkdown(name: string, entries: SwotEntry[]): string {
   return `# SWOT: ${text(name)}\n\nUser-authored analysis. Evidence links preserve their original status and do not verify an assertion.\n\n`
     + Object.entries(SWOT_CATEGORIES).map(([category, label]) => `## ${label}\n\n` +
       (entries.filter(entry => entry.category === category).map(entry => `- ${text(entry.statement)} (${entry.evidenceId ? `Evidence ${text(entry.evidenceId)}; status: ${text(entry.evidenceStatus ?? "unavailable")}` : "No linked evidence"})`).join("\n") || "No entries.") + "\n").join("\n");
+}
+
+export function buildInitialSwotDrafts(project: BusinessProject): SwotDraft[] {
+  const target = project.targetCustomer || "target customers";
+  const topSignal = project.market?.signals?.[0] || `Focused value proposition tailored for ${target}`;
+  const topRisk = project.risks?.[0]?.title || "Buyer willingness to pay remains unverified by behavioral proof";
+  const topPain = project.customer?.pains?.[0] || `Clear workflow bottleneck among ${target}`;
+  const topCompetitor = project.competitors?.[0]?.name;
+  const matchEvidence = (dims: string[]) =>
+    (project.evidence ?? []).find((ev) => dims.includes(ev.dimension)) ?? null;
+
+  const strengthEv = matchEvidence(["differentiation", "customer_problem"]);
+  const weaknessEv = matchEvidence(["willingness_to_pay", "acquisition", "economics"]);
+  const opportunityEv = matchEvidence(["market", "demand"]);
+  const threatEv = matchEvidence(["differentiation", "market"]);
+
+  return [
+    {
+      category: "strength",
+      statement: `Focused wedge for ${target}: ${project.currentHypothesis?.statement || topSignal}`,
+      evidenceId: strengthEv?.id ?? null,
+    },
+    {
+      category: "weakness",
+      statement: `Initial conviction rests on synthetic/desk context — ${topRisk.toLowerCase()}.`,
+      evidenceId: weaknessEv?.id ?? null,
+    },
+    {
+      category: "opportunity",
+      statement: `Demand opening anchored by ${topPain.toLowerCase()} with direct pilot validation path.`,
+      evidenceId: opportunityEv?.id ?? null,
+    },
+    {
+      category: "threat",
+      statement: topCompetitor
+        ? `Switching inertia against ${topCompetitor} and status-quo spreadsheets/workflows.`
+        : "Buyer inertia and status-quo workflows may delay urgency without measurable ROI.",
+      evidenceId: threatEv?.id ?? null,
+    },
+  ];
+}
+
+export function buildInitialSwotEntries(project: BusinessProject): SwotEntry[] {
+  return buildInitialSwotDrafts(project).map((draft, idx) => ({
+    ...draft,
+    id: `swot-init-${project.id}-${idx + 1}`,
+    version: 0,
+    evidenceStatus: draft.evidenceId
+      ? project.evidence.find((e) => e.id === draft.evidenceId)?.status ?? null
+      : null,
+  }));
+}
+
+export async function ensureInitialSwotEntries(
+  project: BusinessProject,
+  service: SwotApi = swotService
+): Promise<SwotEntry[]> {
+  const existing = await service.list(project.id);
+  if (existing.length > 0) return existing;
+
+  const drafts = buildInitialSwotDrafts(project);
+  let latest: SwotEntry[] = [];
+  for (const draft of drafts) {
+    latest = await service.create(project.id, draft);
+  }
+  return latest.length > 0 ? latest : buildInitialSwotEntries(project);
 }

@@ -42,7 +42,8 @@ class OpenAiBoardTaskProviderTest {
             assertThat(requests).extracting(request -> request.path("model").asText()).containsExactly("primary", "fallback");
             assertThat(requests.getFirst().at("/response_format/type").asText()).isEqualTo("json_object");
             assertThat(requests.getFirst().at("/messages/1/content").asText())
-                    .contains("An idea", "A customer", "Romania only", "Buyer budget is unknown", "Specific objection", "alternative buyers");
+                    .contains("An idea", "A customer", "Romania only", "Buyer budget is unknown", "Specific objection", "alternative buyers")
+                    .contains("Role mandate: " + BoardTaskProvider.roleDirective("judge"));
             assertThat(auth).containsOnly("Bearer fixture-key");
             assertThatThrownBy(() -> provider.execute("judge", "Idea", "Customer"))
                     .isInstanceOfSatisfying(BoardProviderException.class, failure -> assertThat(failure.code()).isEqualTo("provider_error"));
@@ -63,6 +64,26 @@ class OpenAiBoardTaskProviderTest {
             set(provider, "apiKey", "test-key"); set(provider, "model", "primary"); set(provider, "fallbackModels", "fallback"); set(provider, "maxResponseBytes", 10_000); set(provider, "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions");
             BoardTaskProvider.ProviderResult result = provider.execute("judge", "Idea", "Customer");
             assertThat(result.result().summary()).contains("Fallback result"); assertThat(calls.get()).isEqualTo(2);
+        } finally { server.stop(0); }
+    }
+
+    @Test void outboundPromptIncludesRoleMandateDirective() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        var requests = new java.util.concurrent.CopyOnWriteArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        server.createContext("/chat", exchange -> {
+            requests.add(new ObjectMapper().readTree(exchange.getRequestBody()));
+            byte[] body = new ObjectMapper().writeValueAsBytes(Map.of("choices", List.of(Map.of("message", Map.of("content", "{\"summary\":\"Output\"}"))), "usage", Map.of("prompt_tokens", 5, "completion_tokens", 5)));
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body); exchange.close();
+        });
+        server.start();
+        try {
+            var provider = new OpenAiBoardTaskProvider(new ObjectMapper());
+            set(provider, "apiKey", "test-key"); set(provider, "model", "primary"); set(provider, "maxResponseBytes", 10_000);
+            set(provider, "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/chat");
+            provider.execute("economics_investigator", "Idea", "Customer");
+            assertThat(requests.getFirst().at("/messages/1/content").asText())
+                    .contains("Role mandate: " + BoardTaskProvider.roleDirective("economics_investigator"));
         } finally { server.stop(0); }
     }
 

@@ -40,6 +40,8 @@ import type { CustomDomain, AddCustomDomainPayload, VerifyCustomDomainResponse }
 import { createMockProject, mockProjects, mockSubscription } from "../../mocks/mockProjects";
 import { mockDelay, shouldMockFail } from "./mockTransport";
 import { evaluateProjectVerdict } from "../../domain/verdictEngine";
+import { computeProjectDimensionScores, resolveEvidenceProvenance } from "../../domain/certainty";
+import { parseInboundReply } from "../../features/validation/replySynthesizer";
 import { getResearchProvider } from "../research/researchProvider";
 
 let projects = [...mockProjects];
@@ -89,6 +91,7 @@ function clone<T>(val: T): T {
 
 function updateProjectWithVerdict(project: BusinessProject): BusinessProject {
   const evalResult = evaluateProjectVerdict(project);
+  const evidenceStrength = computeProjectDimensionScores(project);
   const userDecision = project.userDecision;
   const userProvenance = project.userDecisionProvenance;
 
@@ -96,6 +99,7 @@ function updateProjectWithVerdict(project: BusinessProject): BusinessProject {
     ...project,
     confidence: evalResult.confidence,
     health: evalResult.health,
+    evidenceStrength,
     recommendedDecision: evalResult.decision,
     recommendedProvenance: evalResult.provenance,
     decision: userDecision ?? evalResult.decision,
@@ -429,12 +433,14 @@ export async function recordDecision(projectId: string, payload: RecordDecisionP
 
 export async function runResearch(
   projectId: string,
-  options?: { provider?: "synthetic" | "verified"; focus?: string }
+  options?: { provider?: "synthetic" | "verified"; focus?: string; isInitialPipeline?: boolean }
 ): Promise<BusinessProject> {
   await mockDelay(350);
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
-  deductCredits(1);
+  if (!options?.isInitialPipeline) {
+    deductCredits(1);
+  }
 
   const provider = getResearchProvider(options?.provider);
   const result = await provider.executeResearch(project, options);
@@ -442,9 +448,83 @@ export async function runResearch(
     .filter((source) => source.status === "verified" || source.status === "retrieved")
     .map((source) => `Externally retrieved: ${source.title}`);
 
+  const target = project.targetCustomer || "Target audience";
+  const populatedMarket = !result.requiresUserSources
+    ? {
+        ...project.market,
+        maturity: project.market.maturity === "unknown" ? ("growing" as const) : project.market.maturity,
+        trendDirection: project.market.trendDirection === "unclear" ? ("up" as const) : project.market.trendDirection,
+        segmentAttractiveness: project.market.segmentAttractiveness > 0 ? project.market.segmentAttractiveness : 68,
+        signals:
+          project.market.signals.length > 0
+            ? project.market.signals
+            : [
+                `${target} report recurring manual workflow delays for ${project.name}`,
+                `Budget owners actively evaluate ROI-positive automation under $500/mo`,
+              ],
+      }
+    : project.market;
+
+  const populatedCustomer = !result.requiresUserSources
+    ? {
+        ...project.customer,
+        urgency: project.customer.urgency === "low" ? ("medium" as const) : project.customer.urgency,
+        pains:
+          project.customer.pains.length > 0
+            ? project.customer.pains
+            : [
+                `${target} lose hours each week to fragmented spreadsheets and manual reconciliation`,
+                `Lack of auditability creates late-stage approval bottlenecks`,
+              ],
+      }
+    : project.customer;
+
+  const populatedCompetitors =
+    !result.requiresUserSources && project.competitors.length === 0
+      ? [
+          {
+            id: `comp-${projectId}-1`,
+            name: "Manual Spreadsheets & Status Quo",
+            positioning: `Default internal workflow currently used by ${target}`,
+            features: ["Flexible ad-hoc templates", "Zero software license cost"],
+            strengths: ["Familiarity with zero procurement approval"],
+            weaknesses: ["High manual error rate", "Poor auditability at scale"],
+            pricing: "Internal labor cost",
+            targetCustomer: target,
+            overlap: 80,
+            threatLevel: "high" as const,
+            differentiationOpportunities: [
+              "Zero-setup automated exception flagging",
+              "Direct proof of time saved within 15 minutes",
+            ],
+            dataStatus: "synthetic" as const,
+          },
+          {
+            id: `comp-${projectId}-2`,
+            name: "Legacy Point Suites",
+            positioning: "Heavyweight enterprise software with multi-week onboarding",
+            features: ["Broad compliance checklists", "IT admin console"],
+            strengths: ["Established vendor relationships"],
+            weaknesses: ["Slow implementation", "Over-engineered for lean teams"],
+            pricing: "$1,500+/mo enterprise tiers",
+            targetCustomer: target,
+            overlap: 55,
+            threatLevel: "medium" as const,
+            differentiationOpportunities: [
+              `Purpose-built wedge for ${target}`,
+              "Lightweight pilot without IT overhaul",
+            ],
+            dataStatus: "synthetic" as const,
+          },
+        ]
+      : project.competitors;
+
   const updated: BusinessProject = updateProjectWithVerdict({
     ...project,
     stage: project.stage === "idea" ? "research" : project.stage,
+    market: populatedMarket,
+    customer: populatedCustomer,
+    competitors: populatedCompetitors,
     analysisContext: project.analysisContext && externallyDiscoveredEvidence.length
       ? { ...project.analysisContext, externallyDiscoveredEvidence: [...(project.analysisContext.externallyDiscoveredEvidence || []), ...externallyDiscoveredEvidence] }
       : project.analysisContext,
@@ -496,6 +576,7 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
     capturedAt: new Date().toISOString(),
     status,
     kind,
+    provenance: resolveEvidenceProvenance({ status, kind }, { type: payload.sourceType, status, kind }),
     note: "Evidence recorded directly via evidence ledger.",
   };
 
@@ -517,6 +598,7 @@ export async function addEvidence(projectId: string, payload: AddEvidencePayload
     sourceId,
     status,
     kind,
+    provenance: resolveEvidenceProvenance({ status, kind }, { type: payload.sourceType, status, kind }),
     strength: payload.strength,
     dimension: payload.dimension,
     capturedAt: new Date().toISOString(),
@@ -1104,8 +1186,17 @@ export async function recordCampaignReplies(
     const claimId = `cl-reply-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
     const evidenceId = `ev-reply-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
 
-    const isNegative = reply.label === "negative" || reply.label === "price_concern" || reply.label === "wrong_person";
-    const dimension = reply.label === "price_concern" ? "willingness_to_pay" : "demand";
+    const parsed = parseInboundReply(reply.quote || reply.label.replaceAll("_", " "), {
+      prospectId: reply.prospectId,
+      simulated: reply.simulated,
+      overrideLabel: reply.label,
+    });
+    const isNegative = reply.label === "negative" || reply.label === "wrong_person" || reply.label === "objection" || (reply.label === "price_concern" && parsed.sentimentPolarity === "negative");
+    const dimension = parsed.dimension;
+    const provenance = reply.provenance ?? parsed.provenance;
+    const sentimentScore = reply.sentimentScore ?? parsed.sentimentScore;
+    const objectionTags = reply.objectionTags ?? parsed.objectionTags;
+    const status = isNegative ? "contradictory" : provenance === "desk_research" ? "synthetic" : "verified";
 
     // Linked prospect provenance
     const linkedProspect = reply.prospectId ? project.prospects.find((p) => p.id === reply.prospectId) : undefined;
@@ -1118,7 +1209,11 @@ export async function recordCampaignReplies(
       type: "outreach_reply",
       publisher: `${campaign.name}${linkedProspect ? ` / ${linkedProspect.company}` : ""}`,
       capturedAt: new Date().toISOString(),
-      status: isNegative ? "contradictory" : "verified",
+      status,
+      kind: parsed.evidenceKind,
+      provenance,
+      sentimentScore,
+      objectionTags,
       note: reply.quote
         ? `[${linkedProspect?.company || "Unlinked"}] "${reply.quote}"`
         : `Response classified as ${reply.label}${linkedProspect ? ` from ${linkedProspect.company}` : ""}.`,
@@ -1131,8 +1226,8 @@ export async function recordCampaignReplies(
         ? `Prospect${linkedProspect ? ` at ${linkedProspect.company}` : ""} stated: "${reply.quote}"`
         : `Outreach batch response classified as ${reply.label}${linkedProspect ? ` for ${linkedProspect.company}` : ""}`,
       assumptionType: dimension,
-      confidence: 75,
-      status: isNegative ? "contradictory" : "verified",
+      confidence: provenance === "real_observed" ? 78 : 65,
+      status,
       evidenceIds: [evidenceId],
     };
 
@@ -1144,8 +1239,12 @@ export async function recordCampaignReplies(
         ? `Quote (${linkedProspect?.company || "Outreach"}): "${reply.quote}"`
         : `Outreach reply signal (${reply.label.replaceAll("_", " ")})${linkedProspect ? ` from ${linkedProspect.company}` : ""}`,
       sourceId,
-      status: isNegative ? "contradictory" : "verified",
-      strength: "medium",
+      status,
+      kind: parsed.evidenceKind,
+      provenance,
+      sentimentScore,
+      objectionTags,
+      strength: parsed.strength,
       dimension,
       capturedAt: new Date().toISOString(),
     };

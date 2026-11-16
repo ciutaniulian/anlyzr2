@@ -113,4 +113,59 @@ describe("Validation workflow capability discoverability", () => {
     expect(moreTools).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Landing page" })).toBeInTheDocument();
   });
+
+  it("navigates between outreach workflow steps directly via the tab bar", async () => {
+    const user = userEvent.setup();
+    renderValidation(b2bProject);
+
+    const audienceBtn = screen.getByRole("button", { name: /Choose audience/i });
+    await user.click(audienceBtn);
+    expect(audienceBtn).toHaveClass("is-active");
+
+    // Test navigation from Prospects to Outreach
+    const outreachBtn = screen.getByRole("button", { name: /Launch outreach/i });
+    await user.click(outreachBtn);
+    expect(outreachBtn).toHaveClass("is-active");
+    expect(screen.getByRole("button", { name: /Approve ready batch/i })).toBeInTheDocument();
+  });
+
+  it("saves recipient email on pressing Enter in prospects table (F-18)", async () => {
+    const user = userEvent.setup();
+    const onUpdateProspectState = vi.fn().mockResolvedValue(b2bProject);
+    const onNotice = vi.fn();
+
+    render(
+      <ValidationView
+        project={b2bProject}
+        isWorking={false}
+        onUpdateProspectState={onUpdateProspectState}
+        onNotice={onNotice}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /Choose audience/i }));
+
+    const prospect = b2bProject.prospects[0];
+    const emailInput = screen.getByLabelText(`Recipient email for ${prospect.company}`);
+    await user.clear(emailInput);
+    await user.type(emailInput, "cfo@acmebuild.com{enter}");
+
+    expect(onUpdateProspectState).toHaveBeenCalledWith(
+      b2bProject.id,
+      prospect.id,
+      expect.any(String),
+      "verified",
+      "cfo@acmebuild.com"
+    );
+    expect(onNotice).toHaveBeenCalledWith(`Recipient email marked manually verified for ${prospect.company}.`);
+  });
+
+  it("renders Open Validation Studio as primary CTA for landing page editing (F-08)", async () => {
+    const user = userEvent.setup();
+    renderValidation(b2bProject);
+
+    await user.click(screen.getByRole("button", { name: /^Landing page/i }));
+    const studioBtn = screen.getByRole("button", { name: /Open Validation Studio/i });
+    expect(studioBtn).toBeInTheDocument();
+  });
 });

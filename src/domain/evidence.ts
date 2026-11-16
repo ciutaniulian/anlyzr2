@@ -94,6 +94,13 @@ export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
   dataset: "Dataset / Benchmark",
 };
 
+export type DataProvenanceTier = "real_observed" | "desk_research";
+
+export const DATA_PROVENANCE_LABELS: Record<DataProvenanceTier, string> = {
+  real_observed: "Real Observed",
+  desk_research: "Desk Research",
+};
+
 export interface Source {
   id: string;
   projectId: string;
@@ -105,6 +112,9 @@ export interface Source {
   status: EvidenceStatus;
   note: string;
   kind?: EvidenceKind;
+  provenance?: DataProvenanceTier;
+  sentimentScore?: number;
+  objectionTags?: string[];
 }
 
 export interface Evidence {
@@ -118,6 +128,9 @@ export interface Evidence {
   dimension: EvidenceDimension;
   capturedAt: string;
   kind?: EvidenceKind;
+  provenance?: DataProvenanceTier;
+  sentimentScore?: number;
+  objectionTags?: string[];
 }
 
 export interface Claim {

@@ -77,29 +77,8 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
   const authPath = (path: string) => returnTo ? `${path}?returnTo=${encodeURIComponent(returnTo)}` : path;
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: "24px 16px",
-        background:
-          "radial-gradient(at 10% 12%, rgba(0, 122, 255, 0.16) 0px, transparent 48%), radial-gradient(at 90% 14%, rgba(175, 82, 222, 0.14) 0px, transparent 46%), radial-gradient(at 50% 92%, rgba(48, 209, 88, 0.12) 0px, transparent 48%), var(--bg, #eef2f9)",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 440,
-          padding: "36px 32px",
-          border: "1px solid var(--line, rgba(0, 0, 0, 0.08))",
-          borderRadius: 20,
-          background: "rgba(255, 255, 255, 0.82)",
-          backdropFilter: "blur(24px) saturate(180%)",
-          WebkitBackdropFilter: "blur(24px) saturate(180%)",
-          boxShadow: "0 20px 48px rgba(0, 0, 0, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.85)",
-        }}
-      >
+    <div className="auth-page">
+      <div className="auth-panel">
         <div style={{ marginBottom: 16 }}>
           <button
             type="button"
@@ -107,7 +86,7 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
             style={{
               background: "none",
               border: 0,
-              color: "var(--muted, #86868b)",
+              color: "var(--muted)",
               fontSize: 13,
               cursor: "pointer",
               padding: 0,
@@ -127,9 +106,9 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
               alignItems: "center",
               gap: 6,
               padding: "4px 10px",
-              borderRadius: 980,
-              background: "var(--accent-soft, rgba(0, 113, 227, 0.08))",
-              color: "var(--accent, #0071e3)",
+              borderRadius: "var(--radius)",
+              background: "var(--accent-soft)",
+              color: "var(--accent)",
               fontSize: 12,
               fontWeight: 550,
               marginBottom: 16,
@@ -148,13 +127,13 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
             fontSize: 26,
             fontWeight: 700,
             letterSpacing: "-0.025em",
-            color: "var(--ink, #1d1d1f)",
+            color: "var(--ink)",
             margin: "0 0 8px",
           }}
         >
           {title}
         </h1>
-        <p style={{ color: "var(--muted, #6e6e73)", lineHeight: 1.5, margin: "0 0 24px", fontSize: 14.5 }}>
+        <p style={{ color: "var(--muted)", lineHeight: 1.5, margin: "0 0 24px", fontSize: 14.5 }}>
           {mode === "register"
             ? "Start validating your B2B SaaS idea. Your evidence and decisions stay in your workspace."
             : mode === "login"
@@ -167,7 +146,7 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
         <form onSubmit={submit} className="form-grid">
           {mode === "register" && (
             <label>
-              <span>Full name <small style={{ fontWeight: 400, color: "var(--muted, #6e6e73)" }}>(optional — auto-detected from email)</small></span>
+              <span>Full name <small style={{ fontWeight: 400, color: "var(--muted)" }}>(optional — auto-detected from email)</small></span>
               <input
                 aria-label="Full name"
                 autoComplete="name"
@@ -203,23 +182,11 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
               />
             </label>
           )}
-          {error && <p role="alert" style={{ color: "var(--bad, #ff3b30)", margin: 0 }}>{error}</p>}
+          {error && <p role="alert" style={{ color: "var(--bad)", margin: 0 }}>{error}</p>}
           <button
             type="submit"
-            className="primary-action apple-btn-primary"
+            className="primary-action auth-submit"
             disabled={isWorking || submitting || unavailable}
-            style={{
-              justifyContent: "center",
-              borderRadius: 980,
-              minHeight: 44,
-              padding: "0 24px",
-              background: "#0071e3",
-              color: "#ffffff",
-              border: 0,
-              boxShadow: "0 4px 14px rgba(0, 113, 227, 0.22)",
-              fontWeight: 600,
-              fontSize: 15,
-            }}
           >
             {isWorking || submitting ? <Loader2 className="spin" size={16} /> : <ArrowRight size={16} />} {action}
           </button>
@@ -229,7 +196,7 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
             <button
               type="button"
               onClick={() => onNavigate(authPath("/login"))}
-              style={{ background: "none", border: 0, color: "var(--accent, #0071e3)", cursor: "pointer", fontSize: 13.5 }}
+              style={{ background: "none", border: 0, color: "var(--accent)", cursor: "pointer", fontSize: 13.5 }}
             >
               Sign in
             </button>
@@ -238,7 +205,7 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
             <button
               type="button"
               onClick={() => onNavigate(authPath("/register"))}
-              style={{ background: "none", border: 0, color: "var(--accent, #0071e3)", cursor: "pointer", fontSize: 13.5 }}
+              style={{ background: "none", border: 0, color: "var(--accent)", cursor: "pointer", fontSize: 13.5 }}
             >
               Create account
             </button>
@@ -247,7 +214,7 @@ export function AuthView({ mode, isWorking = false, onLogin, onRegister, onForgo
             <button
               type="button"
               onClick={() => onNavigate(authPath("/forgot-password"))}
-              style={{ background: "none", border: 0, color: "var(--accent, #0071e3)", cursor: "pointer", fontSize: 13.5 }}
+              style={{ background: "none", border: 0, color: "var(--accent)", cursor: "pointer", fontSize: 13.5 }}
             >
               Forgot password?
             </button>

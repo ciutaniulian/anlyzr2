@@ -208,7 +208,9 @@ export function LandingPagePreviewFrame({
           {trustElements.length > 0 && (
             <footer>
               {trustElements.map((item) => (
-                <span key={item}>✓ {item}</span>
+                <span key={item} style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <Check size={11} aria-hidden="true" /> {item}
+                </span>
               ))}
             </footer>
           )}

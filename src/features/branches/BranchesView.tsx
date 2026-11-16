@@ -167,7 +167,13 @@ export function BranchesView({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setIsCompareOpen(true)}
+                onClick={() => {
+                  const el = document.getElementById("inline-branch-comparison");
+                  if (el) {
+                    el.scrollIntoView({ behavior: "smooth" });
+                  }
+                  setIsCompareOpen(true);
+                }}
                 style={{ fontSize: "12px", padding: "6px 12px" }}
               >
                 Compare branches
@@ -389,6 +395,126 @@ export function BranchesView({
           })}
         </div>
       </section>
+
+      {/* Inline Side-by-Side Branch Comparison (F-11) */}
+      {project.branches.length >= 2 && (
+        <section id="inline-branch-comparison" className="panel" style={{ borderRadius: "14px", marginTop: "16px" }}>
+          <header className="panel-header" style={{ padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px" }}>
+                <span>Branch comparison</span>
+                <span className="status status-promising" style={{ fontSize: "11px" }}>Side-by-side</span>
+              </h3>
+              <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+                {project.branches.length === 2
+                  ? `Direct comparison between "${leftBranch?.name ?? 'Branch A'}" and "${rightBranch?.name ?? 'Branch B'}"`
+                  : `Comparing 2 of ${project.branches.length} branches`}
+              </span>
+            </div>
+            {project.branches.length > 2 && (
+              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                <span style={{ fontSize: "12px", fontWeight: 650, color: "var(--muted)" }}>Compare:</span>
+                <DropdownSelect
+                  size="sm"
+                  variant="default"
+                  value={leftBranchId}
+                  onChange={setLeftBranchId}
+                  options={project.branches.map((b) => ({
+                    value: b.id,
+                    label: `Branch A: ${b.name}`,
+                    badge: b.status.toUpperCase(),
+                    badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
+                    description: b.strategicIntent,
+                  }))}
+                  ariaLabel="Select Branch A (Inline)"
+                />
+                <span style={{ fontSize: "12px", color: "var(--muted)" }}>vs</span>
+                <DropdownSelect
+                  size="sm"
+                  variant="default"
+                  value={rightBranchId}
+                  onChange={setRightBranchId}
+                  options={project.branches.map((b) => ({
+                    value: b.id,
+                    label: `Branch B: ${b.name}`,
+                    badge: b.status.toUpperCase(),
+                    badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
+                    description: b.strategicIntent,
+                  }))}
+                  ariaLabel="Select Branch B (Inline)"
+                />
+              </div>
+            )}
+          </header>
+          <div style={{ padding: "0 20px 20px 20px", overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid var(--line)", textAlign: "left" }}>
+                  <th style={{ padding: "12px 10px", width: "140px", color: "var(--muted)", textTransform: "uppercase", fontSize: "11px" }}>Dimension</th>
+                  <th style={{ padding: "12px 10px", width: "320px", color: "var(--ink)", fontSize: "13px", fontWeight: 700 }}>
+                    {leftBranch?.name ?? "Branch A"}
+                    {leftBranch?.status && (
+                      <span className={`status ${leftBranch.status === "active" ? "status-strong" : "status-promising"}`} style={{ marginLeft: "8px", fontSize: "10px" }}>
+                        {leftBranch.status}
+                      </span>
+                    )}
+                  </th>
+                  <th style={{ padding: "12px 10px", width: "320px", color: "var(--accent)", fontSize: "13px", fontWeight: 700 }}>
+                    {rightBranch?.name ?? "Branch B"}
+                    {rightBranch?.status && (
+                      <span className={`status ${rightBranch.status === "active" ? "status-strong" : "status-promising"}`} style={{ marginLeft: "8px", fontSize: "10px" }}>
+                        {rightBranch.status}
+                      </span>
+                    )}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Reason</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.reason ?? "--"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.reason ?? "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Target Customer</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.changedTargetCustomer || project.targetCustomer}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.changedTargetCustomer || project.targetCustomer}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Value Proposition</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.changedValueProposition || "--"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.changedValueProposition || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Assumptions Changed</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.assumptionsChanged.join(", ") || "Baseline"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.assumptionsChanged.join(", ") || "None"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Unresolved Question</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.unresolvedQuestion || "--"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.unresolvedQuestion || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Intended Test</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.intendedExperiment || "--"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.intendedExperiment || "--"}</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Confidence</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.confidence ?? project.confidence}%</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600, color: "var(--accent)" }}>{rightBranch?.confidence ?? project.confidence}%</td>
+                </tr>
+                <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: "10px 10px", fontWeight: 700 }}>Status</td>
+                  <td style={{ padding: "10px 10px" }}><span className="status status-promising">{leftBranch?.status ?? "testing"}</span></td>
+                  <td style={{ padding: "10px 10px" }}><span className="status status-strong">{rightBranch?.status ?? "testing"}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {promotingBranch && (
         <Modal

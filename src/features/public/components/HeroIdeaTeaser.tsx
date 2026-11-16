@@ -139,6 +139,9 @@ export function HeroIdeaTeaser({ initialDraft, onDraftSubmit, onContinue }: Hero
           // ignore
         }
       }
+      if (draft.idea) {
+        setAnalyzedProject(createMockProject(draft));
+      }
       onDraftSubmit?.(draft);
     }, 400);
     return () => clearTimeout(timer);
@@ -220,7 +223,14 @@ export function HeroIdeaTeaser({ initialDraft, onDraftSubmit, onContinue }: Hero
           </p>
         </div>
 
-        <ProductProofFilm />
+        <ProductProofFilm
+          project={analyzedProject}
+          draft={{
+            idea: ideaText.trim(),
+            targetCustomer: targetCustomer.trim() || inferCustomerFromIdea(ideaText),
+            categoryHint: category,
+          }}
+        />
       </div>
 
       <div className="marketing-shell">

@@ -30,7 +30,7 @@ public class ProjectPermissionInterceptor implements WebMvcConfigurer, HandlerIn
     }
     static TeamPermission permission(String method, String path) {
         if (Set.of("GET", "HEAD", "OPTIONS").contains(method)) return TeamPermission.PROJECT_READ;
-        if (path.contains("/validation-runs") || path.contains("/validation-board") || path.contains("/autonomous/"))
+        if (path.contains("/validation-board") || path.contains("/autonomous/"))
             return TeamPermission.BOARD_RUN;
         if (path.endsWith("/research") || path.endsWith("/reply-synthesis")) return TeamPermission.RESEARCH_RUN;
         if (path.endsWith("/dispatch") || path.endsWith("/approve") || path.endsWith("/reconcile")

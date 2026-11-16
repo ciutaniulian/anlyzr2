@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, ShieldCheck, Sparkles } from "lucide-react";
 import type { SubscriptionTier } from "../../../domain/subscription";
 
 interface PricingSectionProps {
@@ -75,8 +75,11 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ onSelectPlan }) 
               textAlign: "center",
             }}
           >
-            <span style={{ fontSize: "14px", color: "#1d1d1f", lineHeight: 1.45 }}>
-              💡 <strong>The Economics of Validation:</strong> A typical failed MVP costs <strong>$25,000+</strong> and 4 months of engineering runway. Anlyzr proves customer demand and willingness to pay for <strong>$29</strong>.
+            <span style={{ fontSize: "14px", color: "#1d1d1f", lineHeight: 1.45, display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
+              <Sparkles size={14} color="#0071e3" style={{ flexShrink: 0 }} aria-hidden="true" />
+              <span>
+                <strong>The Economics of Validation:</strong> A typical failed MVP costs <strong>$25,000+</strong> and 4 months of engineering runway. Anlyzr proves customer demand and willingness to pay for <strong>$29</strong>.
+              </span>
             </span>
           </div>
 
@@ -442,7 +445,9 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ onSelectPlan }) 
               fontWeight: 600,
             }}
           >
-            <span>🛡️ Zero-Risk Validation Guarantee</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+              <ShieldCheck size={15} aria-hidden="true" /> Zero-Risk Validation Guarantee
+            </span>
           </div>
           <p style={{ fontSize: "13.5px", color: "#6e6e73", maxWidth: "540px", margin: "0 auto", lineHeight: 1.45 }}>
             Invalidate bad assumptions early or prove genuine customer willingness to pay before writing a single line of backend code. Cancel or change plans anytime in one click.

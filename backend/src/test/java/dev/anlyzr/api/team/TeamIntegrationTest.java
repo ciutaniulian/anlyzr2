@@ -3,7 +3,6 @@ package dev.anlyzr.api.team;
 import dev.anlyzr.api.auth.EmailService;
 import dev.anlyzr.api.project.ProjectService;
 import dev.anlyzr.api.project.ProjectDtos.ProjectDraftReq;
-import dev.anlyzr.controlplane.ControlPlaneService;
 import dev.anlyzr.controlplane.ValidationBoardService;
 import dev.anlyzr.domain.landingpage.LandingPage;
 import dev.anlyzr.domain.landingpage.LandingPageRepository;
@@ -36,7 +35,6 @@ class TeamIntegrationTest {
     @Autowired private TeamAccessService access;
     @Autowired private ProjectService projectService;
     @Autowired private ValidationBoardService board;
-    @Autowired private ControlPlaneService controlPlane;
     @Autowired private LandingPageRepository pages;
     @Autowired private UserRepository users;
     @Autowired private SubscriptionRepository subscriptions;
@@ -372,9 +370,6 @@ class TeamIntegrationTest {
         board.start(member.getId(), project.getId(), memberBoardKey, null, null);
         assertThat(board.snapshot(member.getId(), project.getId(), ownerRun.getId()).tasks()).isNotEmpty();
         assertThat(board.latest(member.getId(), project.getId())).isPresent();
-        String memberControlKey = "member-control-" + UUID.randomUUID();
-        var memberRun = controlPlane.start(member.getId(), project.getId(), memberControlKey, null, null, null);
-        assertThat(controlPlane.get(owner.getId(), project.getId(), memberRun.getId())).isNotNull();
         assertThatThrownBy(() -> projectService.deleteProject(member.getId(), project.getId()))
                 .isInstanceOf(ResponseStatusException.class);
 
@@ -383,11 +378,7 @@ class TeamIntegrationTest {
                 .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> board.latest(member.getId(), project.getId()))
                 .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> controlPlane.get(member.getId(), project.getId(), memberRun.getId()))
-                .isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> board.start(member.getId(), project.getId(), memberBoardKey, null, null))
-                .isInstanceOf(ResponseStatusException.class);
-        assertThatThrownBy(() -> controlPlane.start(member.getId(), project.getId(), memberControlKey, null, null, null))
                 .isInstanceOf(ResponseStatusException.class);
     }
 

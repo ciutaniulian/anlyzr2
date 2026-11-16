@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.anlyzr.api.project.ProjectDtos.*;
 import dev.anlyzr.api.project.ProjectService;
+import dev.anlyzr.domain.project.Project;
 import dev.anlyzr.api.team.TeamAccessService;
 import dev.anlyzr.api.team.TeamPermission;
 import dev.anlyzr.api.swot.SwotService;
@@ -167,13 +168,16 @@ public class McpToolRegistry {
         if (Set.of("anlyzr_inspect_project", "anlyzr_validate_hypothesis", "anlyzr_run_board_critique",
                 "anlyzr_stream_analysis", "anlyzr_get_verdict", "anlyzr_branch_pivot",
                 "anlyzr_export_build_spec").contains(toolName)) {
+
             teamAccess.requireProject(userId, requireString(arguments, "projectId"));
             TeamPermission permission = switch (toolName) {
                 case "anlyzr_validate_hypothesis", "anlyzr_run_board_critique" -> TeamPermission.BOARD_RUN;
                 case "anlyzr_branch_pivot" -> TeamPermission.PROJECT_WRITE;
                 default -> TeamPermission.PROJECT_READ;
             };
-            teamAccess.requireProject(userId, requireString(arguments, "projectId"), permission);
+            if (permission != TeamPermission.PROJECT_READ) {
+                teamAccess.requireProject(userId, requireString(arguments, "projectId"), permission);
+            }
         }
         return switch (toolName) {
             case "anlyzr_inspect_project" -> executeInspectProject(userId, arguments);

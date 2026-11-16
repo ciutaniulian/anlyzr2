@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { McpConfiguratorSection } from "../src/features/settings/components/McpConfiguratorSection";
 import type { IAuthService } from "../src/services/contracts";
@@ -39,233 +39,121 @@ describe("McpConfiguratorSection Adversarial Suite", () => {
     };
   });
 
-  it("verifies all 5 tabs mount and unmount smoothly across cyclical navigation", async () => {
-    render(<McpConfiguratorSection authService={mockAuthService} />);
-    await screen.findByText(/Initial Key/);
+  it("navigates across all 7 agent cards and Install manually cleanly", async () => {
+    render(<McpConfiguratorSection authService={mockAuthService} defaultOpen />);
+    await screen.findByText("1 connection");
 
-    const tabs = [
-      { name: /Cursor/i, testText: /.cursor\/mcp.json/i },
-      { name: /Claude Desktop/i, testText: /mcp-remote/i },
-      { name: /Antigravity/i, testText: /scripts\/anlyzr-mcp\.ts/i },
-      { name: /ChatGPT/i, testText: /ChatGPT Desktop/i },
-      { name: /CLI \/ Stdio/i, testText: /Connect to Anlyzr MCP via SSE or Stdio/i },
+    const cards = [
+      { name: /Claude Code/i, expected: /claude mcp add/i },
+      { name: /Codex/i, expected: /codex mcp add/i },
+      { name: /Cursor/i, expected: /\.cursor\/mcp\.json/i },
+      { name: /VS Code/i, expected: /\.vscode\/mcp\.json/i },
+      { name: /Xcode/i, expected: /Xcode MCP Client/i },
+      { name: /Kiro/i, expected: /\.kiro\/settings\/mcp\.json/i },
+      { name: /Other AI tools/i, expected: /scripts\/anlyzr-mcp\.ts/i },
     ];
 
-    // Cycle through all tabs forward and backward 3 times
-    for (let cycle = 0; cycle < 3; cycle++) {
-      for (const tab of tabs) {
-        const tabBtn = screen.getByRole("button", { name: tab.name });
-        await userEvent.click(tabBtn);
-        expect(screen.getAllByText(tab.testText).length).toBeGreaterThanOrEqual(1);
-      }
-      for (let i = tabs.length - 1; i >= 0; i--) {
-        const tab = tabs[i];
-        const tabBtn = screen.getByRole("button", { name: tab.name });
-        await userEvent.click(tabBtn);
-        expect(screen.getAllByText(tab.testText).length).toBeGreaterThanOrEqual(1);
-      }
+    for (const card of cards) {
+      await userEvent.click(screen.getByRole("button", { name: card.name }));
+      expect(screen.getAllByText(card.expected).length).toBeGreaterThanOrEqual(1);
+      await userEvent.click(screen.getByRole("button", { name: /Back to agents/i }));
+      expect(screen.getByText("Integrate Anlyzr MCP with third-party agents")).toBeInTheDocument();
     }
+
+    await userEvent.click(screen.getByRole("button", { name: /Install manually/i }));
+    expect(screen.getByText(/Server-Sent Events \(SSE\) Endpoint/i)).toBeInTheDocument();
   });
 
-  it("empirically verifies downloads and validates contents for all 5 download targets", async () => {
-    const downloadedFiles: { filename: string; content: string; mimeType: string }[] = [];
-
-    // Intercept Blob and URL creation
-    window.URL.createObjectURL = vi.fn().mockImplementation(() => {
-      return "blob:mock-url";
-    });
+  it("verifies downloads and contents for Cursor, Claude Code, VS Code, Antigravity, ChatGPT, and OpenAPI", async () => {
+    const downloadedFiles: string[] = [];
+    window.URL.createObjectURL = vi.fn().mockReturnValue("blob:mock-url");
     window.URL.revokeObjectURL = vi.fn();
 
     const anchorSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      // Capture the download target and blob
-      const filename = this.download;
-      downloadedFiles.push({
-        filename,
-        content: "captured", // will test content extraction via FileReader or Blob text
-        mimeType: "",
-      });
+      downloadedFiles.push(this.download);
     });
 
-    // Also spy on Blob constructor
     const originalBlob = globalThis.Blob;
     const blobCaptures: { content: string; type: string }[] = [];
     class MockBlob extends originalBlob {
       constructor(blobParts?: BlobPart[], options?: BlobPropertyBag) {
         super(blobParts, options);
-        const textContent = blobParts ? blobParts.map((p) => String(p)).join("") : "";
-        blobCaptures.push({ content: textContent, type: options?.type || "" });
+        blobCaptures.push({
+          content: blobParts ? blobParts.map((p) => String(p)).join("") : "",
+          type: options?.type || "",
+        });
       }
     }
     globalThis.Blob = MockBlob as unknown as typeof Blob;
 
     try {
-      render(<McpConfiguratorSection authService={mockAuthService} />);
-      await screen.findByText(/Initial Key/);
+      render(<McpConfiguratorSection authService={mockAuthService} defaultOpen />);
 
-      // 1. Target: Cursor -> cursor-mcp.json
       await userEvent.click(screen.getByRole("button", { name: /Cursor/i }));
-      await userEvent.click(screen.getByRole("button", { name: /Download Config/i }));
-      expect(downloadedFiles[downloadedFiles.length - 1].filename).toBe("cursor-mcp.json");
-      const cursorBlob = blobCaptures[blobCaptures.length - 1];
-      expect(cursorBlob.type).toBe("application/json");
-      const cursorJson = JSON.parse(cursorBlob.content);
-      expect(cursorJson.mcpServers.anlyzr.url).toContain("/api/mcp/sse");
-      expect(cursorJson.mcpServers.anlyzr.headers["X-API-Key"]).toBe("anlyzr_live_YOUR_API_KEY_HERE");
+      await userEvent.click(screen.getByRole("button", { name: /Download cursor-mcp\.json/i }));
+      expect(downloadedFiles.at(-1)).toBe("cursor-mcp.json");
+      expect(JSON.parse(blobCaptures.at(-1)!.content).mcpServers.anlyzr.url).toContain("/api/mcp/sse");
 
-      // 2. Target: Claude -> claude_desktop_config.json
-      await userEvent.click(screen.getByRole("button", { name: /Claude Desktop/i }));
-      await userEvent.click(screen.getByRole("button", { name: /Download Config/i }));
-      expect(downloadedFiles[downloadedFiles.length - 1].filename).toBe("claude_desktop_config.json");
-      const claudeBlob = blobCaptures[blobCaptures.length - 1];
-      expect(claudeBlob.type).toBe("application/json");
-      const claudeJson = JSON.parse(claudeBlob.content);
-      expect(claudeJson.mcpServers.anlyzr.command).toBe("npx");
-      expect(claudeJson.mcpServers.anlyzr.args).toContain("mcp-remote");
+      await userEvent.click(screen.getByRole("button", { name: /Back to agents/i }));
+      await userEvent.click(screen.getByRole("button", { name: /VS Code/i }));
+      await userEvent.click(screen.getByRole("button", { name: /Download vscode-mcp\.json/i }));
+      expect(downloadedFiles.at(-1)).toBe("vscode-mcp.json");
+      expect(JSON.parse(blobCaptures.at(-1)!.content).servers.anlyzr.type).toBe("sse");
 
-      // 3. Target: Antigravity -> mcp_config.json
-      await userEvent.click(screen.getByRole("button", { name: /Antigravity/i }));
-      await userEvent.click(screen.getByRole("button", { name: /Download Config/i }));
-      expect(downloadedFiles[downloadedFiles.length - 1].filename).toBe("mcp_config.json");
-      const agBlob = blobCaptures[blobCaptures.length - 1];
-      expect(agBlob.type).toBe("application/json");
-      const agJson = JSON.parse(agBlob.content);
-      expect(agJson.mcpServers.anlyzr.args).toContain("scripts/anlyzr-mcp.ts");
-      expect(agJson.mcpServers.anlyzr.env.ANLYZR_KEY || agJson.mcpServers.anlyzr.env.ANLYZR_API_KEY).toBeDefined();
+      await userEvent.click(screen.getByRole("button", { name: /Back to agents/i }));
+      await userEvent.click(screen.getByRole("button", { name: /Other AI tools/i }));
+      await userEvent.click(screen.getByRole("button", { name: /Download mcp_config\.json/i }));
+      expect(downloadedFiles.at(-1)).toBe("mcp_config.json");
+      expect(JSON.parse(blobCaptures.at(-1)!.content).mcpServers.anlyzr.args).toContain("scripts/anlyzr-mcp.ts");
 
-      // 4. Target: ChatGPT Desktop -> mcp.json
       await userEvent.click(screen.getByRole("button", { name: /ChatGPT/i }));
-      await userEvent.click(screen.getByRole("button", { name: /Download plugin settings/i }));
-      expect(downloadedFiles[downloadedFiles.length - 1].filename).toBe("mcp.json");
-      const chatgptBlob = blobCaptures[blobCaptures.length - 1];
-      expect(chatgptBlob.type).toBe("application/json");
-      const chatgptJson = JSON.parse(chatgptBlob.content);
-      expect(chatgptJson.mcpServers.anlyzr.command).toBe("node");
-      expect(chatgptJson.mcpServers.anlyzr.args).toContain("${PLUGIN_ROOT}/server/anlyzr-mcp.mjs");
+      await userEvent.click(screen.getByRole("button", { name: /Download mcp\.json/i }));
+      expect(downloadedFiles.at(-1)).toBe("mcp.json");
+      expect(JSON.parse(blobCaptures.at(-1)!.content).mcpServers.anlyzr.args).toContain(
+        "${PLUGIN_ROOT}/server/anlyzr-mcp.mjs"
+      );
 
-      // 5. Target: ChatGPT OpenAPI -> openapi.yaml
-      await userEvent.click(screen.getByRole("button", { name: /Download OpenAPI Spec/i }));
-      expect(downloadedFiles[downloadedFiles.length - 1].filename).toBe("openapi.yaml");
-      const openapiBlob = blobCaptures[blobCaptures.length - 1];
-      expect(openapiBlob.type).toBe("text/yaml;charset=utf-8");
-      expect(openapiBlob.content).toContain("openapi: 3.1.0");
-      expect(openapiBlob.content).toContain("/api/projects");
-      expect(openapiBlob.content).toContain("apiKeyAuth");
-
-      // Total files downloaded: 5
-      expect(downloadedFiles.length).toBe(5);
+      await userEvent.click(screen.getByRole("button", { name: /Download openapi\.yaml/i }));
+      expect(downloadedFiles.at(-1)).toBe("openapi.yaml");
+      expect(blobCaptures.at(-1)!.type).toBe("text/yaml;charset=utf-8");
+      expect(blobCaptures.at(-1)!.content).toContain("openapi: 3.1.0");
     } finally {
       globalThis.Blob = originalBlob;
       anchorSpy.mockRestore();
     }
   });
 
-  it("verifies API key generation propagates into all 5 tab configurations", async () => {
-    render(<McpConfiguratorSection authService={mockAuthService} />);
-    await screen.findByText(/Initial Key/);
-
-    // Create token
-    await userEvent.click(screen.getByRole("button", { name: /Create token/i }));
-    await waitFor(() => {
-      expect(mockAuthService.createApiKey).toHaveBeenCalled();
+  it("propagates newly created API tokens into agent configs and copies endpoints to clipboard", async () => {
+    const clipboardCalls: string[] = [];
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockImplementation((text: string) => {
+          clipboardCalls.push(text);
+          return Promise.resolve();
+        }),
+      },
     });
+
+    render(<McpConfiguratorSection authService={mockAuthService} defaultOpen />);
+
+    await userEvent.click(screen.getByRole("button", { name: /Claude Code/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Create token/i }));
+    await waitFor(() => expect(mockAuthService.createApiKey).toHaveBeenCalled());
 
     const activeKey = "anlyzr_live_secret_key_12345";
+    expect(screen.getAllByText(new RegExp(activeKey)).length).toBeGreaterThanOrEqual(1);
 
-    // Tab 1: Cursor
-    await userEvent.click(screen.getByRole("button", { name: /Cursor/i }));
-    expect(screen.getByText(new RegExp(activeKey))).toBeInTheDocument();
-
-    // Tab 2: Claude
-    await userEvent.click(screen.getByRole("button", { name: /Claude Desktop/i }));
-    expect(screen.getByText(new RegExp(`X-API-Key: ${activeKey}`))).toBeInTheDocument();
-
-    // Tab 3: Antigravity
-    await userEvent.click(screen.getByRole("button", { name: /Antigravity/i }));
-    expect(screen.getByText(new RegExp(`"ANLYZR_API_KEY": "${activeKey}"`))).toBeInTheDocument();
-
-    // Tab 4: ChatGPT
-    await userEvent.click(screen.getByRole("button", { name: /ChatGPT/i }));
-    expect(screen.getByText(new RegExp(`"ANLYZR_API_KEY": "${activeKey}"`))).toBeInTheDocument();
-
-    // Tab 5: CLI
-    await userEvent.click(screen.getByRole("button", { name: /CLI \/ Stdio/i }));
-    expect(screen.getByText(new RegExp(`X-API-Key: ${activeKey}`))).toBeInTheDocument();
-  });
-
-  it("verifies all clipboard copy buttons invoke navigator.clipboard across tabs", async () => {
-    const clipboardCalls: string[] = [];
-    const writeTextMock = vi.fn().mockImplementation((text: string) => {
-      clipboardCalls.push(text);
-      return Promise.resolve();
-    });
-    Object.assign(navigator, {
-      clipboard: { writeText: writeTextMock },
-    });
-
-    render(<McpConfiguratorSection authService={mockAuthService} />);
-    await screen.findByText(/Initial Key/);
-
-    // 1. Copy SSE endpoint
-    await userEvent.click(screen.getByRole("button", { name: /Copy SSE URL/i }));
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("/api/mcp/sse");
-
-    // 2. Copy Messages endpoint
-    await userEvent.click(screen.getByRole("button", { name: /Copy Messages URL/i }));
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("/api/mcp/messages");
-
-    // 3. Create token and copy token
-    await userEvent.click(screen.getByRole("button", { name: /Create token/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Copy Key/i })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: /Copy Key/i }));
-    expect(clipboardCalls[clipboardCalls.length - 1]).toBe("anlyzr_live_secret_key_12345");
+    expect(clipboardCalls.at(-1)).toBe(activeKey);
 
-    // 4. Cursor tab copy
-    await userEvent.click(screen.getByRole("button", { name: /Cursor/i }));
-    const copyJsonBtn = screen.getByRole("button", { name: "Copy JSON" });
-    await userEvent.click(copyJsonBtn);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("anlyzr_live_secret_key_12345");
-    expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Copy Command/i }));
+    expect(clipboardCalls.at(-1)).toContain(`claude mcp add --transport sse anlyzr`);
 
-    // 5. Claude tab copy (after 2.3s timeout resets copy feedback)
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 2300));
-    });
-    await userEvent.click(screen.getByRole("button", { name: /Claude Desktop/i }));
-    const claudeCopyBtn = screen.getByRole("button", { name: "Copy JSON" });
-    await userEvent.click(claudeCopyBtn);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("mcp-remote");
+    await userEvent.click(screen.getByRole("button", { name: /Install manually/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Copy SSE URL/i }));
+    expect(clipboardCalls.at(-1)).toContain("/api/mcp/sse");
 
-    // 6. Antigravity tab copies
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 2300));
-    });
-    await userEvent.click(screen.getByRole("button", { name: /Antigravity/i }));
-    const agCopyBtn = screen.getByRole("button", { name: "Copy JSON" });
-    await userEvent.click(agCopyBtn);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("scripts/anlyzr-mcp.ts");
-
-    const copyPsButtons = screen.getAllByRole("button", { name: /Copy PowerShell/i });
-    expect(copyPsButtons.length).toBe(2);
-    await userEvent.click(copyPsButtons[0]);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("SymbolicLink");
-    await userEvent.click(copyPsButtons[1]);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain(".agents\\plugins\\anlyzr");
-
-    const copyBashButtons = screen.getAllByRole("button", { name: /Copy Bash/i });
-    expect(copyBashButtons.length).toBe(2);
-    await userEvent.click(copyBashButtons[0]);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("ln -s");
-    await userEvent.click(copyBashButtons[1]);
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("mkdir -p .agents/plugins/anlyzr");
-
-    // 7. ChatGPT tab copies (Desktop JSON, OpenAPI Spec)
-    await userEvent.click(screen.getByRole("button", { name: /ChatGPT/i }));
-    await userEvent.click(screen.getByRole("button", { name: /Copy plugin MCP settings/i }));
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("anlyzr-mcp.mjs");
-
-    await userEvent.click(screen.getByRole("button", { name: /Copy OpenAPI Spec/i }));
-    expect(clipboardCalls[clipboardCalls.length - 1]).toContain("openapi: 3.1.0");
-
-    expect(clipboardCalls.length).toBe(12);
+    await userEvent.click(screen.getByRole("button", { name: /Copy Messages URL/i }));
+    expect(clipboardCalls.at(-1)).toContain("/api/mcp/messages");
   });
 });

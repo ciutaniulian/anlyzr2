@@ -7,6 +7,7 @@ import type { Route } from "../routes";
 import { Sidebar } from "./Sidebar";
 import { TopStrip } from "./TopStrip";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { SettingsIntegrationsDrawer } from "../../features/settings/components/IntegrationsDrawer";
 
 interface AppShellProps {
   route: Route;
@@ -17,6 +18,7 @@ interface AppShellProps {
   onNavigate: (path: string) => void;
   onCommandOpen: () => void;
   onNewProject: () => void;
+  onShortcutsOpen?: () => void;
   children: ReactNode;
 }
 
@@ -29,9 +31,11 @@ export function AppShell({
   onNavigate,
   onCommandOpen,
   onNewProject,
+  onShortcutsOpen,
   children,
 }: AppShellProps) {
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia?.("(max-width: 1024px)").matches ?? false);
   const navRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -91,15 +95,6 @@ export function AppShell({
 
   return (
     <>
-      <div className="ambient-background-canvas" aria-hidden="true">
-        <div className="ambient-orb orb-1" />
-        <div className="ambient-orb orb-2" />
-        <div className="ambient-orb orb-3" />
-        <div className="ambient-orb orb-4" />
-        <div className="ambient-orb orb-5" />
-        <div className="ambient-grid-pattern" />
-      </div>
-
       <div className="app-shell">
 
       <Sidebar
@@ -114,6 +109,10 @@ export function AppShell({
         onCommandOpen={() => {
           setIsNavOpen(false);
           onCommandOpen();
+        }}
+        onOpenIntegrations={() => {
+          setIsNavOpen(false);
+          setIsIntegrationsOpen(true);
         }}
         onNavigate={(path) => {
           setIsNavOpen(false);
@@ -138,6 +137,7 @@ export function AppShell({
           onCommand={onCommandOpen}
           onCreate={onNewProject}
           onNavigate={onNavigate}
+          onShortcuts={onShortcutsOpen}
         />
 
         {children}
@@ -146,6 +146,15 @@ export function AppShell({
       {isDrawerOpen && (
         <button ref={closeRef} type="button" className="nav-scrim" aria-label="Close navigation" onClick={() => setIsNavOpen(false)} />
       )}
+
+      <SettingsIntegrationsDrawer
+        isOpen={isIntegrationsOpen}
+        onClose={() => setIsIntegrationsOpen(false)}
+        onOpenFullSettings={() => {
+          setIsIntegrationsOpen(false);
+          onNavigate("/settings");
+        }}
+      />
     </div>
   </>
 );

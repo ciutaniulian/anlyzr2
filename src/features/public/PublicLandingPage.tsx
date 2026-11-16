@@ -50,7 +50,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     if (isAuthenticated) {
       onNavigate("/projects");
     } else {
-      onNavigate(pendingDraft ? "/register" : "/onboarding");
+      onNavigate("/register");
     }
   }
 

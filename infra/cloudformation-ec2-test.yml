@@ -7,8 +7,8 @@ Parameters:
     AllowedPattern: "[a-z][a-z0-9-]{2,24}"
   InstanceType:
     Type: String
-    Default: t4g.medium
-    AllowedValues: [t4g.medium]
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.medium]
     Description: ARM64 only; build images with linux/arm64.
   AmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
@@ -18,6 +18,12 @@ Parameters:
   SubnetId:
     Type: AWS::EC2::Subnet::Id
     Description: Public subnet with internet gateway, no NAT gateway.
+  GitHubRepo:
+    Type: String
+    Default: "ciutaniulian/anlyzr2"
+    Description: Optional owner/repo for GitHub Actions OIDC deploy role (requires token.actions.githubusercontent.com OIDC provider in IAM).
+Conditions:
+  HasGitHubRepo: !Not [!Equals [!Ref GitHubRepo, ""]]
 Resources:
   BackupBucket:
     Type: AWS::S3::Bucket
@@ -103,13 +109,21 @@ Resources:
                 Action: bedrock:InvokeModel
                 Resource:
                   - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-3-5-haiku-20241022-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/eu.amazon.nova-lite-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/eu.amazon.nova-micro-v1:0"
                   - !Sub "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"
                   - !Sub "arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"
                   - !Sub "arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:eu-*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:eu-*::foundation-model/amazon.nova-lite-v1:0"
+                  - !Sub "arn:${AWS::Partition}:bedrock:eu-*::foundation-model/amazon.nova-micro-v1:0"
               - Sid: ResearchModel
                 Effect: Allow
                 Action: bedrock-mantle:CreateInference
-                Resource: !Sub "arn:${AWS::Partition}:bedrock-mantle:${AWS::Region}:${AWS::AccountId}:project/default"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock-mantle:${AWS::Region}:${AWS::AccountId}:project/default"
+                  - !Sub "arn:${AWS::Partition}:bedrock-mantle:us-east-1:${AWS::AccountId}:project/default"
                 Condition:
                   StringEquals:
                     bedrock-mantle:Model: openai.gpt-5.4
@@ -119,7 +133,7 @@ Resources:
                 Resource: "*"
                 Condition:
                   StringEquals:
-                    aws:RequestedRegion: !Ref AWS::Region
+                    aws:RequestedRegion: [!Ref AWS::Region, us-east-1]
               - Sid: DenyExternalFetch
                 Effect: Deny
                 Action: bedrock-websearch:ExternalWebAccess
@@ -127,7 +141,9 @@ Resources:
               - Sid: ApplicationParameters
                 Effect: Allow
                 Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test/*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test/*"
               - Sid: DecryptApplicationParameters
                 Effect: Allow
                 Action: kms:Decrypt
@@ -157,14 +173,66 @@ Resources:
                 Effect: Allow
                 Action: ecr:GetAuthorizationToken
                 Resource: "*"
-              - Sid: EcrPull
+              - Sid: EcrPullAndPush
                 Effect: Allow
-                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:PutImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
                 Resource: [!GetAtt BackendRepository.Arn, !GetAtt FrontendRepository.Arn]
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
       Roles: [!Ref InstanceRole]
+  GitHubActionsDeployRole:
+    Type: AWS::IAM::Role
+    Condition: HasGitHubRepo
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: GitHubActionsEcrAndSsmDeploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrAuth
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPush
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: [!GetAtt BackendRepository.Arn, !GetAtt FrontendRepository.Arn]
+              - Sid: SsmDeploy
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppInstance}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
+              - Sid: SsmStatus
+                Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:*"
   InstanceSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -200,6 +268,13 @@ Resources:
         Fn::Base64: !Sub |
           #!/bin/bash
           set -euo pipefail
+          if [ ! -f /swapfile ]; then
+            fallocate -l 4G /swapfile
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+          fi
           dnf update -y
           dnf install -y docker git python3-pip iptables-services
           systemctl enable --now docker
@@ -216,6 +291,9 @@ Resources:
           BACKUP_S3_BUCKET=${BackupBucket}
           BACKEND_IMAGE=${BackendRepository.RepositoryUri}:REPLACE_TAG
           FRONTEND_IMAGE=${FrontendRepository.RepositoryUri}:REPLACE_TAG
+          ANLYZR_BOARD_BEDROCK_MODEL=eu.amazon.nova-lite-v1:0
+          ANLYZR_BOARD_BEDROCK_FALLBACK_MODELS=eu.amazon.nova-micro-v1:0
+          ANLYZR_RESEARCH_BEDROCK_REGION=us-east-1
           ANLYZR_AI_MAX_CALLS=200
           ANLYZR_AI_MAX_CONCURRENT_CALLS=2
           ENV
@@ -232,3 +310,6 @@ Outputs:
     Value: !GetAtt FrontendRepository.RepositoryUri
   InstanceRoleArn:
     Value: !GetAtt InstanceRole.Arn
+  GitHubActionsDeployRoleArn:
+    Condition: HasGitHubRepo
+    Value: !GetAtt GitHubActionsDeployRole.Arn

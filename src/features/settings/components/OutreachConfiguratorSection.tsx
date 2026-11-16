@@ -60,7 +60,7 @@ export function OutreachConfiguratorSection() {
           <div>
             <h2 style={{ margin: 0, fontSize: "16px" }}>Email Outreach & Dispatcher</h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Campaign dispatch provider, rate limiting, and delivery mechanics
+              Managed outbound delivery via Amazon SES (SMTP, $0.10 / 1,000 emails), rate limiting, and delivery mechanics
             </span>
           </div>
         </div>
@@ -101,7 +101,9 @@ export function OutreachConfiguratorSection() {
           <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--muted)", fontSize: "12px", marginBottom: "4px" }}>
             <Zap size={14} /> Active Provider
           </div>
-          <strong style={{ fontSize: "15px", textTransform: "uppercase" }}>{status?.provider || "console"}</strong>
+          <strong style={{ fontSize: "15px", textTransform: status?.provider === "smtp" ? "none" : "uppercase" }}>
+            {status?.provider === "smtp" ? "Amazon SES (SMTP)" : status?.provider || "console"}
+          </strong>
         </div>
 
         <div style={{ background: "var(--surface, rgba(255,255,255,0.02))", padding: "14px", borderRadius: "10px", border: "1px solid var(--border)" }}>

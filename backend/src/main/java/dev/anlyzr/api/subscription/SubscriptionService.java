@@ -14,7 +14,11 @@ import dev.anlyzr.domain.subscription.SubscriptionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Set;
@@ -42,6 +46,8 @@ public class SubscriptionService {
     private jakarta.persistence.EntityManager entityManager;
     private final dev.anlyzr.domain.subscription.StripeEventRepository stripeEventRepository;
     private final OperationalAuditService audit;
+    private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate requiresNewTransaction;
 
     @org.springframework.beans.factory.annotation.Autowired
     public SubscriptionService(
@@ -50,7 +56,8 @@ public class SubscriptionService {
             EmailProperties emailProperties,
             ObjectMapper objectMapper,
             dev.anlyzr.domain.subscription.StripeEventRepository stripeEventRepository,
-            OperationalAuditService audit
+            OperationalAuditService audit,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) PlatformTransactionManager transactionManager
     ) {
         this.subscriptionRepository = subscriptionRepository;
         this.stripeProperties = stripeProperties;
@@ -58,12 +65,31 @@ public class SubscriptionService {
         this.objectMapper = objectMapper;
         this.stripeEventRepository = stripeEventRepository;
         this.audit = audit;
+        if (transactionManager != null) {
+            this.transactionTemplate = new TransactionTemplate(transactionManager);
+            this.requiresNewTransaction = new TransactionTemplate(transactionManager);
+            this.requiresNewTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        } else {
+            this.transactionTemplate = null;
+            this.requiresNewTransaction = null;
+        }
 
         if (stripeProperties.isMock()) {
             this.stripeClient = new MockStripeClient();
         } else {
             this.stripeClient = new ProductionStripeClient(stripeProperties, objectMapper);
         }
+    }
+
+    public SubscriptionService(
+            SubscriptionRepository subscriptionRepository,
+            StripeProperties stripeProperties,
+            EmailProperties emailProperties,
+            ObjectMapper objectMapper,
+            dev.anlyzr.domain.subscription.StripeEventRepository stripeEventRepository,
+            OperationalAuditService audit
+    ) {
+        this(subscriptionRepository, stripeProperties, emailProperties, objectMapper, stripeEventRepository, audit, null);
     }
 
     // Constructor for testing or custom client injection
@@ -82,6 +108,8 @@ public class SubscriptionService {
         this.stripeClient = stripeClient;
         this.stripeEventRepository = stripeEventRepository;
         this.audit = null;
+        this.transactionTemplate = null;
+        this.requiresNewTransaction = null;
     }
 
     private Subscription lockedSubscription(String userId) {
@@ -160,7 +188,7 @@ public class SubscriptionService {
         return stripeClient.createCustomerPortalSession(customerId, returnUrl);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean processWebhook(String rawPayload, String signatureHeader) {
         requireBillingEnabled();
         if (!stripeClient.verifyWebhookSignature(rawPayload, signatureHeader)) {
@@ -194,16 +222,8 @@ public class SubscriptionService {
             return true;
         }
 
-        dev.anlyzr.domain.subscription.StripeEventRecord record = existingOpt.orElseGet(() -> {
-            dev.anlyzr.domain.subscription.StripeEventRecord r = new dev.anlyzr.domain.subscription.StripeEventRecord();
-            r.setId(eventId);
-            r.setEventType(eventType);
-            return r;
-        });
-        record.setStatus("PROCESSING");
-        record.setErrorMessage(null);
         try {
-            stripeEventRepository.save(record);
+            persistWebhookProcessing(eventId, eventType);
         } catch (Exception e) {
             // If another instance inserted concurrently, check if already completed
             log.debug("Concurrent insertion detected for event {}: {}", eventId, e.getMessage());
@@ -216,32 +236,102 @@ public class SubscriptionService {
         log.info("Processing Stripe event {} of type {}", eventId, eventType);
 
         try {
-            switch (eventType) {
-                case "checkout.session.completed" -> handleCheckoutSessionCompleted(dataObject);
-                case "customer.subscription.created", "customer.subscription.updated" -> handleSubscriptionUpdated(dataObject);
-                case "customer.subscription.deleted" -> handleSubscriptionDeleted(dataObject);
-                default -> log.debug("Unhandled Stripe webhook event type: {}", eventType);
-            }
+            executeInTransaction(() -> {
+                switch (eventType) {
+                    case "checkout.session.completed" -> handleCheckoutSessionCompleted(dataObject);
+                    case "customer.subscription.created", "customer.subscription.updated" -> handleSubscriptionUpdated(dataObject);
+                    case "customer.subscription.deleted" -> handleSubscriptionDeleted(dataObject);
+                    default -> log.debug("Unhandled Stripe webhook event type: {}", eventType);
+                }
+            });
 
-            record.setStatus("COMPLETED");
-            record.setProcessedAt(java.time.Instant.now());
-            stripeEventRepository.save(record);
+            persistWebhookCompleted(eventId, eventType);
             return true;
         } catch (IllegalArgumentException e) {
-            record.setStatus("FAILED");
-            record.setErrorMessage(e.getMessage());
-            stripeEventRepository.save(record);
+            persistWebhookFailure(eventId, eventType, e.getMessage() != null ? e.getMessage() : e.toString());
             throw e;
         } catch (Exception e) {
-            record.setStatus("FAILED");
-            record.setErrorMessage(e.getMessage());
-            stripeEventRepository.save(record);
+            persistWebhookFailure(eventId, eventType, e.getMessage() != null ? e.getMessage() : e.toString());
             log.error("Error processing Stripe webhook: {}", e.getMessage(), e);
             throw new RuntimeException("Error processing Stripe webhook: " + e.getMessage(), e);
         }
     }
 
-    private void handleCheckoutSessionCompleted(JsonNode sessionObj) {
+    private void executeInTransaction(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
+    }
+
+    private void persistWebhookProcessing(String eventId, String eventType) {
+        if (eventId == null || eventId.isBlank()) return;
+        Runnable write = () -> {
+            dev.anlyzr.domain.subscription.StripeEventRecord r = stripeEventRepository.findById(eventId).orElseGet(() -> {
+                dev.anlyzr.domain.subscription.StripeEventRecord newRec = new dev.anlyzr.domain.subscription.StripeEventRecord();
+                newRec.setId(eventId);
+                newRec.setEventType(eventType);
+                return newRec;
+            });
+            r.setStatus("PROCESSING");
+            r.setErrorMessage(null);
+            stripeEventRepository.saveAndFlush(r);
+        };
+        if (requiresNewTransaction != null) {
+            requiresNewTransaction.executeWithoutResult(status -> write.run());
+        } else {
+            write.run();
+        }
+    }
+
+    private void persistWebhookCompleted(String eventId, String eventType) {
+        if (eventId == null || eventId.isBlank()) return;
+        Runnable write = () -> {
+            dev.anlyzr.domain.subscription.StripeEventRecord r = stripeEventRepository.findById(eventId).orElseGet(() -> {
+                dev.anlyzr.domain.subscription.StripeEventRecord newRec = new dev.anlyzr.domain.subscription.StripeEventRecord();
+                newRec.setId(eventId);
+                newRec.setEventType(eventType);
+                return newRec;
+            });
+            r.setStatus("COMPLETED");
+            r.setErrorMessage(null);
+            r.setProcessedAt(java.time.Instant.now());
+            stripeEventRepository.saveAndFlush(r);
+        };
+        if (requiresNewTransaction != null) {
+            requiresNewTransaction.executeWithoutResult(status -> write.run());
+        } else {
+            write.run();
+        }
+    }
+
+    private void persistWebhookFailure(String eventId, String eventType, String errorMessage) {
+        if (eventId == null || eventId.isBlank()) return;
+        String finalError = (errorMessage != null && !errorMessage.isBlank())
+                ? errorMessage
+                : "Unknown error during webhook processing";
+        Runnable write = () -> {
+            dev.anlyzr.domain.subscription.StripeEventRecord r = stripeEventRepository.findById(eventId).orElseGet(() -> {
+                dev.anlyzr.domain.subscription.StripeEventRecord newRec = new dev.anlyzr.domain.subscription.StripeEventRecord();
+                newRec.setId(eventId);
+                newRec.setEventType(eventType);
+                return newRec;
+            });
+            r.setStatus("FAILED");
+            r.setErrorMessage(finalError);
+            r.setProcessedAt(java.time.Instant.now());
+            stripeEventRepository.saveAndFlush(r);
+        };
+        if (requiresNewTransaction != null) {
+            requiresNewTransaction.executeWithoutResult(status -> write.run());
+        } else {
+            write.run();
+        }
+    }
+
+    @Transactional
+    public void handleCheckoutSessionCompleted(JsonNode sessionObj) {
         String userId = sessionObj.path("client_reference_id").asText();
         if (userId == null || userId.isBlank()) {
             userId = sessionObj.path("metadata").path("userId").asText();
@@ -260,7 +350,8 @@ public class SubscriptionService {
         applyTierUpdate(userId, tier, interval, customerId, subscriptionId, "active");
     }
 
-    private void handleSubscriptionUpdated(JsonNode subscriptionObj) {
+    @Transactional
+    public void handleSubscriptionUpdated(JsonNode subscriptionObj) {
         String userId = subscriptionObj.path("metadata").path("userId").asText();
         String customerId = subscriptionObj.path("customer").asText(null);
         String subId = subscriptionObj.path("id").asText(null);
@@ -296,7 +387,8 @@ public class SubscriptionService {
         applyTierUpdate(userId, tier, interval, customerId, subId, status);
     }
 
-    private void handleSubscriptionDeleted(JsonNode subscriptionObj) {
+    @Transactional
+    public void handleSubscriptionDeleted(JsonNode subscriptionObj) {
         String userId = subscriptionObj.path("metadata").path("userId").asText();
         String customerId = subscriptionObj.path("customer").asText(null);
         String subId = subscriptionObj.path("id").asText(null);
@@ -358,11 +450,13 @@ public class SubscriptionService {
         subscriptionRepository.save(sub);
     }
 
-    private void applyTierUpdate(String userId, String tier, String interval) {
+    @Transactional
+    public void applyTierUpdate(String userId, String tier, String interval) {
         applyTierUpdate(userId, tier, interval, null, null, "active");
     }
 
-    private void applyTierUpdate(String userId, String tier, String interval, String customerId, String subscriptionId, String stripeStatus) {
+    @Transactional
+    public void applyTierUpdate(String userId, String tier, String interval, String customerId, String subscriptionId, String stripeStatus) {
         String normalizedTier = tier != null ? tier.toLowerCase().trim() : "free";
         String normalizedInterval = interval != null ? interval.toLowerCase().trim() : "monthly";
 

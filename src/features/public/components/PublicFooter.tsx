@@ -117,7 +117,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({ onNavigate }) => {
           <div>
             <strong>1. Pure Client-Side Draft Storage</strong>
             <p style={{ margin: "4px 0 0", color: "#6e6e73" }}>
-              Unauthenticated draft ideas typed into the hero teaser or onboarding form live strictly in browser localStorage and sessionStorage. No backend records or drafts are persisted without authentication.
+              Unauthenticated draft ideas typed into the hero teaser or project creator form live strictly in browser localStorage and sessionStorage. No backend records or drafts are persisted without authentication.
             </p>
           </div>
           <div>
@@ -291,7 +291,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({ onNavigate }) => {
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate("/onboarding")}
+                  onClick={() => onNavigate("/projects")}
                   className="apple-btn-text"
                   style={{ padding: 0, fontSize: "12.5px" }}
                 >

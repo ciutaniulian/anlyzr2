@@ -1,11 +1,18 @@
-import { Beaker, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, Beaker, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { DataProvenanceBadge } from "../../components/ui/ProvenanceBadge";
+import { buildEightDimensionCertaintyBaseline } from "../../domain/certainty";
 import type { BusinessMetric, BusinessProject } from "../../domain/project";
 import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { CreateMarketingIterationPayload } from "../../services/contracts";
+import { ensureInitialSwotEntries } from "../../services/swotService";
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { DropdownSelect } from "../../components/ui/DropdownSelect";
+import {
+  getProjectPipelineStatus,
+  setPipelineSectionStatus,
+} from "../workspace/initialAnalysisPipeline";
 import { SwotSection } from "./SwotSection";
 
 interface DiagnosisViewProps {
@@ -113,9 +120,145 @@ export function DiagnosisView({
     onNotice("Positioning iteration and draft experiment created. Set measurement thresholds before running the test.");
   }
 
+  const pipelineStatus = getProjectPipelineStatus(project.id);
+  const [diagnosisPendingRetry, setDiagnosisPendingRetry] = useState(
+    pipelineStatus?.diagnosis === "pending_retry"
+  );
+  const [retryingDiagnosis, setRetryingDiagnosis] = useState(false);
+  const [swotSeedNonce, setSwotSeedNonce] = useState(0);
+  const eightDimensionBaseline = buildEightDimensionCertaintyBaseline(project);
+
+  async function handleRetryDiagnosis() {
+    if (retryingDiagnosis) return;
+    setRetryingDiagnosis(true);
+    try {
+      buildEightDimensionCertaintyBaseline(project);
+      await ensureInitialSwotEntries(project);
+      setPipelineSectionStatus(project.id, "diagnosis", "completed");
+      setDiagnosisPendingRetry(false);
+      setSwotSeedNonce((n) => n + 1);
+      onNotice("Diagnosis certainty baseline and SWOT profile synthesized.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not synthesize initial diagnosis.";
+      setPipelineSectionStatus(project.id, "diagnosis", "pending_retry", msg);
+      setDiagnosisPendingRetry(true);
+      onNotice(msg);
+    } finally {
+      setRetryingDiagnosis(false);
+    }
+  }
+
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
-      <SwotSection key={project.id} project={project} canEdit={canEdit} />
+      {diagnosisPendingRetry && (
+        <section
+          className="panel"
+          role="status"
+          style={{
+            padding: "12px 16px",
+            border: "1px solid var(--warn)",
+            borderRadius: "12px",
+            background: "var(--warn-soft)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--ink)" }}>
+            <AlertTriangle size={15} color="var(--warn)" />
+            <span>
+              <strong>Pending retry:</strong>{" "}
+              {pipelineStatus?.errors.diagnosis || "Initial strategic diagnosis synthesis did not finish."}
+            </span>
+          </span>
+          <Button
+            variant="secondary"
+            icon={<RefreshCw size={13} className={retryingDiagnosis ? "spin-slow" : ""} />}
+            disabled={retryingDiagnosis}
+            onClick={() => void handleRetryDiagnosis()}
+          >
+            {retryingDiagnosis ? "Retrying..." : "Retry synthesis"}
+          </Button>
+        </section>
+      )}
+
+      {/* 8-Dimension Certainty Baseline */}
+      <section className="panel" aria-label="8-Dimension Certainty Baseline" style={{ borderRadius: "14px" }}>
+        <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>8-Dimension Certainty Baseline</h2>
+            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
+              Automatically initialized from discovery evidence. Desk Research stays capped at 70% until Real Observed behavior is recorded.
+            </span>
+          </div>
+          <span className="chip tabular" style={{ fontSize: "11px" }}>8 dimensions tracked</span>
+        </header>
+        <div
+          style={{
+            padding: "0 24px 20px 24px",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+            gap: "12px",
+          }}
+        >
+          {eightDimensionBaseline.map((dim) => (
+            <div
+              key={dim.key}
+              style={{
+                padding: "12px 14px",
+                background: "var(--surface)",
+                border: "1px solid var(--line)",
+                borderRadius: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                <strong style={{ fontSize: "13px", color: "var(--ink)" }}>{dim.label}</strong>
+                <strong className="tabular" style={{ fontSize: "14px", color: dim.score > 70 ? "var(--good)" : "var(--accent)" }}>
+                  {dim.score}%
+                </strong>
+              </div>
+              <div
+                style={{
+                  width: "100%",
+                  height: "6px",
+                  borderRadius: "999px",
+                  background: "var(--surface-strong, rgba(0,0,0,0.08))",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    transformOrigin: "left",
+                    transform: `scaleX(${Math.max(0, Math.min(1, dim.score / 100))})`,
+                    background: dim.provenance === "real_observed" ? "var(--good, #34c759)" : "var(--accent, #0071e3)",
+                    transition: "transform 0.2s ease",
+                  }}
+                />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <DataProvenanceBadge
+                  evidence={{
+                    status: dim.provenance === "real_observed" ? "verified" : "synthetic",
+                    provenance: dim.provenance,
+                  }}
+                />
+                <span className="tabular" style={{ fontSize: "11px", color: "var(--muted)" }}>
+                  {dim.evidenceCount} {dim.evidenceCount === 1 ? "signal" : "signals"}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <SwotSection key={`${project.id}-${swotSeedNonce}`} project={project} canEdit={canEdit} autoSeedBaseline />
       {/* Performance Metrics Dashboard */}
       <section className="panel" style={{ borderRadius: "14px" }}>
         <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>

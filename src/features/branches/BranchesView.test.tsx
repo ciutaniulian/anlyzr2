@@ -45,4 +45,16 @@ describe("branch promotion evidence", () => {
     await waitFor(() => expect(onPromoteBranch).toHaveBeenCalledWith(item.id,
       expect.any(String), { experimentId: experiment.id, evidenceId: evidence.id }));
   });
+
+  it("renders inline side-by-side branch comparison when 2 or more branches exist", () => {
+    const item = project();
+    expect(item.branches.length).toBeGreaterThanOrEqual(2);
+
+    render(<BranchesView project={item} isWorking={false} onCreateBranch={vi.fn()}
+      onUpdateBranch={vi.fn()} onUpdateBranchStatus={vi.fn()} onNotice={vi.fn()} />);
+
+    expect(screen.getByText("Branch comparison")).toBeInTheDocument();
+    expect(screen.getByText("Side-by-side")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Compare branches" })).toBeInTheDocument();
+  });
 });

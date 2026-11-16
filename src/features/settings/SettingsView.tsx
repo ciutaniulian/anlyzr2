@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LogOut, AlertTriangle, CreditCard, User, CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
+import { LogOut, AlertTriangle, CreditCard, User, CheckCircle2, ExternalLink, Loader2, X } from "lucide-react";
 import type { SubscriptionTier } from "../../domain/subscription";
 import type { AuthUser } from "../../domain/auth";
 import { Modal } from "../../components/ui/Modal";
@@ -8,6 +8,7 @@ import { McpConfiguratorSection } from "./components/McpConfiguratorSection";
 import { TavilyConfiguratorSection } from "./components/TavilyConfiguratorSection";
 import { OutreachConfiguratorSection } from "./components/OutreachConfiguratorSection";
 import { TeamWorkspaceSection } from "./components/TeamWorkspaceSection";
+import { IntegrationsConfigPanel } from "./components/IntegrationsDrawer";
 import { useDeploymentCapabilities } from "../../hooks/useDeploymentCapabilities";
 
 interface SettingsViewProps {
@@ -195,9 +196,10 @@ export function SettingsView({
           <button
             type="button"
             onClick={() => setCheckoutBanner(null)}
-            style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", fontWeight: 700 }}
+            aria-label="Dismiss checkout notice"
+            style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", fontWeight: 700, display: "inline-flex", alignItems: "center" }}
           >
-            ✕
+            <X size={14} />
           </button>
           {checkoutBanner.type === "unconfirmed" && onRefreshSubscription && (
             <button type="button" onClick={() => void onRefreshSubscription()}>
@@ -367,6 +369,7 @@ export function SettingsView({
           <span style={{ fontSize: "11.5px", fontWeight: 500 }}>External Market Intelligence &amp; Outreach</span>
         </summary>
         <div className="workspace-stack" style={{ marginTop: "16px", gap: "16px" }}>
+          <IntegrationsConfigPanel />
           <TavilyConfiguratorSection />
           <OutreachConfiguratorSection />
         </div>

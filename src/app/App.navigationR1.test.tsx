@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mockAuthService } from "../services/mock/authService";
@@ -30,7 +30,7 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     expect(parseRoute("/projects/proj-1/validation")).toEqual({
       name: "project",
       projectId: "proj-1",
-      tab: "board",
+      tab: "validate",
       stage: "validation",
     });
     expect(parseRoute("/projects/proj-1/verdict")).toEqual({
@@ -100,21 +100,20 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     // Wait for project to load
     expect(await screen.findByRole("heading", { name: /AI invoice reconciliation/i }, { timeout: 10000 })).toBeInTheDocument();
 
-    // 1. The project page owns the single lifecycle navigator.
-    const topLifecycleNav = screen.getByRole("navigation", { name: /Lifecycle stages/i });
+    // 1. The side panel owns the single lifecycle navigator when inside a project.
+    const sidebarNav = screen.getByLabelText("Workspace navigation");
+    const topLifecycleNav = within(sidebarNav).getByRole("navigation", { name: /Lifecycle stages/i });
     expect(topLifecycleNav).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /1\. Strategy/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /2\. Discovery/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /3\. Validation/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /4\. Verdict/i })).toBeInTheDocument();
+    expect(within(topLifecycleNav).getByRole("button", { name: /1\. Strategy/i })).toBeInTheDocument();
+    expect(within(topLifecycleNav).getByRole("button", { name: /2\. Discovery/i })).toBeInTheDocument();
+    expect(within(topLifecycleNav).getByRole("button", { name: /3\. Validation/i })).toBeInTheDocument();
+    expect(within(topLifecycleNav).getByRole("button", { name: /4\. Verdict/i })).toBeInTheDocument();
 
-    // 2. Verify 3-tier breadcrumb: Workspace > Scenarios > [Project Name] > [Active Stage Label] > [Active Sub-View Tab Label]
+    // 2. Verify condensed breadcrumb: Workspace / Projects / [Project Name]
     const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(breadcrumbNav).toHaveTextContent("Workspace");
-    expect(breadcrumbNav).toHaveTextContent("Scenarios");
+    expect(breadcrumbNav).toHaveTextContent("Projects");
     expect(breadcrumbNav).toHaveTextContent("AI invoice reconciliation");
-    expect(breadcrumbNav).toHaveTextContent("Overview & Strategy");
-    expect(breadcrumbNav).toHaveTextContent("Overview");
 
     // 3. Project sections only exposes the current focus; other tools are progressively disclosed.
     const projectSectionsNav = screen.getByRole("navigation", { name: "Project sections" });
@@ -122,6 +121,13 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     expect(projectSectionsNav).toHaveTextContent("Overview & Strategy");
     expect(projectSectionsNav).toHaveTextContent("Overview");
     expect(projectSectionsNav).not.toHaveTextContent("Discovery:");
+
+    // 4. Lifecycle stages disappear outside a project route.
+    await userEvent.click(within(sidebarNav).getByRole("button", { name: "Projects" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/projects");
+    });
+    expect(screen.queryByRole("navigation", { name: /Lifecycle stages/i })).toBeNull();
   });
 
   it("switches stages via the lifecycle navigator and reveals the current stage's tools", async () => {
@@ -137,29 +143,28 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     });
 
     const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumbNav).toHaveTextContent("Evidence & Market Discovery");
-    expect(breadcrumbNav).toHaveTextContent("Evidence");
+    expect(breadcrumbNav).toHaveTextContent("Projects");
+    expect(breadcrumbNav).toHaveTextContent("AI invoice reconciliation");
 
-    // Research stays available in the stage's More tools selector.
-    await userEvent.selectOptions(screen.getByLabelText(/More tools in Evidence & Market Discovery/i), "research");
+    // Research stays available as a stage tab button
+    const projectSectionsNav = screen.getByRole("navigation", { name: "Project sections" });
+    await userEvent.click(within(projectSectionsNav).getByRole("button", { name: "Research" }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/projects/proj-b2b/research");
     });
-    expect(breadcrumbNav).toHaveTextContent("Evidence & Market Discovery");
-    expect(breadcrumbNav).toHaveTextContent("Research");
   });
 
   it("mounts DecisionLoopRail in Stage 3 Validation & Experiments", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: /AI invoice reconciliation/i }, { timeout: 5000 });
 
-    // Click Stage 3: Validation
+    // Click Stage 3: Validation (defaults to validate as per F-02)
     const validationPill = screen.getByRole("button", { name: /3\. Validation/i });
     await userEvent.click(validationPill);
 
     await waitFor(() => {
-      expect(window.location.pathname).toBe("/projects/proj-b2b/board");
+      expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
     });
 
     // Verify DecisionLoopRail is mounted in Stage 3
@@ -171,11 +176,12 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     expect(decisionLoopRail).toHaveTextContent("Result");
     expect(decisionLoopRail).toHaveTextContent("Decision");
 
-    // Switch to Validate through the contextual tool selector.
-    await userEvent.selectOptions(screen.getByLabelText(/More tools in Validation & Experiments/i), "validate");
+    // Switch to Board through the stage tab button.
+    const projectSectionsNav = screen.getByRole("navigation", { name: "Project sections" });
+    await userEvent.click(within(projectSectionsNav).getByRole("button", { name: "Board" }));
 
     await waitFor(() => {
-      expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
+      expect(window.location.pathname).toBe("/projects/proj-b2b/board");
     });
 
     // DecisionLoopRail must remain mounted across Stage 3 sub-views
@@ -195,17 +201,16 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
     });
 
     const breadcrumbNav = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(breadcrumbNav).toHaveTextContent("Verdict & Dossier");
-    expect(breadcrumbNav).toHaveTextContent("Dossier");
+    expect(breadcrumbNav).toHaveTextContent("Projects");
+    expect(breadcrumbNav).toHaveTextContent("AI invoice reconciliation");
 
-    // Branches stays available through the contextual tool selector.
-    await userEvent.selectOptions(screen.getByLabelText(/More tools in Verdict & Dossier/i), "branches");
+    // Branches stays available through the stage tab button.
+    const projectSectionsNav = screen.getByRole("navigation", { name: "Project sections" });
+    await userEvent.click(within(projectSectionsNav).getByRole("button", { name: "Branches" }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/projects/proj-b2b/branches");
     });
-    expect(breadcrumbNav).toHaveTextContent("Verdict & Dossier");
-    expect(breadcrumbNav).toHaveTextContent("Branches");
   });
 
   it("supports Command Palette with Lifecycle Stages and Project Views", async () => {
@@ -238,10 +243,10 @@ describe("Milestone R1: Information Architecture & Navigation Consolidation", ()
       expect(window.location.pathname).toBe("/projects/proj-b2b/evidence");
     });
 
-    // Press Ctrl+3 -> Stage 3 (Validation: Board)
+    // Press Ctrl+3 -> Stage 3 (Validation: Validate)
     await userEvent.keyboard("{Control>}3{/Control}");
     await waitFor(() => {
-      expect(window.location.pathname).toBe("/projects/proj-b2b/board");
+      expect(window.location.pathname).toBe("/projects/proj-b2b/validate");
     });
 
     // Press Ctrl+4 -> Stage 4 (Verdict: Dossier)

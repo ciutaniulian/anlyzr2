@@ -23,6 +23,9 @@ output/
 test-results/
 .playwright-cli/
 .impeccable/review/
+.impeccable/critique/
+.hallmark/
+anlyzr-source.tgz
 scratch/
 brag-output/
 __pycache__/
@@ -36,3 +39,6 @@ nginx*.deb
 .agents/*.log
 .agents/*.pid
 backend/*.log
+*.log
+*.pid
+.agents/tunnel_info.json

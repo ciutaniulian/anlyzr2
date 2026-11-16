@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BusinessMetric, BusinessProject, HypothesisStatus, ProjectDraft } from "../domain/project";
+import { normalizeProject } from "../domain/projectNormalization";
 import type { BusinessCategory, IcpProfile, OutreachMessageReviewState, ProspectState } from "../domain/demand";
 import type { ExperimentStatus, ValidationLandingPage } from "../domain/experiment";
 import type {
@@ -30,24 +31,35 @@ export function useProjects(enabled = true) {
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const refreshGeneration = useRef(0);
+  const projectsRef = useRef<BusinessProject[]>([]);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
 
   const clear = useCallback(() => {
     generation.current += 1;
     refreshGeneration.current += 1;
+    projectsRef.current = [];
     setProjects([]);
     setError(null);
     setIsLoading(false);
     setIsWorking(false);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (silent?: boolean) => {
     const requestGeneration = ++refreshGeneration.current;
     const accountGeneration = generation.current;
-    setIsLoading(true);
+    if (projectsRef.current.length === 0 && !silent) {
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const loaded = await activeProjectService.listProjects();
-      if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) setProjects(loaded);
+      if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) {
+        const normalized = Array.isArray(loaded) ? loaded.map(normalizeProject) : [];
+        projectsRef.current = normalized;
+        setProjects(normalized);
+      }
     } catch (caught) {
       if (requestGeneration === refreshGeneration.current && accountGeneration === generation.current) {
         setError(caught instanceof Error ? caught.message : "Could not load projects.");
@@ -72,8 +84,11 @@ export function useProjects(enabled = true) {
       const updated = await action();
       if (actionGeneration === generation.current) {
         setProjects((items) => {
-          const exists = items.some((item) => item.id === updated.id);
-          return exists ? items.map((item) => (item.id === updated.id ? updated : item)) : [updated, ...items];
+          const normalized = normalizeProject(updated);
+          const exists = items.some((item) => item.id === normalized.id);
+          const next = exists ? items.map((item) => (item.id === normalized.id ? normalized : item)) : [normalized, ...items];
+          projectsRef.current = next;
+          return next;
         });
       }
       return updated;
@@ -127,7 +142,7 @@ export function useProjects(enabled = true) {
       perform(() => activeProjectService.recordDecision(projectId, payload)),
 
     // Research & Evidence
-    runResearch: (projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string }) =>
+    runResearch: (projectId: string, options?: { provider?: "synthetic" | "verified"; focus?: string; isInitialPipeline?: boolean }) =>
       perform(() => activeProjectService.runResearch(projectId, options)),
     addEvidence: (projectId: string, payload: AddEvidencePayload) => perform(() => activeProjectService.addEvidence(projectId, payload)),
     attachEvidenceToHypothesis: (

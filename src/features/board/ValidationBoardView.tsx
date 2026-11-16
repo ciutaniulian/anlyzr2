@@ -4,7 +4,6 @@ import {
   Clock,
   HelpCircle,
   Loader2,
-  Play,
   RefreshCw,
   Scale,
   ShieldAlert,
@@ -22,6 +21,10 @@ import {
 } from "../../services/http/httpValidationBoardService";
 import { demoValidationBoardService } from "../../services/mock/validationBoardService";
 import { usesMockServices } from "../../services/serviceFactory";
+import {
+  getProjectPipelineStatus,
+  setPipelineSectionStatus,
+} from "../workspace/initialAnalysisPipeline";
 
 interface ValidationBoardViewProps {
   projectId: string;
@@ -107,6 +110,9 @@ export function ValidationBoardView({
   const [starting, setStarting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const settledSignature = useRef<string | null>(null);
+  const hasBeenActive = useRef(false);
+  const pipelineStatus = getProjectPipelineStatus(projectId);
+  const boardPendingRetry = pipelineStatus?.board === "pending_retry";
 
   const refresh = useCallback(
     async (targetRunId = runId) => {
@@ -161,24 +167,34 @@ export function ValidationBoardView({
   }, [hasActiveTasks, refresh]);
 
   useEffect(() => {
-    if (!onRunSettled || !board?.tasks.length) return;
+    if (!board?.tasks.length) return;
+    if (board.tasks.some((task) => ["queued", "running"].includes(task.status.toLowerCase()))) {
+      hasBeenActive.current = true;
+      return;
+    }
     if (!board.tasks.every((task) => ["completed", "failed"].includes(task.status.toLowerCase()))) return;
     const signature = board.tasks.map((task) => `${task.id}:${task.status}`).join("|");
     if (settledSignature.current === signature) return;
     settledSignature.current = signature;
-    void onRunSettled();
+    if (hasBeenActive.current) {
+      hasBeenActive.current = false;
+      void onRunSettled?.();
+    }
   }, [board, onRunSettled]);
 
   async function start() {
     if (!canRun) return;
+    hasBeenActive.current = true;
     setStarting(true);
     setError(null);
     try {
       const run = await service.startRun(projectId);
       setRunId(run.id);
       const snapshot = await service.getRunSnapshot(projectId, run.id);
+      setPipelineSectionStatus(projectId, "board", "completed");
       setBoard(snapshot);
     } catch {
+      setPipelineSectionStatus(projectId, "board", "pending_retry", serviceUnavailableMessage);
       setError(serviceUnavailableMessage);
     } finally {
       setStarting(false);
@@ -286,15 +302,45 @@ export function ValidationBoardView({
             </Button>
           )}
           <Button
-            variant="primary"
-            icon={<Play size={15} />}
+            variant="secondary"
+            icon={<RefreshCw size={14} className={starting ? "spin-slow" : ""} />}
             disabled={starting || !canRun}
+            aria-label={starting ? "Creating board…" : "Re-run board / Run again / Start validation board"}
             onClick={() => void start()}
           >
-            {starting ? "Creating board…" : "Start validation board"}
+            {starting ? "Creating board…" : "Re-run board"}
           </Button>
         </div>
       </section>
+
+      {boardPendingRetry && !error && !board && (
+        <section
+          className="panel"
+          role="status"
+          style={{
+            padding: "14px 18px",
+            border: "1px solid var(--warn)",
+            borderRadius: 12,
+            backgroundColor: "var(--warn-soft)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--ink)" }}>
+            <AlertTriangle size={16} color="var(--warn)" />
+            <span>
+              <strong>Pending retry:</strong>{" "}
+              {pipelineStatus?.errors.board || "Initial validation board stress-test did not complete."}
+            </span>
+          </span>
+          <Button variant="secondary" onClick={() => void start()} disabled={starting || !canRun}>
+            Retry board
+          </Button>
+        </section>
+      )}
 
       {/* Actionable Error Banner */}
       {error && (
@@ -388,18 +434,11 @@ export function ValidationBoardView({
                 No Validation Board Run Active
               </h3>
               <p style={{ margin: 0, color: "var(--muted)", fontSize: 13.5 }}>
-                Launch the board to dispatch 10 specialized investigator agents. The board conducts
-                adversarial cross-examination before recommending falsifiable experiments.
+                The validation board runs automatically upon scenario creation, dispatching
+                specialized investigator agents for adversarial cross-examination. Use Re-run board
+                in the header whenever hypotheses or evidence change.
               </p>
             </div>
-            <Button
-              variant="primary"
-              icon={<Play size={15} />}
-              onClick={() => void start()}
-              disabled={starting || !canRun}
-            >
-              {starting ? "Creating board…" : "Start validation board"}
-            </Button>
           </section>
 
           {/* Role Explanations Grid */}

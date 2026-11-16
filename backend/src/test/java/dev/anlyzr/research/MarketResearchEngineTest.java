@@ -30,6 +30,7 @@ import static org.mockito.Mockito.*;
 class MarketResearchEngineTest {
 
     @Mock private TavilySearchClient tavilySearchClient;
+    @Mock private BedrockMarketResearchClient bedrockSearchClient;
     @Spy private SimulatedMarketResearchProvider simulatedProvider = new SimulatedMarketResearchProvider();
     @Mock private SourceRepository sourceRepository;
     @Mock private ClaimRepository claimRepository;
@@ -275,5 +276,103 @@ class MarketResearchEngineTest {
                 .isEqualTo("sub.domain.co.uk");
         assertThat(MarketResearchEngine.extractPublisherDomain("https://bloomberg.com:8080/news"))
                 .isEqualTo("bloomberg.com");
+    }
+
+    @Test
+    @DisplayName("Bedrock research succeeds and returns provider bedrock")
+    void testBedrockSearchSuccess() {
+        BedrockMarketResearchClient.ResearchResultItem item = new BedrockMarketResearchClient.ResearchResultItem(
+                "AWS Cloud Report",
+                "https://aws.amazon.com/blogs/report",
+                "DevOps teams report 30% cost savings with automation.",
+                "2026-05-01",
+                0.9
+        );
+        BedrockMarketResearchClient.ResearchResponse response = new BedrockMarketResearchClient.ResearchResponse(
+                "query",
+                "Synthesis answer",
+                List.of(item),
+                100,
+                50
+        );
+        when(bedrockSearchClient.search(anyString(), any(), any(), any()))
+                .thenReturn(Optional.of(response));
+        when(sourceRepository.findByProjectIdAndUrl(eq("proj-eng-1"), anyString()))
+                .thenReturn(Optional.empty());
+
+        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null));
+
+        assertThat(result.provider()).isEqualTo("bedrock");
+        assertThat(result.isSynthetic()).isFalse();
+        assertThat(result.sourcesCount()).isEqualTo(1);
+        assertThat(result.evidenceCount()).isEqualTo(1);
+        verify(evidenceRepository).save(any(Evidence.class));
+    }
+
+    @Test
+    @DisplayName("Bedrock search failure falls back to Tavily when Tavily is configured")
+    void testBedrockSearchFailsFallsBackToTavily() {
+        when(bedrockSearchClient.search(anyString(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("AWS web research unavailable"));
+
+        when(tavilySearchClient.isConfigured()).thenReturn(true);
+        TavilySearchDto.SearchResultItem tavilyItem = new TavilySearchDto.SearchResultItem(
+                "Tavily Article",
+                "https://techcrunch.com/article",
+                "Tavily content",
+                0.88,
+                "2026-04-01"
+        );
+        TavilySearchDto.SearchResponse tavilyResponse = new TavilySearchDto.SearchResponse(
+                "Tavily answer", "query", 0.5, List.of(tavilyItem)
+        );
+        when(tavilySearchClient.search(anyString(), anyString(), any()))
+                .thenReturn(Optional.of(tavilyResponse));
+        when(sourceRepository.findByProjectIdAndUrl(eq("proj-eng-1"), anyString()))
+                .thenReturn(Optional.empty());
+
+        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null));
+
+        assertThat(result.provider()).isEqualTo("tavily");
+        assertThat(result.isSynthetic()).isFalse();
+        assertThat(result.sourcesCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Bedrock and Tavily failure gracefully falls back to synthetic simulation without throwing HTTP 503")
+    void testBedrockSearchFailsFallsBackToSimulation() {
+        when(bedrockSearchClient.search(anyString(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("AWS web research unavailable"));
+
+        when(tavilySearchClient.isConfigured()).thenReturn(false);
+
+        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null));
+
+        assertThat(result.provider()).isEqualTo("simulated");
+        assertThat(result.isSynthetic()).isTrue();
+        assertThat(result.claimsCount()).isGreaterThan(0);
+        assertThat(result.evidenceCount()).isGreaterThan(0);
+        verify(simulatedProvider).generateSimulation(eq(sampleProject), anyString());
+    }
+
+    @Test
+    @DisplayName("verified provider routes to Bedrock when Bedrock is selected and falls back gracefully without 503")
+    void testVerifiedProviderRoutesToSelectedBedrockAndFallsBackGracefully() {
+        when(bedrockSearchClient.isSelected()).thenReturn(true);
+        when(bedrockSearchClient.search(anyString(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("AWS web research unavailable"));
+        when(tavilySearchClient.isConfigured()).thenReturn(false);
+
+        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "verified", "basic", null));
+
+        assertThat(result.provider()).isEqualTo("simulated");
+        assertThat(result.isSynthetic()).isTrue();
+        assertThat(result.evidenceCount()).isGreaterThan(0);
+        verify(bedrockSearchClient).search(anyString(), any(), any(), any());
+        verify(simulatedProvider).generateSimulation(eq(sampleProject), anyString());
     }
 }

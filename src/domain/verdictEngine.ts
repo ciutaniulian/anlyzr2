@@ -1,4 +1,5 @@
 import type { BusinessProject, DecisionProvenance, DecisionState, ProjectStage } from "./project";
+import { DESK_RESEARCH_CERTAINTY_CAP, isRealObservedEvidence } from "./certainty";
 
 export interface DecisionEvaluation {
   confidence: number;
@@ -48,8 +49,20 @@ export function evaluateProjectVerdict(project: BusinessProject): DecisionEvalua
   baseConfidence += totalPositiveCount * 8;
   baseConfidence -= totalNegativeCount * 10;
 
-  // Clamp confidence between 5% and 95%
-  const confidence = Math.min(95, Math.max(5, Math.round(baseConfidence)));
+  // Enforce Desk Research cap: only Real Observed behavioral evidence can push certainty above 70%
+  const hasRealObserved =
+    project.evidence.some((e) =>
+      isRealObservedEvidence(e, project.sources.find((s) => s.id === e.sourceId))
+    ) ||
+    completedExperiments.some(
+      (e) =>
+        e.resultOutcome === "success" &&
+        (e.resultEvidenceKind === "observed_behavior" || e.resultEvidenceKind === "committed_value")
+    );
+
+  // Clamp confidence between 5% and 95% (capped at 70% without Real Observed evidence)
+  const confidenceCap = hasRealObserved ? 95 : DESK_RESEARCH_CERTAINTY_CAP;
+  const confidence = Math.min(confidenceCap, Math.max(5, Math.round(baseConfidence)));
 
   // Determine Health
   let health: "unknown" | "weak" | "promising" | "strong" = "unknown";

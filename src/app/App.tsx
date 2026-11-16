@@ -6,19 +6,28 @@ import { useProjectAccess } from "../hooks/useProjectAccess";
 import { useProjects } from "../hooks/useProjects";
 import { useSubscription } from "../hooks/useSubscription";
 import { useAuth } from "../hooks/useAuth";
+import { AiProgressDialog } from "../components/ui/AiProgressDialog";
 import { CommandPalette } from "../components/ui/CommandPalette";
 import { EmptyState } from "../components/ui/EmptyState";
+import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { parseRoute, type Route } from "./routes";
 import { AppShell } from "./layout/AppShell";
 
 // Eagerly loaded — needed on first paint for all users
 import { WorkspaceHomeView } from "../features/workspace/WorkspaceHomeView";
+import {
+  INITIAL_ANALYSIS_STAGES,
+  runInitialAnalysisPipeline,
+} from "../features/workspace/initialAnalysisPipeline";
 import { ProjectsListView } from "../features/projects/ProjectsListView";
 import { PublicValidationPage } from "../features/public/PublicValidationPage";
 import { PublicLandingPage } from "../features/public/PublicLandingPage";
 import { KeyboardShortcutsModal } from "../components/ui/KeyboardShortcutsModal";
+import { buildEightDimensionCertaintyBaseline } from "../domain/certainty";
 import { activeAuthService, isDemoMode, usesMockServices } from "../services/serviceFactory";
 import { resetMockState } from "../services/mock/projectService";
+import { startValidationBoard } from "../services/mock/validationBoardService";
+import { ensureInitialSwotEntries } from "../services/swotService";
 import { captureTeamInviteToken, clearTeamInviteToken, readTeamInviteToken } from "../features/settings/teamInviteToken";
 import { pivotDraftPayload } from "../services/pivotBranch";
 
@@ -26,7 +35,6 @@ import { pivotDraftPayload } from "../services/pivotBranch";
 const ProjectPage = lazy(() => import("../features/projects/ProjectPage").then(m => ({ default: m.ProjectPage })));
 const SettingsView = lazy(() => import("../features/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 const TeamInviteView = lazy(() => import("../features/settings/TeamInviteView").then(m => ({ default: m.TeamInviteView })));
-const OnboardingView = lazy(() => import("../features/onboarding/OnboardingView").then(m => ({ default: m.OnboardingView })));
 const AuthView = lazy(() => import("../features/auth/AuthView").then(m => ({ default: m.AuthView })));
 const ValidationDossierView = lazy(() => import("../features/dossier/ValidationDossierView").then(m => ({ default: m.ValidationDossierView })));
 const SharedReportPage = lazy(() => import("../features/dossier/SharedReportPage").then(m => ({ default: m.SharedReportPage })));
@@ -44,6 +52,9 @@ export function App() {
   const projectAccess = useProjectAccess(route.name === "project" ? route.projectId : undefined, auth.user?.id, usesMockServices);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isAppPipelineOpen, setIsAppPipelineOpen] = useState(false);
+  const [pipelineStageIndex, setPipelineStageIndex] = useState(0);
+  const [pipelineDetail, setPipelineDetail] = useState(INITIAL_ANALYSIS_STAGES[0].label);
   const [notice, setNotice] = useState<string | null>(null);
   const pivotCreationInFlight = useRef(false);
 
@@ -58,6 +69,7 @@ export function App() {
 
   const requiresAuth = !usesMockServices &&
     (route.name === "projects" ||
+      route.name === "boards" ||
       route.name === "project" || route.name === "report" || route.name === "settings" || route.name === "team_invite");
 
   useEffect(() => {
@@ -68,6 +80,22 @@ export function App() {
       setRoute(parseRoute(loginPath, window.location.hostname, window.location.search));
     }
   }, [auth.isLoading, auth.error, auth.isAuthenticated, requiresAuth]);
+
+  useEffect(() => {
+    if (route.name === "boards" && !auth.isLoading && (auth.isAuthenticated || usesMockServices)) {
+      if (!projectsApi.isLoading) {
+        if (projectsApi.projects.length > 0) {
+          const targetProject = projectsApi.projects[0];
+          const targetPath = `/projects/${targetProject.id}/board`;
+          window.history.replaceState({}, "", targetPath);
+          setRoute(parseRoute(targetPath, window.location.hostname, window.location.search));
+        } else {
+          window.history.replaceState({}, "", "/projects");
+          setRoute(parseRoute("/projects", window.location.hostname, window.location.search));
+        }
+      }
+    }
+  }, [route.name, auth.isLoading, auth.isAuthenticated, projectsApi.isLoading, projectsApi.projects]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -118,7 +146,7 @@ export function App() {
             navigate(`/projects/${route.projectId}/evidence`);
           } else if (keyNum === 3) {
             // Stage 3: Validation -> Board
-            navigate(`/projects/${route.projectId}/board`);
+            navigate(`/projects/${route.projectId}/validate`);
           } else if (keyNum === 4) {
             // Stage 4: Verdict -> Dossier
             navigate(`/projects/${route.projectId}/dossier`);
@@ -169,11 +197,47 @@ export function App() {
     }
   }
 
-  async function handleCreateProject(draft: ProjectDraft, destinationTabPath?: string) {
+  async function createAndAnalyzeProject(draft: ProjectDraft, destinationTabPath?: string): Promise<BusinessProject> {
     const project = await projectsApi.create(draft);
+    await runInitialAnalysisPipeline(project, {
+      runResearch: (projectId) => projectsApi.runResearch(projectId, { isInitialPipeline: true }),
+      startValidationBoard: (projectId) => startValidationBoard(projectId),
+      startAutonomousValidation: usesMockServices
+        ? (projectId) =>
+            projectsApi.startAutonomousValidation(projectId, {
+              goal: "validate_current_idea",
+              maxIterations: 3,
+            })
+        : undefined,
+      synthesizeDiagnosis: async (targetProject) => {
+        buildEightDimensionCertaintyBaseline(targetProject);
+        await ensureInitialSwotEntries(targetProject);
+      },
+      onStageChange: (stageIdx, detail) => {
+        setPipelineStageIndex(stageIdx);
+        setPipelineDetail(detail);
+      },
+    });
     clearPendingDraft();
     navigate(`/projects/${project.id}${destinationTabPath ?? ""}`);
     notify(isDemoMode ? "Demo project created. Evidence is synthetic." : "Project created.");
+    return project;
+  }
+
+  async function handleCreateProject(draft: ProjectDraft, destinationTabPath?: string) {
+    const showAppDialog = route.name !== "home";
+    if (showAppDialog) {
+      setPipelineStageIndex(0);
+      setPipelineDetail(INITIAL_ANALYSIS_STAGES[0].label);
+      setIsAppPipelineOpen(true);
+    }
+    try {
+      await createAndAnalyzeProject(draft, destinationTabPath);
+    } finally {
+      if (showAppDialog) {
+        setIsAppPipelineOpen(false);
+      }
+    }
   }
 
   const [pendingDraft, setPendingDraft] = useState<ProjectDraft | null>(() => {
@@ -241,6 +305,43 @@ export function App() {
       ? new URLSearchParams(window.location.search).get("returnTo") || undefined
       : undefined;
 
+  const handlePostAuthRedirect = async (defaultPath: string) => {
+    projectsApi.clear();
+    clearSubscription();
+    await Promise.all([projectsApi.refresh(), refresh()]);
+    let draftToUse = pendingDraft;
+    let intendedPlan: string | null = null;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      intendedPlan = params.get("plan") || sessionStorage.getItem("anlyzr_intended_plan");
+      if (intendedPlan) {
+        sessionStorage.removeItem("anlyzr_intended_plan");
+      }
+    }
+    if (!draftToUse && typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem("anlyzr_pending_draft") || sessionStorage.getItem("anlyzr_pending_draft");
+        if (raw) draftToUse = JSON.parse(raw) as ProjectDraft;
+      } catch {
+        // ignore
+      }
+    }
+    if (returnToParam === "/team/invite") {
+      navigate(returnToParam);
+    } else if (draftToUse) {
+      await handleCreateProject(draftToUse);
+      if (intendedPlan && intendedPlan !== "free") {
+        navigate(`/settings?upgrade=${intendedPlan}`);
+      }
+    } else if (returnToParam) {
+      navigate(returnToParam);
+    } else if (intendedPlan && intendedPlan !== "free") {
+      navigate(`/settings?upgrade=${intendedPlan}`);
+    } else {
+      navigate(defaultPath);
+    }
+  };
+
   // 3. Explicit Auth Mode (Login / Register / Forgot Password)
   if (route.name === "login" || route.name === "register" || route.name === "forgot_password") {
     return (
@@ -251,78 +352,12 @@ export function App() {
         returnTo={returnToParam}
         onLogin={async (email, password) => {
           const s = await auth.login(email, password);
-          projectsApi.clear();
-          clearSubscription();
-          await Promise.all([projectsApi.refresh(), refresh()]);
-          let draftToUse = pendingDraft;
-          let intendedPlan: string | null = null;
-          if (typeof window !== "undefined") {
-            const params = new URLSearchParams(window.location.search);
-            intendedPlan = params.get("plan") || sessionStorage.getItem("anlyzr_intended_plan");
-            if (intendedPlan) {
-              sessionStorage.removeItem("anlyzr_intended_plan");
-            }
-          }
-          if (!draftToUse && typeof window !== "undefined") {
-            try {
-              const raw = localStorage.getItem("anlyzr_pending_draft") || sessionStorage.getItem("anlyzr_pending_draft");
-              if (raw) draftToUse = JSON.parse(raw) as ProjectDraft;
-            } catch {
-              // ignore
-            }
-          }
-          if (returnToParam === "/team/invite") {
-            navigate(returnToParam);
-          } else if (draftToUse) {
-            await handleCreateProject(draftToUse);
-            if (intendedPlan && intendedPlan !== "free") {
-              navigate(`/settings?upgrade=${intendedPlan}`);
-            }
-          } else if (returnToParam) {
-            navigate(returnToParam);
-          } else if (intendedPlan && intendedPlan !== "free") {
-            navigate(`/settings?upgrade=${intendedPlan}`);
-          } else {
-            navigate("/");
-          }
+          await handlePostAuthRedirect("/");
           return s;
         }}
         onRegister={async (name, email, password) => {
           const s = await auth.register(name, email, password);
-          projectsApi.clear();
-          clearSubscription();
-          await Promise.all([projectsApi.refresh(), refresh()]);
-          let draftToUse = pendingDraft;
-          let intendedPlan: string | null = null;
-          if (typeof window !== "undefined") {
-            const params = new URLSearchParams(window.location.search);
-            intendedPlan = params.get("plan") || sessionStorage.getItem("anlyzr_intended_plan");
-            if (intendedPlan) {
-              sessionStorage.removeItem("anlyzr_intended_plan");
-            }
-          }
-          if (!draftToUse && typeof window !== "undefined") {
-            try {
-              const raw = localStorage.getItem("anlyzr_pending_draft") || sessionStorage.getItem("anlyzr_pending_draft");
-              if (raw) draftToUse = JSON.parse(raw) as ProjectDraft;
-            } catch {
-              // ignore
-            }
-          }
-          if (returnToParam === "/team/invite") {
-            navigate(returnToParam);
-          } else if (draftToUse) {
-            await handleCreateProject(draftToUse);
-            if (intendedPlan && intendedPlan !== "free") {
-              navigate(`/settings?upgrade=${intendedPlan}`);
-            }
-          } else if (returnToParam) {
-            navigate(returnToParam);
-          } else if (intendedPlan && intendedPlan !== "free") {
-            navigate(`/settings?upgrade=${intendedPlan}`);
-          } else {
-            navigate("/onboarding");
-          }
+          await handlePostAuthRedirect("/projects");
           return s;
         }}
         onForgotPassword={(email) => activeAuthService.forgotPassword(email)}
@@ -413,27 +448,6 @@ export function App() {
     );
   }
 
-  // 6. First-time Onboarding View (frictionless project creation, draft preservation, no 401 trap)
-  if (route.name === "onboarding") {
-    return (
-      <Suspense fallback={<LoadingState />}>
-        <OnboardingView
-          initialDraft={pendingDraft}
-          isWorking={projectsApi.isWorking}
-          onCreateProject={async (draft) => {
-            if (!auth.isAuthenticated && !usesMockServices) {
-              handlePendingDraftSubmit(draft);
-              navigate("/register?returnTo=/onboarding");
-              return;
-            }
-            await handleCreateProject(draft);
-          }}
-          onNavigate={navigate}
-        />
-      </Suspense>
-    );
-  }
-
   // 7. Workspace Routes (home, projects, project detail, settings)
   // Accessible to ALL users freely - no forced authentication guard!
   const activeProject = route.name === "project" ? projectsApi.byId.get(route.projectId) : undefined;
@@ -453,7 +467,8 @@ export function App() {
       user={auth.user}
       onNavigate={navigate}
       onCommandOpen={() => setIsCommandOpen(true)}
-      onNewProject={() => navigate("/onboarding")}
+      onNewProject={() => navigate("/projects")}
+      onShortcutsOpen={() => setIsShortcutsOpen(true)}
     >
       {projectsApi.error && !projectsApi.isLoading && (
         <div role="alert" className="panel" style={{ padding: "16px 20px", marginBottom: 16 }}>
@@ -464,10 +479,11 @@ export function App() {
           </button>
         </div>
       )}
-      {projectsApi.isLoading && <LoadingState />}
+      {projectsApi.isLoading && projectsApi.projects.length === 0 && <LoadingState />}
 
-      {!projectsApi.isLoading && (
-        <Suspense fallback={<LoadingState />}>
+      {(!projectsApi.isLoading || projectsApi.projects.length > 0) && (
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingState />}>
         <div key={routeKey} className="view-transition-wrapper">
           {route.name === "home" && (
             <WorkspaceHomeView
@@ -476,8 +492,12 @@ export function App() {
               attentionCount={attentionCount}
               onNavigate={navigate}
               onRunResearch={projectsApi.runResearch}
-              onCreateProject={handleCreateProject}
+              onCreateProject={createAndAnalyzeProject}
             />
+          )}
+
+          {route.name === "boards" && (
+            <LoadingState message="Redirecting to validation board..." />
           )}
 
           {route.name === "projects" && (
@@ -551,7 +571,7 @@ export function App() {
             <EmptyState
               title="Project not found"
               description="This workspace could not find that project ID. It may have been deleted, archived, or does not exist."
-              actionLabel="Back to scenarios"
+              actionLabel="Back to projects"
               onAction={() => navigate("/projects")}
             />
           )}
@@ -585,7 +605,8 @@ export function App() {
             />
           )}
         </div>
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       <CommandPalette
@@ -599,6 +620,16 @@ export function App() {
       <KeyboardShortcutsModal
         isOpen={isShortcutsOpen}
         onClose={() => setIsShortcutsOpen(false)}
+      />
+
+      <AiProgressDialog
+        isOpen={isAppPipelineOpen}
+        title="Running Automated Analysis Pipeline"
+        subtitle="Researching market signals, running validation board, and synthesizing baseline thesis..."
+        stages={INITIAL_ANALYSIS_STAGES}
+        currentStageIndex={pipelineStageIndex}
+        detailMessage={pipelineDetail}
+        isComplete={false}
       />
 
       {notice &&

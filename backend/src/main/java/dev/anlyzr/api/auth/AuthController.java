@@ -267,10 +267,10 @@ public class AuthController {
                 emailService.getOutreachProviderStatus().name(),
                 emailProperties.getProvider(),
                 emailProperties.getOutreachRateLimitPerHour(),
-                false,
+                emailProperties.isOutreachTrackingEnabled(),
                 emailProperties.getOutreachMaxRetries(),
                 emailProperties.isOutreachInboundWebhookEnabled(),
-                false
+                true
         ));
     }
 

@@ -38,7 +38,7 @@ class BoardExecutionIntegrationTest {
         project.setOriginalIdea("Original Romanian product"); project.setTargetCustomer("Romanian teams");
         projects.saveAndFlush(project);
         ValidationRun run = autonomous.start(owner.getId(), project.getId(), "explore_pivot_options", iterations, "No paid ads");
-        List<BoardTaskProvider.TaskContext> seen = new ArrayList<>();
+        List<BoardTaskProvider.TaskContext> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
         BoardTaskProvider provider = (role, idea, customer, context) -> {
             assertThat(idea).isEqualTo("Original Romanian product");
             assertThat(customer).isEqualTo("Romanian teams");

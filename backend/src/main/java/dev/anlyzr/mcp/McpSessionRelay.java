@@ -137,5 +137,7 @@ public class McpSessionRelay {
         jdbc.update("DELETE FROM mcp_sessions WHERE expires_at < ?", Timestamp.from(Instant.now()));
         jdbc.update("DELETE FROM mcp_rate_windows WHERE window_start < ?",
                 Timestamp.from(Instant.now().minusSeconds(120)));
+        jdbc.update("DELETE FROM mcp_relay_messages WHERE state IN ('pending', 'processing') AND created_at < ?",
+                Timestamp.from(Instant.now().minusSeconds(120)));
     }
 }

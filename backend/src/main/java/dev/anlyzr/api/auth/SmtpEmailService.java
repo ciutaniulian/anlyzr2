@@ -52,33 +52,14 @@ public class SmtpEmailService implements EmailService {
     @Override
     public void sendPasswordResetEmail(String toEmail, String resetToken, String resetUrl) {
         requireEmailFlowsEnabled();
-        boolean isProd = isProductionProfile();
         String provider = emailProperties.getProvider();
-        requireSupportedProvider(provider, isProd);
-
-        if (isProd) {
-            if ("smtp".equalsIgnoreCase(provider)) {
-                if (emailProperties.getHost() == null || emailProperties.getHost().isBlank() ||
-                    emailProperties.getUsername() == null || emailProperties.getUsername().isBlank() ||
-                    emailProperties.getPassword() == null || emailProperties.getPassword().isBlank()) {
-                    throw new IllegalStateException("SMTP host and credentials must be configured for production email delivery.");
-                }
-            }
-            if ("sendgrid".equalsIgnoreCase(provider)) {
-                if (emailProperties.getSendgridApiKey() == null || emailProperties.getSendgridApiKey().isBlank()) {
-                    throw new IllegalStateException("SendGrid API key must be configured for production email delivery.");
-                }
-            }
-        }
-
-        if ("sendgrid".equalsIgnoreCase(provider)) {
-            sendViaSendGrid(toEmail, resetUrl, isProd);
-        } else if ("smtp".equalsIgnoreCase(provider)) {
-            sendViaSmtp(toEmail, resetUrl, isProd);
-        } else {
-            // Explicit non-production console adapter
+        requireSupportedProvider(provider, isProductionProfile());
+        if (!isProductionProfile() && "console".equalsIgnoreCase(provider)) {
             log.info("[EmailService:Console] Password reset delivery simulated; no message was sent.");
+            return;
         }
+        sendOutreachEmail(toEmail, emailProperties.getFromName(), "Reset your Anlyzr password",
+                passwordResetHtml(resetUrl), "password-reset:" + resetToken, null);
     }
 
     @Override
@@ -100,79 +81,7 @@ public class SmtpEmailService implements EmailService {
                 body, "team-invite:" + Integer.toHexString(invitationUrl.hashCode()), null);
     }
 
-    private void sendViaSmtp(String toEmail, String resetUrl, boolean isProd) {
-        if (emailProperties.getHost() == null || emailProperties.getHost().isBlank()) {
-            throw new IllegalStateException("SMTP host must be configured for email delivery.");
-        }
 
-        try {
-            JavaMailSenderImpl sender = newSmtpSender();
-            sender.setHost(emailProperties.getHost());
-            sender.setPort(emailProperties.getPort() > 0 ? emailProperties.getPort() : 587);
-
-            boolean hasAuth = emailProperties.getUsername() != null && !emailProperties.getUsername().isBlank();
-            if (hasAuth) {
-                sender.setUsername(emailProperties.getUsername().trim());
-                sender.setPassword(emailProperties.getPassword() != null ? emailProperties.getPassword().trim() : "");
-            }
-
-            Properties props = sender.getJavaMailProperties();
-            props.put("mail.transport.protocol", "smtp");
-            props.put("mail.smtp.auth", Boolean.toString(hasAuth));
-            props.put("mail.smtp.starttls.enable", "true");
-            props.put("mail.smtp.starttls.required", "true");
-            props.put("mail.smtp.connectiontimeout", "10000");
-            props.put("mail.smtp.timeout", "10000");
-
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(emailProperties.getFromAddress(), emailProperties.getFromName());
-            helper.setTo(toEmail);
-            helper.setSubject("Reset your Anlyzr password");
-            helper.setText(passwordResetHtml(resetUrl), true);
-            disableSendgridSmtpTracking(message);
-
-            sender.send(message);
-            log.info("Successfully dispatched password reset email to {} via SMTP {}:{}", toEmail, sender.getHost(), sender.getPort());
-        } catch (Exception e) {
-            throw transportFailure("SMTP_EMAIL_DISPATCH_FAILED", e);
-        }
-    }
-
-    private void sendViaSendGrid(String toEmail, String resetUrl, boolean isProd) {
-        String apiKey = emailProperties.getSendgridApiKey();
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("SendGrid API key must be configured for email delivery.");
-        }
-
-        try {
-            String jsonPayload = objectMapper.writeValueAsString(Map.of(
-                    "personalizations", List.of(Map.of("to", List.of(Map.of("email", toEmail)))),
-                    "from", Map.of("email", emailProperties.getFromAddress(), "name", emailProperties.getFromName()),
-                    "subject", "Reset your Anlyzr password",
-                    "content", List.of(Map.of("type", "text/html", "value", passwordResetHtml(resetUrl))),
-                    "tracking_settings", disabledSendgridTracking()));
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(sendgridEndpoint)
-                    .header("Authorization", "Bearer " + apiKey.trim())
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
-                    .timeout(Duration.ofSeconds(15))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 200 && response.statusCode() < 300) {
-                log.info("Successfully sent password reset email to {} via SendGrid", toEmail);
-            } else {
-                // Sanitize response: do not leak authorization tokens or internal payload
-                log.error("Failed to send email via SendGrid. HTTP Status: {}", response.statusCode());
-                throw new RuntimeException("SENDGRID_HTTP_" + response.statusCode());
-            }
-        } catch (Exception e) {
-            throw transportFailure("SENDGRID_EMAIL_DISPATCH_FAILED", e);
-        }
-    }
 
     // =====================================================================
     // Outreach Campaign Email Dispatch
