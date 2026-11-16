@@ -217,7 +217,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
             fs /repo/package-lock.json --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
-            fs /repo --skip-dirs .agents,graphify-out --scanners misconfig --severity HIGH,CRITICAL --exit-code 0
+            config /repo --skip-dirs .agents,graphify-out --severity HIGH,CRITICAL --exit-code 0
 
       - name: OWASP Top 10 SAST (Semgrep)
         run: |
