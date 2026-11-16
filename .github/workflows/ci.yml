@@ -184,12 +184,9 @@ jobs:
           CORS_ALLOWED_ORIGINS: http://127.0.0.1
 
       - name: OWASP ZAP Baseline scan
-        uses: zaproxy/action-baseline@v0.12.0
-        with:
-          target: "http://127.0.0.1:80"
-          cmd_options: "-a -j -I"
-          allow_issue_writing: false
-          fail_action: true
+        run: |
+          docker run --rm --network host ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:80 -a -j -I
 
       - name: Stop OWASP ZAP target
         if: always()
@@ -216,14 +213,9 @@ jobs:
           cfn-lint infra/cloudformation-ec2-test.yml
 
       - name: Vulnerability and misconfig scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig,secret
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
+            fs /repo --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
 
       - name: OWASP Top 10 SAST (Semgrep)
         run: |
