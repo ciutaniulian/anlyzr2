@@ -212,6 +212,13 @@ public class ProjectDtos {
 
     public record PromoteBranchReq(String experimentId, String evidenceId) {}
 
+    public record CreateProspectReq(
+            String name,
+            String company,
+            String role,
+            String email
+    ) {}
+
     public record BulkUpdateProspectsReq(
             List<String> prospectIds,
             String action,

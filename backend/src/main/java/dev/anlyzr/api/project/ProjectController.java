@@ -17,13 +17,16 @@ import java.util.Map;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final ProjectOutreachService projectOutreachService;
     private final CampaignDispatcherService campaignDispatcherService;
     private final AutonomousValidationService autonomousValidationService;
 
     public ProjectController(ProjectService projectService,
+                              ProjectOutreachService projectOutreachService,
                               CampaignDispatcherService campaignDispatcherService,
                               AutonomousValidationService autonomousValidationService) {
         this.projectService = projectService;
+        this.projectOutreachService = projectOutreachService;
         this.campaignDispatcherService = campaignDispatcherService;
         this.autonomousValidationService = autonomousValidationService;
     }
@@ -281,6 +284,25 @@ public class ProjectController {
     }
 
     // Prospects & Outreach
+    @PostMapping("/{id}/prospects")
+    public ResponseEntity<BusinessProjectDto> createProspect(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id,
+            @RequestBody CreateProspectReq req
+    ) {
+        projectOutreachService.createProspect(user.userId(), id, req);
+        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.getProject(user.userId(), id));
+    }
+
+    @PostMapping("/{id}/prospects/discover")
+    public ResponseEntity<BusinessProjectDto> discoverProspects(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id
+    ) {
+        projectOutreachService.discoverProspects(user.userId(), id);
+        return ResponseEntity.ok(projectService.getProject(user.userId(), id));
+    }
+
     @PatchMapping("/{id}/prospects/{pId}")
     public ResponseEntity<BusinessProjectDto> updateProspect(
             @AuthenticationPrincipal AuthenticatedUser user,

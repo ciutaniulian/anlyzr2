@@ -30,11 +30,15 @@ import dev.anlyzr.domain.subscription.Subscription;
 import dev.anlyzr.domain.subscription.SubscriptionRepository;
 import dev.anlyzr.domain.timeline.TimelineEvent;
 import dev.anlyzr.domain.timeline.TimelineRepository;
+import dev.anlyzr.research.MarketResearchEngine;
+import dev.anlyzr.research.TavilySearchClient;
+import dev.anlyzr.research.TavilySearchDto;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.util.*;
 
 @Service
@@ -65,6 +69,31 @@ public class ProjectOutreachService {
     private final TeamAccessService teamAccess;
     private final OperationalAuditService audit;
     private final OutreachQueueIntegrityService outreachQueueIntegrity;
+    private final TavilySearchClient tavilySearchClient;
+
+    public ProjectOutreachService(
+            ProjectRepository projectRepository,
+            ProspectRepository prospectRepository,
+            CampaignRepository campaignRepository,
+            OutreachMessageRepository outreachMessageRepository,
+            SourceRepository sourceRepository,
+            ClaimRepository claimRepository,
+            EvidenceRepository evidenceRepository,
+            ReplyInsightRepository replyInsightRepository,
+            SubscriptionRepository subscriptionRepository,
+            SubscriptionService subscriptionService,
+            TimelineRepository timelineRepository,
+            HypothesisRepository hypothesisRepository,
+            ExperimentRepository experimentRepository,
+            TeamAccessService teamAccess,
+            OperationalAuditService audit,
+            OutreachQueueIntegrityService outreachQueueIntegrity
+    ) {
+        this(projectRepository, prospectRepository, campaignRepository, outreachMessageRepository,
+                sourceRepository, claimRepository, evidenceRepository, replyInsightRepository,
+                subscriptionRepository, subscriptionService, timelineRepository,
+                hypothesisRepository, experimentRepository, teamAccess, audit, outreachQueueIntegrity, null);
+    }
 
     @Autowired
     public ProjectOutreachService(
@@ -83,7 +112,8 @@ public class ProjectOutreachService {
             ExperimentRepository experimentRepository,
             @Autowired(required = false) TeamAccessService teamAccess,
             @Autowired(required = false) OperationalAuditService audit,
-            @Autowired(required = false) OutreachQueueIntegrityService outreachQueueIntegrity
+            @Autowired(required = false) OutreachQueueIntegrityService outreachQueueIntegrity,
+            @Autowired(required = false) TavilySearchClient tavilySearchClient
     ) {
         this.projectRepository = projectRepository;
         this.prospectRepository = prospectRepository;
@@ -101,6 +131,117 @@ public class ProjectOutreachService {
         this.teamAccess = teamAccess;
         this.audit = audit;
         this.outreachQueueIntegrity = outreachQueueIntegrity;
+        this.tavilySearchClient = tavilySearchClient;
+    }
+
+    public Project createProspect(String userId, String projectId, CreateProspectReq req) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (req == null || isBlank(req.name()) || isBlank(req.company()) || isBlank(req.role())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name, company, and role are required");
+        }
+        String normalizedEmail = null;
+        if (!isBlank(req.email())) {
+            normalizedEmail = req.email().trim().toLowerCase(Locale.ROOT);
+            if (normalizedEmail.length() > 255 || !normalizedEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid recipient email is required");
+            }
+        }
+        Prospect prospect = new Prospect();
+        prospect.setProjectId(projectId);
+        prospect.setCompany(req.company().trim());
+        prospect.setSuggestedBuyer(req.name().trim() + " (" + req.role().trim() + ")");
+        prospect.setRecipientEmail(normalizedEmail);
+        prospect.setFitScore(80);
+        prospect.setReasonForFit("Manually added prospect (" + req.role().trim() + ")");
+        prospect.setState("discovered");
+        prospect.setVerificationState("needs_review");
+        prospectRepository.save(prospect);
+
+        addTimelineEvent(projectId, "Prospect added",
+                "Added prospect " + prospect.getSuggestedBuyer() + " at " + prospect.getCompany() + ".", "outreach");
+        recordAudit(userId, projectId, "PROSPECT_CREATED");
+        return projectRepository.save(project);
+    }
+
+    public Project discoverProspects(String userId, String projectId) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (tavilySearchClient == null || !tavilySearchClient.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Prospect discovery is unavailable because web search (TAVILY_API_KEY) is not configured.");
+        }
+        String query = buildProspectDiscoveryQuery(project);
+        Optional<TavilySearchDto.SearchResponse> responseOpt = tavilySearchClient.search(query, "basic", null);
+        if (responseOpt.isEmpty() || responseOpt.get().results() == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Prospect discovery failed because the web search provider is unavailable or returned no results.");
+        }
+
+        List<Prospect> existing = safeList(prospectRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        Set<String> existingKeys = new HashSet<>();
+        for (Prospect p : existing) {
+            if (!isBlank(p.getCompany())) existingKeys.add(p.getCompany().trim().toLowerCase(Locale.ROOT));
+            if (!isBlank(p.getWebsite())) existingKeys.add(MarketResearchEngine.extractPublisherDomain(p.getWebsite()));
+        }
+
+        String buyerRole = !isBlank(project.getIcpBuyerRole()) ? project.getIcpBuyerRole().trim()
+                : (!isBlank(project.getTargetCustomer()) ? project.getTargetCustomer().trim() : "Decision Maker");
+        String industry = (project.getIcpIndustries() != null && !project.getIcpIndustries().isEmpty()
+                && !isBlank(project.getIcpIndustries().get(0)))
+                ? project.getIcpIndustries().get(0).trim() : null;
+        String location = !isBlank(project.getIcpGeography()) ? project.getIcpGeography().trim()
+                : (!isBlank(project.getGeography()) ? project.getGeography().trim() : null);
+        String employeeCount = !isBlank(project.getIcpCompanySize()) ? project.getIcpCompanySize().trim() : null;
+        String probablePain = !isBlank(project.getIcpLikelyPain()) ? project.getIcpLikelyPain().trim() : null;
+
+        List<Prospect> discovered = new ArrayList<>();
+        int usableCount = 0;
+        for (TavilySearchDto.SearchResultItem item : responseOpt.get().results()) {
+            if (discovered.size() >= 5) break;
+            if (item == null || !isUsableHttpUrl(item.url())) continue;
+            usableCount++;
+
+            String url = item.url().trim();
+            if (url.length() > 2000) url = url.substring(0, 2000);
+            String domain = MarketResearchEngine.extractPublisherDomain(url);
+            String company = extractCompanyName(item.title(), domain);
+            String companyKey = company.toLowerCase(Locale.ROOT);
+            if (!existingKeys.add(companyKey) || !existingKeys.add(domain)) {
+                continue;
+            }
+
+            Prospect prospect = new Prospect();
+            prospect.setProjectId(projectId);
+            prospect.setCompany(company);
+            prospect.setWebsite(url);
+            prospect.setRecipientEmail(null);
+            prospect.setIndustry(industry);
+            prospect.setLocation(location);
+            prospect.setEmployeeCount(employeeCount);
+            prospect.setProbablePain(probablePain);
+            prospect.setSuggestedBuyer(buyerRole);
+            prospect.setFitScore(item.score() != null
+                    ? Math.max(40, Math.min(95, (int) Math.round(item.score() * 100)))
+                    : 70);
+            String snippet = !isBlank(item.content()) ? item.content().trim() : "Discovered via web search for ICP: " + query;
+            if (snippet.length() > 400) snippet = snippet.substring(0, 400);
+            prospect.setReasonForFit(snippet);
+            prospect.setState("discovered");
+            prospect.setVerificationState("needs_review");
+            discovered.add(prospect);
+        }
+
+        if (usableCount == 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Prospect discovery returned no usable company results for this ICP.");
+        }
+
+        if (!discovered.isEmpty()) {
+            prospectRepository.saveAll(discovered);
+            addTimelineEvent(projectId, "Prospects discovered",
+                    "Discovered " + discovered.size() + " ICP prospect(s) via web search.", "outreach");
+            recordAudit(userId, projectId, "PROSPECTS_DISCOVERED");
+        }
+        return projectRepository.save(project);
     }
 
     public Project updateProspectState(String userId, String projectId, String pId, String state, String verificationState, String recipientEmail) {
@@ -482,6 +623,71 @@ public class ProjectOutreachService {
 
     private void recordAudit(String userId, String projectId, String action) {
         if (audit != null) audit.record(userId, projectId, action, "PROJECT", projectId, "SUCCEEDED");
+    }
+
+    private String buildProspectDiscoveryQuery(Project project) {
+        List<String> parts = new ArrayList<>();
+        if (project.getIcpIndustries() != null) {
+            project.getIcpIndustries().stream()
+                    .filter(s -> !isBlank(s))
+                    .limit(2)
+                    .map(String::trim)
+                    .forEach(parts::add);
+        }
+        if (!isBlank(project.getTargetCustomer())) {
+            parts.add(project.getTargetCustomer().trim());
+        }
+        if (!isBlank(project.getIcpBuyerRole()) && !"Target audience".equalsIgnoreCase(project.getIcpBuyerRole().trim())) {
+            parts.add(project.getIcpBuyerRole().trim());
+        }
+        String geo = !isBlank(project.getIcpGeography()) ? project.getIcpGeography() : project.getGeography();
+        if (!isBlank(geo)) {
+            parts.add(geo.trim());
+        }
+        if (!isBlank(project.getIcpCompanySize())) {
+            parts.add(project.getIcpCompanySize().trim());
+        }
+        if (parts.isEmpty()) {
+            String fallback = !isBlank(project.getName()) ? project.getName().trim()
+                    : (!isBlank(project.getOriginalIdea()) ? project.getOriginalIdea().trim() : "B2B SaaS");
+            if (fallback.length() > 80) fallback = fallback.substring(0, 80);
+            parts.add(fallback);
+        }
+        parts.add("companies");
+        String query = String.join(" ", parts);
+        return query.length() > 200 ? query.substring(0, 200) : query;
+    }
+
+    private String extractCompanyName(String title, String domain) {
+        if (!isBlank(title)) {
+            String clean = title.trim();
+            for (String sep : List.of(" | ", " - ", " — ", " : ")) {
+                int idx = clean.indexOf(sep);
+                if (idx > 1) {
+                    clean = clean.substring(0, idx).trim();
+                    break;
+                }
+            }
+            if (!clean.isBlank()) {
+                return clean.length() > 120 ? clean.substring(0, 120) : clean;
+            }
+        }
+        return !isBlank(domain) ? domain : "Discovered Company";
+    }
+
+    private boolean isUsableHttpUrl(String url) {
+        if (isBlank(url)) return false;
+        try {
+            URI uri = URI.create(url.trim());
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && !isBlank(uri.getHost());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private <T> List<T> safeList(List<T> list) {
