@@ -15,6 +15,7 @@ import type {
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
+  CreateProspectPayload,
   LandingMetricsPayload,
   PromoteBranchPayload,
   RecordDecisionPayload,
@@ -89,6 +90,8 @@ interface ProjectPageProps {
   onPromoteBranch?: (projectId: string, branchId: string, payload: PromoteBranchPayload) => Promise<BusinessProject>;
 
   // Prospects & Outreach
+  onCreateProspect?: (projectId: string, payload: CreateProspectPayload) => Promise<BusinessProject>;
+  onDiscoverProspects?: (projectId: string) => Promise<BusinessProject>;
   onUpdateProspectState?: (
     projectId: string,
     prospectId: string,
@@ -164,6 +167,8 @@ export function ProjectPage({
   onUpdateBranch,
   onUpdateBranchStatus,
   onPromoteBranch,
+  onCreateProspect,
+  onDiscoverProspects,
   onUpdateProspectState,
   onBulkUpdateProspects,
   onSaveOutreachMessage,
@@ -476,6 +481,8 @@ export function ProjectPage({
             onUpdateExperiment={can("PROJECT_WRITE") ? onUpdateExperiment : undefined}
             onUpdateExperimentStatus={can("PROJECT_WRITE") ? onUpdateExperimentStatus : undefined}
             onDuplicateExperiment={can("PROJECT_WRITE") ? onDuplicateExperiment : undefined}
+            onCreateProspect={can("PROJECT_WRITE") ? onCreateProspect : undefined}
+            onDiscoverProspects={can("PROJECT_WRITE") ? onDiscoverProspects : undefined}
             onUpdateProspectState={can("PROJECT_WRITE") ? onUpdateProspectState : undefined}
             onBulkUpdateProspects={can("PROJECT_WRITE") ? onBulkUpdateProspects : undefined}
             onSaveOutreachMessage={can("PROJECT_WRITE") ? onSaveOutreachMessage : undefined}

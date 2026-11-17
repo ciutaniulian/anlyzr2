@@ -9,7 +9,7 @@ import type {
   MarketingIteration,
   ProjectDraft,
 } from "../../domain/project";
-import type { BusinessCategory, Campaign, IcpProfile, OutreachMessage, OutreachMessageReviewState, ProspectState } from "../../domain/demand";
+import type { BusinessCategory, Campaign, IcpProfile, OutreachMessage, OutreachMessageReviewState, Prospect, ProspectState } from "../../domain/demand";
 import type { Claim, Evidence, Source } from "../../domain/evidence";
 import { classifyExperimentResult, type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
 import { buildValidationRoute } from "../../domain/validationStrategy";
@@ -22,6 +22,7 @@ import type {
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
+  CreateProspectPayload,
   LandingMetricsPayload,
   PromoteBranchPayload,
   PublicCtaSubmissionPayload,
@@ -845,6 +846,138 @@ export async function promoteBranch(projectId: string, branchId: string, payload
 // ==========================================
 // 6. PROSPECT & OUTREACH WORKFLOWS
 // ==========================================
+
+export async function createProspect(
+  projectId: string,
+  payload: CreateProspectPayload
+): Promise<BusinessProject> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const name = payload.name.trim();
+  const company = payload.company.trim();
+  const role = payload.role.trim();
+  if (!name || !company || !role) {
+    throw new Error("Prospect name, company, and role are required.");
+  }
+
+  const normalizedEmail = payload.email?.trim().toLowerCase() || undefined;
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const newProspect: Prospect = {
+    id: `pros-${suffix}`,
+    projectId,
+    company,
+    website: "",
+    industry: project.icp?.industries[0] || "B2B",
+    location: project.icp?.geography || "Remote",
+    employeeCount: project.icp?.companySize || "10-50",
+    fitScore: 85,
+    reasonForFit: "Manually added target prospect",
+    probablePain: project.icp?.likelyPain || project.currentHypothesis.statement,
+    suggestedBuyer: role,
+    channel: "Direct Outreach",
+    recipientEmail: normalizedEmail ?? null,
+    contacts: [
+      {
+        id: `cnt-${suffix}`,
+        name,
+        role,
+        confidence: "high",
+      },
+    ],
+    state: normalizedEmail ? "approved" : "qualified",
+    verificationState: normalizedEmail ? "verified" : "needs_review",
+  };
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    prospects: [newProspect, ...project.prospects],
+    timeline: [
+      {
+        id: `tl-prospect-add-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Added prospect (${company})`,
+        detail: `Added ${name} (${role}) at ${company}.`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function discoverProspects(projectId: string): Promise<BusinessProject> {
+  await mockDelay(220);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const existingCompanies = new Set(project.prospects.map((p) => p.company.toLowerCase()));
+  const buyerRole = project.icp?.buyerRole || project.targetCustomer || "Operations Lead";
+  const industry = project.icp?.industries[0] || "Software";
+  const location = project.icp?.geography || "North America";
+  const companySize = project.icp?.companySize || "10-50";
+  const likelyPain = project.icp?.likelyPain || project.currentHypothesis.statement;
+
+  const candidates = [
+    { company: "Northstar Logistics", website: "https://northstarlogistics.example.com", contact: "Elena Vance" },
+    { company: "Vanguard Health Ops", website: "https://vanguardhealth.example.com", contact: "Marcus Chen" },
+    { company: "Summit Ridge Systems", website: "https://summitridge.example.com", contact: "Priya Patel" },
+  ];
+
+  const discovered: Prospect[] = [];
+  for (const item of candidates) {
+    if (existingCompanies.has(item.company.toLowerCase())) continue;
+    const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    discovered.push({
+      id: `pros-disc-${suffix}`,
+      projectId,
+      company: item.company,
+      website: item.website,
+      industry,
+      location,
+      employeeCount: companySize,
+      fitScore: 82,
+      reasonForFit: `Matches ICP criteria (${industry}, ${companySize})`,
+      probablePain: likelyPain,
+      suggestedBuyer: buyerRole,
+      channel: "ICP Discovery",
+      recipientEmail: null,
+      contacts: [
+        {
+          id: `cnt-disc-${suffix}`,
+          name: item.contact,
+          role: buyerRole,
+          confidence: "medium",
+        },
+      ],
+      state: "discovered",
+      verificationState: "needs_review",
+    });
+  }
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    prospects: [...discovered, ...project.prospects],
+    timeline: [
+      {
+        id: `tl-prospect-disc-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: `Discovered ${discovered.length} ICP prospects`,
+        detail: `Matched ${discovered.length} candidate accounts against ICP criteria.`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
 
 export async function updateProspectState(
   projectId: string,

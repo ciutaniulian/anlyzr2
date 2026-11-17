@@ -36,6 +36,7 @@ import { DataProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import type {
   BulkUpdateProspectsPayload,
   CreateExperimentPayload,
+  CreateProspectPayload,
   LandingMetricsPayload,
   RecordExperimentPayload,
   ReplyPayload,
@@ -86,6 +87,8 @@ interface ValidationViewProps {
   onUpdateExperiment?: (projectId: string, experimentId: string, updates: UpdateExperimentPayload) => Promise<BusinessProject>;
   onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
   onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
+  onCreateProspect?: (projectId: string, payload: CreateProspectPayload) => Promise<BusinessProject>;
+  onDiscoverProspects?: (projectId: string) => Promise<BusinessProject>;
   onUpdateProspectState?: (
     projectId: string,
     prospectId: string,
@@ -139,6 +142,8 @@ export function ValidationView({
   onUpdateExperiment,
   onUpdateExperimentStatus,
   onDuplicateExperiment,
+  onCreateProspect,
+  onDiscoverProspects,
   onUpdateProspectState,
   onBulkUpdateProspects,
   onSaveOutreachMessage,
@@ -162,6 +167,12 @@ export function ValidationView({
   const [recipientEmailDrafts, setRecipientEmailDrafts] = useState<Record<string, string>>({});
   const [showBulkEmailPaste, setShowBulkEmailPaste] = useState(false);
   const [bulkEmailInput, setBulkEmailInput] = useState("");
+  const [newProspectName, setNewProspectName] = useState("");
+  const [newProspectCompany, setNewProspectCompany] = useState("");
+  const [newProspectRole, setNewProspectRole] = useState("");
+  const [newProspectEmail, setNewProspectEmail] = useState("");
+  const [isDiscoveringProspects, setIsDiscoveringProspects] = useState(false);
+  const [prospectDiscoveryError, setProspectDiscoveryError] = useState<string | null>(null);
 
   // Multi-select state for prospects
   const [selectedProspectIds, setSelectedProspectIds] = useState<string[]>([]);
@@ -951,6 +962,171 @@ export function ValidationView({
               </Button>
             </section>
           )}
+
+          <section className="panel">
+            <header className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+              <div>
+                <h2>Add &amp; Discover Prospects</h2>
+                <span>Add a target buyer manually or discover ICP-matched prospects</span>
+              </div>
+              {onDiscoverProspects && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<Sparkles size={13} />}
+                  disabled={!canEdit || isWorking || isDiscoveringProspects}
+                  onClick={async () => {
+                    setProspectDiscoveryError(null);
+                    setIsDiscoveringProspects(true);
+                    try {
+                      await onDiscoverProspects(project.id);
+                      onNotice("Discovered ICP prospects.");
+                    } catch (error: unknown) {
+                      const msg = error instanceof Error ? error.message : "Could not discover ICP prospects.";
+                      setProspectDiscoveryError(msg);
+                      onNotice(msg);
+                    } finally {
+                      setIsDiscoveringProspects(false);
+                    }
+                  }}
+                >
+                  {isDiscoveringProspects ? "Discovering..." : "Discover ICP prospects"}
+                </Button>
+              )}
+            </header>
+
+            {prospectDiscoveryError && (
+              <div
+                role="alert"
+                style={{
+                  margin: "12px 20px 0 20px",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid rgba(217, 48, 37, 0.35)",
+                  background: "rgba(217, 48, 37, 0.08)",
+                  fontSize: "12.5px",
+                  color: "var(--bad, #b42318)",
+                }}
+              >
+                {prospectDiscoveryError}
+              </div>
+            )}
+
+            {onCreateProspect && (
+              <form
+                aria-label="Add prospect form"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const name = newProspectName.trim();
+                  const company = newProspectCompany.trim();
+                  const role = newProspectRole.trim();
+                  const email = newProspectEmail.trim();
+                  if (!name || !company || !role) {
+                    onNotice("Name, company, and role are required.");
+                    return;
+                  }
+                  try {
+                    await onCreateProspect(project.id, {
+                      name,
+                      company,
+                      role,
+                      ...(email ? { email } : {}),
+                    });
+                    setNewProspectName("");
+                    setNewProspectCompany("");
+                    setNewProspectRole("");
+                    setNewProspectEmail("");
+                    onNotice(`Added ${name} (${company}) to prospects.`);
+                  } catch (error: unknown) {
+                    onNotice(error instanceof Error ? error.message : "Could not add prospect.");
+                  }
+                }}
+                style={{
+                  padding: "16px 20px",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: "10px",
+                  alignItems: "end",
+                }}
+              >
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                  <span>Name</span>
+                  <input
+                    type="text"
+                    aria-label="Prospect name"
+                    placeholder="e.g. Jordan Lee"
+                    value={newProspectName}
+                    onChange={(e) => setNewProspectName(e.target.value)}
+                    required
+                    disabled={!canEdit || isWorking}
+                  />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                  <span>Company</span>
+                  <input
+                    type="text"
+                    aria-label="Prospect company"
+                    placeholder="e.g. Acme Corp"
+                    value={newProspectCompany}
+                    onChange={(e) => setNewProspectCompany(e.target.value)}
+                    required
+                    disabled={!canEdit || isWorking}
+                  />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                  <span>Role</span>
+                  <input
+                    type="text"
+                    aria-label="Prospect role"
+                    placeholder="e.g. VP Operations"
+                    value={newProspectRole}
+                    onChange={(e) => setNewProspectRole(e.target.value)}
+                    required
+                    disabled={!canEdit || isWorking}
+                  />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px" }}>
+                  <span>Email (optional)</span>
+                  <input
+                    type="email"
+                    aria-label="Prospect email (optional)"
+                    placeholder="jordan@acme.com"
+                    value={newProspectEmail}
+                    onChange={(e) => setNewProspectEmail(e.target.value)}
+                    disabled={!canEdit || isWorking}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  icon={<Plus size={13} />}
+                  disabled={!canEdit || isWorking || !newProspectName.trim() || !newProspectCompany.trim() || !newProspectRole.trim()}
+                >
+                  Add prospect
+                </Button>
+              </form>
+            )}
+
+            {project.prospects.length === 0 && (
+              <div
+                style={{
+                  margin: "0 20px 20px 20px",
+                  padding: "20px",
+                  borderRadius: "10px",
+                  border: "1px dashed var(--line)",
+                  background: "var(--surface-subtle)",
+                  textAlign: "center",
+                }}
+              >
+                <strong style={{ display: "block", fontSize: "14px", marginBottom: "4px" }}>
+                  No prospects in your audience list yet
+                </strong>
+                <span style={{ fontSize: "12.5px", color: "var(--muted)" }}>
+                  Add a target buyer using the form above or click Discover ICP prospects to find matching companies for your ICP.
+                </span>
+              </div>
+            )}
+          </section>
 
           {project.prospects.length > 0 && (
             <section className="panel">
@@ -2275,7 +2451,52 @@ export function ValidationView({
                       Generated Evidence: <strong>{exp.evidenceGenerated.length} items</strong>
                     </span>
 
-                    <div style={{ display: "flex", gap: "8px" }}>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      {onUpdateLandingPage && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          icon={<Globe size={11} />}
+                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                          disabled={!canEdit || isWorking}
+                          onClick={async () => {
+                            if (isFreeTier && !firstPage) {
+                              setGateFeature("landing_pages_create");
+                              return;
+                            }
+                            const targetPageId = firstPage?.id ?? `lp-${Date.now().toString(36)}`;
+                            const subheadline = exp.audience
+                              ? `${exp.method} — For ${exp.audience}`
+                              : exp.method;
+                            await onUpdateLandingPage(project.id, targetPageId, {
+                              headline: exp.hypothesis,
+                              subheadline,
+                              audience: exp.audience || project.targetCustomer,
+                              valueProposition: exp.expectedOutcome || editingValueProp,
+                              cta: firstPage?.cta || defaultCta,
+                              pricingSignal: firstPage?.pricingSignal || defaultPricing,
+                              state: firstPage?.state ?? "draft",
+                            });
+                            setActiveTab("landing_pages");
+                            onNotice("Landing page draft pre-filled from experiment.");
+                          }}
+                        >
+                          Launch as Landing Page
+                        </Button>
+                      )}
+
+                      {(exp.type === "outreach" || exp.type === "interview" || exp.type === "survey" || exp.type === "pilot") && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          icon={<Mail size={11} />}
+                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
+                          onClick={() => setActiveTab("outreach")}
+                        >
+                          Open Outreach
+                        </Button>
+                      )}
+
                       {onUpdateExperiment && (exp.status === "draft" || exp.status === "recommended") && (
                         <Button
                           type="button"

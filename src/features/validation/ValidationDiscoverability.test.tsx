@@ -168,4 +168,91 @@ describe("Validation workflow capability discoverability", () => {
     const studioBtn = screen.getByRole("button", { name: /Open Validation Studio/i });
     expect(studioBtn).toBeInTheDocument();
   });
+
+  it("launches a landing page draft from an experiment card and opens outreach for outreach/discovery experiments", async () => {
+    const user = userEvent.setup();
+    const onUpdateLandingPage = vi.fn().mockResolvedValue(b2bProject);
+    const onNotice = vi.fn();
+    render(
+      <ValidationView
+        project={{
+          ...b2bProject,
+          experiments: [
+            {
+              id: "exp-outreach-1",
+              projectId: b2bProject.id,
+              type: "outreach",
+              status: "draft",
+              hypothesis: "Operations directors respond to 15-min workflow audit offers",
+              method: "Send 20 cold emails",
+              audience: "Mid-market logistics COOs",
+              expectedOutcome: "4+ replies",
+              metrics: [],
+              evidenceGenerated: [],
+            },
+          ],
+        }}
+        isWorking={false}
+        onUpdateLandingPage={onUpdateLandingPage}
+        onNotice={onNotice}
+      />
+    );
+
+    const openOutreachBtn = screen.getByRole("button", { name: /Open Outreach/i });
+    expect(openOutreachBtn).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Launch as Landing Page/i }));
+    expect(onUpdateLandingPage).toHaveBeenCalledWith(
+      b2bProject.id,
+      expect.any(String),
+      expect.objectContaining({
+        headline: "Operations directors respond to 15-min workflow audit offers",
+        subheadline: "Send 20 cold emails — For Mid-market logistics COOs",
+        audience: "Mid-market logistics COOs",
+      })
+    );
+    expect(onNotice).toHaveBeenCalledWith("Landing page draft pre-filled from experiment.");
+    expect(screen.getByText("Validation Landing Page")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Experiments/i }));
+    await user.click(screen.getByRole("button", { name: /Open Outreach/i }));
+    expect(screen.getByText("Outreach Messages & Approvals")).toBeInTheDocument();
+  });
+
+  it("renders Add prospect form, Discover ICP prospects button, and empty state when prospects is empty", async () => {
+    const user = userEvent.setup();
+    const onCreateProspect = vi.fn().mockResolvedValue(b2bProject);
+    const onDiscoverProspects = vi.fn().mockResolvedValue(b2bProject);
+    const onNotice = vi.fn();
+
+    render(
+      <ValidationView
+        project={{ ...b2bProject, prospects: [] }}
+        isWorking={false}
+        onCreateProspect={onCreateProspect}
+        onDiscoverProspects={onDiscoverProspects}
+        onNotice={onNotice}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /Choose audience/i }));
+
+    expect(screen.getByText("No prospects in your audience list yet")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Discover ICP prospects/i }));
+    expect(onDiscoverProspects).toHaveBeenCalledWith(b2bProject.id);
+
+    await user.type(screen.getByLabelText("Prospect name"), "Jordan Lee");
+    await user.type(screen.getByLabelText("Prospect company"), "Acme Logistics");
+    await user.type(screen.getByLabelText("Prospect role"), "VP Operations");
+    await user.type(screen.getByLabelText("Prospect email (optional)"), "jordan@acme.com");
+    await user.click(screen.getByRole("button", { name: /Add prospect/i }));
+
+    expect(onCreateProspect).toHaveBeenCalledWith(b2bProject.id, {
+      name: "Jordan Lee",
+      company: "Acme Logistics",
+      role: "VP Operations",
+      email: "jordan@acme.com",
+    });
+  });
 });

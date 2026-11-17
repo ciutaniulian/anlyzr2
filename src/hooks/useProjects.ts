@@ -10,6 +10,7 @@ import type {
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
+  CreateProspectPayload,
   LandingMetricsPayload,
   RecordDecisionPayload,
   RecordExperimentPayload,
@@ -166,6 +167,10 @@ export function useProjects(enabled = true) {
       perform(() => activeProjectService.promoteBranch(projectId, branchId, payload)),
 
     // Prospects & Outreach
+    createProspect: (projectId: string, payload: CreateProspectPayload) =>
+      perform(() => activeProjectService.createProspect(projectId, payload)),
+    discoverProspects: (projectId: string) =>
+      perform(() => activeProjectService.discoverProspects(projectId)),
     updateProspectState: (
       projectId: string,
       prospectId: string,

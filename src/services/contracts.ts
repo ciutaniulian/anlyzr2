@@ -95,6 +95,13 @@ export interface PromoteBranchPayload {
 // PAYLOADS FOR PROSPECT & OUTREACH WORKFLOWS
 // ==========================================
 
+export interface CreateProspectPayload {
+  name: string;
+  company: string;
+  role: string;
+  email?: string;
+}
+
 export interface BulkUpdateProspectsPayload {
   prospectIds: string[];
   action: "approve" | "reject" | "needs_review" | "add_to_campaign";
@@ -350,6 +357,8 @@ export interface IProjectService {
   promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject>;
 
   // Prospects & Outreach
+  createProspect(projectId: string, payload: CreateProspectPayload): Promise<BusinessProject>;
+  discoverProspects(projectId: string): Promise<BusinessProject>;
   updateProspectState(
     projectId: string,
     prospectId: string,

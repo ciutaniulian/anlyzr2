@@ -9,6 +9,7 @@ import type {
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
+  CreateProspectPayload,
   IProjectService,
   LandingMetricsPayload,
   RecordDecisionPayload,
@@ -179,6 +180,19 @@ export class HttpProjectService implements IProjectService {
   }
 
   // Prospects & Outreach
+  async createProspect(projectId: string, payload: CreateProspectPayload): Promise<BusinessProject> {
+    return fetchProject(`/api/projects/${projectId}/prospects`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async discoverProspects(projectId: string): Promise<BusinessProject> {
+    return fetchProject(`/api/projects/${projectId}/prospects/discover`, {
+      method: "POST",
+    });
+  }
+
   async updateProspectState(
     projectId: string,
     prospectId: string,

@@ -3,6 +3,8 @@ import {
   approveCampaign,
   createBranch,
   createProject,
+  createProspect,
+  discoverProspects,
   listProjects,
   resetMockState,
   runResearch,
@@ -120,5 +122,26 @@ describe("projectService", () => {
     expect(suggestedBranch?.status).toBe("testing");
     expect(suggestedBranch?.reason).toMatch(/mock autonomous validation/i);
     expect(project.timeline[0].type).toBe("autonomous_validation");
+  });
+
+  it("creates a manual prospect and discovers ICP prospects without fabricating emails", async () => {
+    const created = await createProspect("proj-b2b", {
+      name: "Sam Rivera",
+      company: "Rivera Freight",
+      role: "Head of Ops",
+    });
+    expect(created.prospects[0]).toMatchObject({
+      company: "Rivera Freight",
+      suggestedBuyer: "Head of Ops",
+      recipientEmail: null,
+      state: "qualified",
+    });
+    expect(created.prospects[0].contacts[0]).toMatchObject({ name: "Sam Rivera", role: "Head of Ops" });
+
+    const discovered = await discoverProspects("proj-b2b");
+    expect(discovered.prospects.length).toBeGreaterThan(created.prospects.length);
+    const firstDiscovered = discovered.prospects[0];
+    expect(firstDiscovered.recipientEmail).toBeNull();
+    expect(firstDiscovered.state).toBe("discovered");
   });
 });
