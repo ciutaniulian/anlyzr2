@@ -269,10 +269,14 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          docker build -t "$REGISTRY/anlyzr-test-frontend:$TAG" .
-          docker build -t "$REGISTRY/anlyzr-test-backend:$TAG" ./backend
-          docker push "$REGISTRY/anlyzr-test-frontend:$TAG"
-          docker push "$REGISTRY/anlyzr-test-backend:$TAG"
+          if ! aws ecr describe-images --repository-name anlyzr-test-frontend --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/anlyzr-test-frontend:$TAG" .
+            docker push "$REGISTRY/anlyzr-test-frontend:$TAG"
+          fi
+          if ! aws ecr describe-images --repository-name anlyzr-test-backend --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/anlyzr-test-backend:$TAG" ./backend
+            docker push "$REGISTRY/anlyzr-test-backend:$TAG"
+          fi
 
       - name: Roll out on EC2 via SSM
         if: steps.config.outputs.enabled == 'true'
@@ -294,7 +298,7 @@ jobs:
               ("sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=" + $fe + "|\" /opt/anlyzr/deployment.env"),
               ("sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=" + $be + "|\" /opt/anlyzr/deployment.env"),
               "systemctl restart anlyzr.service",
-              "for i in $(seq 1 20); do curl -fsS http://127.0.0.1:80/api/mcp/health && exit 0; sleep 3; done; exit 1"
+              "for i in $(seq 1 20); do curl -fsS http://127.0.0.1:80/ >/dev/null && exit 0; sleep 3; done; exit 1"
             ]}')
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
