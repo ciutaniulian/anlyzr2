@@ -291,7 +291,7 @@ class ValidationBoardServiceTest {
         ExperimentRepository experiments = mock(ExperimentRepository.class);
 
         ValidationRun run = run("run", "project", "user");
-        AgentTask task = task("task", "run", "problem_investigator");
+        AgentTask task = task("task", "run", "experiment_designer");
         task.setStatus("running");
         task.setAttemptCount(1);
         when(runs.findByIdAndUserIdAndProjectId("run", "user", "project")).thenReturn(Optional.of(run));
@@ -346,7 +346,7 @@ class ValidationBoardServiceTest {
         ExperimentRepository experiments = mock(ExperimentRepository.class);
 
         ValidationRun run = run("run", "project", "user");
-        AgentTask task = task("task", "run", "problem_investigator");
+        AgentTask task = task("task", "run", "experiment_designer");
         task.setStatus("running");
         task.setAttemptCount(1);
         when(runs.findByIdAndUserIdAndProjectId("run", "user", "project")).thenReturn(Optional.of(run));
@@ -385,6 +385,59 @@ class ValidationBoardServiceTest {
         verify(evidence, never()).save(any(Evidence.class));
         verify(hypotheses, never()).save(any(Hypothesis.class));
         verify(experiments, never()).save(any(Experiment.class));
+    }
+
+    @Test
+    void persistIgnoresExperimentsForNonExperimentDesignerAndCapsAtTenPerRun() {
+        ProjectRepository projects = mock(ProjectRepository.class);
+        ValidationRunRepository runs = mock(ValidationRunRepository.class);
+        AgentTaskRepository tasks = mock(AgentTaskRepository.class);
+        TaskDependencyRepository dependencies = mock(TaskDependencyRepository.class);
+        RunArtifactRepository artifacts = mock(RunArtifactRepository.class);
+        EvidenceRepository evidence = mock(EvidenceRepository.class);
+        HypothesisRepository hypotheses = mock(HypothesisRepository.class);
+        ExperimentRepository experiments = mock(ExperimentRepository.class);
+
+        ValidationRun run = run("run", "project", "user");
+        AgentTask investigatorTask = task("task-inv", "run", "problem_investigator");
+        investigatorTask.setStatus("running");
+        investigatorTask.setAttemptCount(1);
+        when(runs.findByIdAndUserIdAndProjectId("run", "user", "project")).thenReturn(Optional.of(run));
+        when(runs.findById("run")).thenReturn(Optional.of(run));
+        when(tasks.findByIdForUpdate("task-inv")).thenReturn(Optional.of(investigatorTask));
+        when(evidence.findByProjectId("project")).thenReturn(List.of());
+        when(hypotheses.findByProjectIdOrderByCreatedAtAsc("project")).thenReturn(List.of());
+        when(experiments.findByProjectIdOrderByCreatedAtDesc("project")).thenReturn(List.of());
+
+        ValidationBoardService service = new ValidationBoardService(projects, runs, tasks, dependencies, artifacts,
+                mock(ValidationBoardArgumentRepository.class), mock(RunEventRepository.class),
+                mock(ClaimRepository.class), evidence, mock(SourceRepository.class),
+                hypotheses, experiments, new ObjectMapper());
+
+        List<ValidationBoardService.ExperimentInput> thirteenExperiments = java.util.stream.IntStream.rangeClosed(1, 13)
+                .mapToObj(i -> new ValidationBoardService.ExperimentInput(
+                        "smoke_test", "hyp-" + i, "method-" + i, "founders", "signups", ">5%"))
+                .toList();
+
+        service.complete("user", "project", "run", "task-inv",
+                new ValidationBoardService.Result("Summary", List.of(), List.of(), List.of(), List.of(), thirteenExperiments),
+                new ValidationBoardService.Usage(10, 20, 30));
+
+        verify(experiments, never()).save(any(Experiment.class));
+
+        ValidationRun run2 = run("run2", "project", "user");
+        AgentTask designerTask = task("task-des", "run2", "experiment_designer");
+        designerTask.setStatus("running");
+        designerTask.setAttemptCount(1);
+        when(runs.findByIdAndUserIdAndProjectId("run2", "user", "project")).thenReturn(Optional.of(run2));
+        when(runs.findById("run2")).thenReturn(Optional.of(run2));
+        when(tasks.findByIdForUpdate("task-des")).thenReturn(Optional.of(designerTask));
+
+        service.complete("user", "project", "run2", "task-des",
+                new ValidationBoardService.Result("Summary", List.of(), List.of(), List.of(), List.of(), thirteenExperiments),
+                new ValidationBoardService.Usage(10, 20, 30));
+
+        verify(experiments, times(10)).save(any(Experiment.class));
     }
 
     @Test

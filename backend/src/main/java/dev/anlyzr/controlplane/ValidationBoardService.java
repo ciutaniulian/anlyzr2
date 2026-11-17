@@ -474,27 +474,32 @@ public class ValidationBoardService {
             hypotheses.save(h);
         }
 
-        Set<String> seenExperiments = experiments.findByProjectIdOrderByCreatedAtDesc(run.getProjectId()).stream()
-                .map(ex -> normalizeText(ex.getMethod()) + "::" + normalizeText(ex.getHypothesis()))
-                .filter(s -> !"::".equals(s))
-                .collect(Collectors.toCollection(HashSet::new));
-        for (ExperimentInput x : list(result.experiments())) {
-            String normMethod = normalizeText(x.method());
-            String normHypothesis = normalizeText(x.hypothesis());
-            String expKey = normMethod + "::" + normHypothesis;
-            if ("::".equals(expKey) || seenExperiments.contains(expKey)) continue;
-            seenExperiments.add(expKey);
+        if ("experiment_designer".equals(task.getRole())) {
+            Set<String> seenExperiments = experiments.findByProjectIdOrderByCreatedAtDesc(run.getProjectId()).stream()
+                    .map(ex -> normalizeText(ex.getMethod()) + "::" + normalizeText(ex.getHypothesis()))
+                    .filter(s -> !"::".equals(s))
+                    .collect(Collectors.toCollection(HashSet::new));
+            int savedExperiments = 0;
+            for (ExperimentInput x : list(result.experiments())) {
+                if (savedExperiments >= 10) break;
+                String normMethod = normalizeText(x.method());
+                String normHypothesis = normalizeText(x.hypothesis());
+                String expKey = normMethod + "::" + normHypothesis;
+                if ("::".equals(expKey) || seenExperiments.contains(expKey)) continue;
+                seenExperiments.add(expKey);
 
-            Experiment e = new Experiment();
-            e.setProjectId(run.getProjectId());
-            e.setType(x.type());
-            e.setHypothesis(x.hypothesis());
-            e.setMethod(x.method());
-            e.setAudience(x.audience());
-            e.setExpectedOutcome(x.successCriteria());
-            e.setTargetMetricLabel(x.metricLabel());
-            e.setTargetMetricValue(x.successCriteria());
-            experiments.save(e);
+                Experiment e = new Experiment();
+                e.setProjectId(run.getProjectId());
+                e.setType(x.type());
+                e.setHypothesis(x.hypothesis());
+                e.setMethod(x.method());
+                e.setAudience(x.audience());
+                e.setExpectedOutcome(x.successCriteria());
+                e.setTargetMetricLabel(x.metricLabel());
+                e.setTargetMetricValue(x.successCriteria());
+                experiments.save(e);
+                savedExperiments++;
+            }
         }
     }
     private boolean ready(AgentTask task){return dependencies.findByTaskId(task.getId()).stream().map(TaskDependency::getDependsOnTaskId).map(tasks::findById).allMatch(t->t.isPresent()&&"completed".equals(t.get().getStatus()));}

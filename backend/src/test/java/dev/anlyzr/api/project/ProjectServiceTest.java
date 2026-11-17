@@ -646,4 +646,151 @@ class ProjectServiceTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void createProjectAutoPopulatesStructuredIcpDeterministicallyAndReplacesGenericBuyerRole() {
+        ProjectDraftReq draft = new ProjectDraftReq(
+                "Automated compliance audit software for fintech startups in Europe",
+                "Target audience",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+
+        BusinessProjectDto dto = projectService.createProject("user-456", draft);
+
+        assertThat(dto.icp()).isNotNull();
+        assertThat(dto.icp().industries()).isNotEmpty();
+        assertThat(dto.icp().companySize()).isNotBlank();
+        assertThat(dto.icp().geography()).isEqualTo("Europe");
+        assertThat(dto.icp().revenueRange()).isNotBlank();
+        assertThat(dto.icp().likelyPain()).isNotBlank();
+        assertThat(dto.icp().buyerRole()).isNotBlank();
+        assertThat(dto.icp().buyerRole()).isNotEqualToIgnoringCase("Target audience");
+    }
+
+    @Test
+    void createProjectUsesBedrockIcpExtractionWhenAvailableAndKeepsEditIcpWorking() {
+        var bedrockClient = mock(software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient.class);
+        var converseResponse = software.amazon.awssdk.services.bedrockruntime.model.ConverseResponse.builder()
+                .output(software.amazon.awssdk.services.bedrockruntime.model.ConverseOutput.builder()
+                        .message(software.amazon.awssdk.services.bedrockruntime.model.Message.builder()
+                                .role(software.amazon.awssdk.services.bedrockruntime.model.ConversationRole.ASSISTANT)
+                                .content(software.amazon.awssdk.services.bedrockruntime.model.ContentBlock.fromText("""
+                                        {
+                                          "industries": ["DevTools", "B2B SaaS"],
+                                          "companySize": "50-250 employees",
+                                          "geography": "North America",
+                                          "revenueRange": "$5M - $30M ARR",
+                                          "technologySignals": ["Kubernetes", "GitHub Actions"],
+                                          "triggerSignals": ["SOC2 audit preparation"],
+                                          "likelyPain": "Engineering leads spend 10+ hours/week on manual release checks.",
+                                          "buyerRole": "VP of Engineering"
+                                        }
+                                        """))
+                                .build())
+                        .build())
+                .build();
+        when(bedrockClient.converse(any(software.amazon.awssdk.services.bedrockruntime.model.ConverseRequest.class)))
+                .thenReturn(converseResponse);
+        projectService.setBedrockClient(bedrockClient);
+
+        ProjectDraftReq draft = new ProjectDraftReq(
+                "Release readiness automation for engineering teams",
+                "Target audience",
+                null, null, null, null, null, null, null, null
+        );
+
+        BusinessProjectDto created = projectService.createProject("user-456", draft);
+        assertThat(created.icp().buyerRole()).isEqualTo("VP of Engineering");
+        assertThat(created.icp().companySize()).isEqualTo("50-250 employees");
+        assertThat(created.icp().geography()).isEqualTo("North America");
+        assertThat(created.icp().revenueRange()).isEqualTo("$5M - $30M ARR");
+        assertThat(created.icp().likelyPain()).contains("Engineering leads");
+
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+        sampleProject.setIcpBuyerRole("Target audience");
+        BusinessProjectDto readWithBlankIcp = projectService.getProject("user-456", "proj-123");
+        assertThat(readWithBlankIcp.icp().companySize()).isNotBlank();
+        assertThat(readWithBlankIcp.icp().geography()).isNotBlank();
+        assertThat(readWithBlankIcp.icp().revenueRange()).isNotBlank();
+        assertThat(readWithBlankIcp.icp().likelyPain()).isNotBlank();
+        assertThat(readWithBlankIcp.icp().buyerRole()).isNotEqualToIgnoringCase("Target audience");
+
+        BusinessProjectDto edited = projectService.updateIcp("user-456", "proj-123", new IcpProfileDto(
+                List.of("Healthcare"),
+                "200-1000 employees",
+                "United Kingdom",
+                "$20M - $100M ARR",
+                List.of("HL7 FHIR"),
+                List.of("Clinic expansion"),
+                "Manual patient intake bottlenecks.",
+                "Chief Medical Officer"
+        ));
+        assertThat(edited.icp().buyerRole()).isEqualTo("Chief Medical Officer");
+        assertThat(edited.icp().companySize()).isEqualTo("200-1000 employees");
+        assertThat(edited.icp().geography()).isEqualTo("United Kingdom");
+        assertThat(edited.icp().revenueRange()).isEqualTo("$20M - $100M ARR");
+        assertThat(edited.icp().likelyPain()).isEqualTo("Manual patient intake bottlenecks.");
+    }
+
+    @Test
+    void publicPageVisitsAndCtaSubmissionsSyncToMatchingLandingPageExperiment() {
+        dev.anlyzr.domain.landingpage.LandingPage page = new dev.anlyzr.domain.landingpage.LandingPage();
+        page.setId("lp-1");
+        page.setProjectId("proj-123");
+        page.setHypothesisId("hyp-1");
+        page.setSlug("v-test-slug");
+        page.setHeadline("Test Landing");
+        page.setState("published");
+        page.setVisitorCount(0);
+        page.setCtaClickCount(0);
+        page.setSignupCount(0);
+
+        Experiment matchingExp = new Experiment();
+        matchingExp.setId("exp-lp-1");
+        matchingExp.setProjectId("proj-123");
+        matchingExp.setHypothesisId("hyp-1");
+        matchingExp.setType("landing_page");
+        matchingExp.setStatus("running");
+        matchingExp.setMetricUnit("count");
+
+        Experiment completedExp = new Experiment();
+        completedExp.setId("exp-lp-done");
+        completedExp.setProjectId("proj-123");
+        completedExp.setHypothesisId("hyp-1");
+        completedExp.setType("landing_page");
+        completedExp.setStatus("complete");
+        completedExp.setActualOutcome("Frozen outcome");
+
+        Experiment otherHypothesisExp = new Experiment();
+        otherHypothesisExp.setId("exp-lp-other");
+        otherHypothesisExp.setProjectId("proj-123");
+        otherHypothesisExp.setHypothesisId("hyp-other");
+        otherHypothesisExp.setType("landing_page");
+        otherHypothesisExp.setStatus("running");
+
+        when(landingPageRepository.findBySlug("v-test-slug")).thenReturn(Optional.of(page));
+        when(experimentRepository.findByProjectIdOrderByCreatedAtDesc("proj-123"))
+                .thenReturn(List.of(matchingExp, completedExp, otherHypothesisExp));
+        when(projectRepository.findById("proj-123")).thenReturn(Optional.of(sampleProject));
+
+        projectService.recordPublicPageView("v-test-slug");
+        assertThat(matchingExp.getActualOutcome()).contains("1 visitors").contains("0 signups");
+        assertThat(matchingExp.getObservedSampleSize()).isEqualTo(1);
+        assertThat(completedExp.getActualOutcome()).isEqualTo("Frozen outcome");
+        assertThat(otherHypothesisExp.getActualOutcome()).isNull();
+
+        projectService.recordPublicCtaSubmission("v-test-slug", "founder@acme.com", "Alice", "join_waitlist", null);
+        assertThat(matchingExp.getActualOutcome()).contains("1 visitors").contains("1 signups").contains("1 CTA clicks");
+        assertThat(matchingExp.getActualValue()).isEqualByComparingTo("1");
+        verify(experimentRepository, times(2)).save(matchingExp);
+        verify(experimentRepository, never()).save(completedExp);
+        verify(experimentRepository, never()).save(otherHypothesisExp);
+    }
 }

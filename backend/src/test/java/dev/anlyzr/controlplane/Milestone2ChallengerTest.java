@@ -150,8 +150,9 @@ public class Milestone2ChallengerTest {
     @DisplayName("Finding 6: ValidationBoardService.persist deduplicates variations in whitespace, tabs, newlines, casing across multiple calls")
     void persistDeduplicatesNoisyInputAcrossMultipleCalls() throws Exception {
         ValidationRun run = createRun();
-        AgentTask task1 = createTask(run.getId(), "problem_investigator");
-        AgentTask task2 = createTask(run.getId(), "icp_investigator");
+        AgentTask task1 = createTask(run.getId(), "experiment_designer");
+        ValidationRun run2 = createRun();
+        AgentTask task2 = createTask(run2.getId(), "experiment_designer");
         String projectId = run.getProjectId();
 
         // Call 1: noisy inputs with tabs, newlines, multiple spaces, uppercase
@@ -244,7 +245,7 @@ public class Milestone2ChallengerTest {
     @DisplayName("Finding 6: ValidationBoardService.persist ignores null, empty, and blank-only items without throwing exceptions")
     void persistIgnoresNullAndBlankInputsGracefully() throws Exception {
         ValidationRun run = createRun();
-        AgentTask task = createTask(run.getId(), "problem_investigator");
+        AgentTask task = createTask(run.getId(), "experiment_designer");
         String projectId = run.getProjectId();
 
         ValidationBoardService.Result blankResult = new ValidationBoardService.Result(

@@ -54,20 +54,39 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.core.retry.RetryPolicy;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
+import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
+import software.amazon.awssdk.services.bedrockruntime.model.ConversationRole;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseRequest;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseResponse;
+import software.amazon.awssdk.services.bedrockruntime.model.InferenceConfiguration;
+import software.amazon.awssdk.services.bedrockruntime.model.Message;
+import software.amazon.awssdk.services.bedrockruntime.model.SystemContentBlock;
 
 @Service
 @Transactional
 public class ProjectService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProjectService.class);
 
     @Value("${ANLYZR_REPLY_AI_API_KEY:${ANLYZR_BOARD_OPENAI_API_KEY:}}") private String replyAiKey;
     @Value("${anlyzr.reply.ai.model:${ANLYZR_REPLY_AI_MODEL:gpt-4o-mini}}") private String replyAiModel;
     @Value("${ANLYZR_REPLY_AI_URL:https://api.openai.com/v1/chat/completions}") private String replyAiUrl;
     @Value("${ANLYZR_RESEARCH_RATE_LIMIT_PER_WORKSPACE:5}") private int maxResearchPerWorkspace;
     @Value("${anlyzr.outreach.enabled:true}") private boolean outreachEnabled = true;
+    @Value("${anlyzr.board.provider:local}") private String boardProvider = "local";
+    @Value("${anlyzr.board.bedrock.model:eu.amazon.nova-lite-v1:0}") private String icpBedrockModel = "eu.amazon.nova-lite-v1:0";
+    @Value("${anlyzr.board.bedrock.region:us-east-1}") private String icpBedrockRegion = "us-east-1";
     private final ObjectMapper replyJson = new ObjectMapper();
     private final HttpClient replyHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -113,8 +132,15 @@ public class ProjectService {
     @Autowired(required = false)
     private dev.anlyzr.controlplane.AiCallBudgetService aiCallBudgetService;
 
+    @Autowired(required = false)
+    private BedrockRuntimeClient bedrockClient;
+
     public void setAiCallBudgetService(dev.anlyzr.controlplane.AiCallBudgetService aiCallBudgetService) {
         this.aiCallBudgetService = aiCallBudgetService;
+    }
+
+    public void setBedrockClient(BedrockRuntimeClient bedrockClient) {
+        this.bedrockClient = bedrockClient;
     }
 
     @Autowired(required = false)
@@ -273,6 +299,7 @@ public class ProjectService {
         project.setHealth("unknown");
         project.setConfidence(35);
         project.setSynthetic(false);
+        autoPopulateIcp(project, true);
         projectRepository.save(project);
 
         if (website != null) {
@@ -1164,6 +1191,7 @@ public class ProjectService {
         LandingPage p = publicPageOrThrow(slug);
         p.setVisitorCount(p.getVisitorCount() + 1);
         landingPageRepository.save(p);
+        syncLandingPageOutcomeToExperiments(p);
     }
 
     public void recordPublicCtaSubmission(String slug, String email, String name, String action, String notes) {
@@ -1174,6 +1202,7 @@ public class ProjectService {
                 p.setSignupCount(p.getSignupCount() + 1);
             }
             landingPageRepository.save(p);
+            syncLandingPageOutcomeToExperiments(p);
 
             PublicCtaSubmission sub = new PublicCtaSubmission();
             sub.setPageId(p.getId());
@@ -1270,6 +1299,344 @@ public class ProjectService {
     private List<String> cleanIcpList(List<String> values) {
         return values.stream().filter(Objects::nonNull).map(String::trim).filter(value -> !value.isBlank())
                 .distinct().limit(30).toList();
+    }
+
+    private void syncLandingPageOutcomeToExperiments(LandingPage page) {
+        if (page == null || page.getProjectId() == null) return;
+        List<Experiment> projectExperiments = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(page.getProjectId()));
+        if (projectExperiments.isEmpty()) return;
+
+        String slugPart = page.getSlug() != null && !page.getSlug().isBlank() ? " on /v/" + page.getSlug() : "";
+        String observedOutcome = String.format("%d visitors, %d signups (%d CTA clicks)%s",
+                page.getVisitorCount(), page.getSignupCount(), page.getCtaClickCount(), slugPart);
+
+        for (Experiment exp : projectExperiments) {
+            if (!"landing_page".equalsIgnoreCase(exp.getType())) continue;
+            if ("complete".equalsIgnoreCase(exp.getStatus())) continue;
+            if (page.getHypothesisId() != null && exp.getHypothesisId() != null
+                    && !page.getHypothesisId().equals(exp.getHypothesisId())) {
+                continue;
+            }
+            exp.setActualOutcome(observedOutcome);
+            exp.setObservedSampleSize(page.getVisitorCount());
+            if ("percent".equalsIgnoreCase(exp.getMetricUnit()) && page.getVisitorCount() > 0) {
+                exp.setActualValue(BigDecimal.valueOf(page.getSignupCount() * 100.0 / page.getVisitorCount())
+                        .setScale(2, RoundingMode.HALF_UP));
+            } else {
+                exp.setActualValue(BigDecimal.valueOf(page.getSignupCount()));
+            }
+            experimentRepository.save(exp);
+        }
+    }
+
+    private void autoPopulateIcp(Project project, boolean allowBedrock) {
+        if (project == null) return;
+        if (!needsIcpAutoPopulate(project)) return;
+
+        IcpProfileDto extracted = allowBedrock ? extractIcpWithBedrock(project) : null;
+        IcpProfileDto fallback = extractIcpDeterministically(project);
+
+        if (isBlankList(project.getIcpIndustries())) {
+            List<String> industries = extracted != null && !isBlankList(extracted.industries())
+                    ? extracted.industries() : fallback.industries();
+            project.setIcpIndustries(cleanIcpList(industries));
+        }
+        if (isBlankText(project.getIcpCompanySize())) {
+            project.setIcpCompanySize(firstNonBlank(extracted != null ? extracted.companySize() : null, fallback.companySize()));
+        }
+        if (isBlankText(project.getIcpGeography())) {
+            String geo = firstNonBlank(project.getGeography(), extracted != null ? extracted.geography() : null, fallback.geography());
+            project.setIcpGeography(geo);
+        }
+        if (isBlankText(project.getIcpRevenueRange())) {
+            project.setIcpRevenueRange(firstNonBlank(extracted != null ? extracted.revenueRange() : null, fallback.revenueRange()));
+        }
+        if (isBlankList(project.getIcpTechnologySignals())) {
+            List<String> tech = extracted != null && !isBlankList(extracted.technologySignals())
+                    ? extracted.technologySignals() : fallback.technologySignals();
+            project.setIcpTechnologySignals(cleanIcpList(tech));
+        }
+        if (isBlankList(project.getIcpTriggerSignals())) {
+            List<String> triggers = extracted != null && !isBlankList(extracted.triggerSignals())
+                    ? extracted.triggerSignals() : fallback.triggerSignals();
+            project.setIcpTriggerSignals(cleanIcpList(triggers));
+        }
+        if (isBlankText(project.getIcpLikelyPain())) {
+            project.setIcpLikelyPain(firstNonBlank(extracted != null ? extracted.likelyPain() : null, fallback.likelyPain()));
+        }
+        if (isGenericOrBlankBuyerRole(project.getIcpBuyerRole())) {
+            String role = !isGenericOrBlankBuyerRole(project.getTargetCustomer())
+                    ? project.getTargetCustomer().trim()
+                    : firstNonBlank(extracted != null && !isGenericOrBlankBuyerRole(extracted.buyerRole()) ? extracted.buyerRole() : null, fallback.buyerRole());
+            project.setIcpBuyerRole(role);
+        }
+    }
+
+    private IcpProfileDto resolveIcpProfile(Project p) {
+        boolean needsFallback = needsIcpAutoPopulate(p);
+        IcpProfileDto fallback = needsFallback ? extractIcpDeterministically(p) : null;
+
+        List<String> industries = !isBlankList(p.getIcpIndustries())
+                ? p.getIcpIndustries()
+                : (fallback != null ? fallback.industries() : List.of());
+        String companySize = !isBlankText(p.getIcpCompanySize())
+                ? p.getIcpCompanySize()
+                : (fallback != null ? fallback.companySize() : "");
+        String geo = !isBlankText(p.getIcpGeography())
+                ? p.getIcpGeography()
+                : (!isBlankText(p.getGeography()) ? p.getGeography() : (fallback != null ? fallback.geography() : ""));
+        String revenueRange = !isBlankText(p.getIcpRevenueRange())
+                ? p.getIcpRevenueRange()
+                : (fallback != null ? fallback.revenueRange() : "");
+        List<String> techSignals = !isBlankList(p.getIcpTechnologySignals())
+                ? p.getIcpTechnologySignals()
+                : (fallback != null ? fallback.technologySignals() : List.of());
+        List<String> triggerSignals = !isBlankList(p.getIcpTriggerSignals())
+                ? p.getIcpTriggerSignals()
+                : (fallback != null ? fallback.triggerSignals() : List.of());
+        String likelyPain = !isBlankText(p.getIcpLikelyPain())
+                ? p.getIcpLikelyPain()
+                : (fallback != null ? fallback.likelyPain() : "");
+        String buyerRole;
+        if (!isGenericOrBlankBuyerRole(p.getIcpBuyerRole())) {
+            buyerRole = p.getIcpBuyerRole();
+        } else if (!isGenericOrBlankBuyerRole(p.getTargetCustomer())) {
+            buyerRole = p.getTargetCustomer().trim();
+        } else {
+            buyerRole = fallback != null ? fallback.buyerRole() : "Primary Decision Maker";
+        }
+
+        return new IcpProfileDto(industries, companySize, geo, revenueRange, techSignals, triggerSignals, likelyPain, buyerRole);
+    }
+
+    private boolean needsIcpAutoPopulate(Project p) {
+        return isBlankText(p.getIcpCompanySize())
+                || (isBlankText(p.getIcpGeography()) && isBlankText(p.getGeography()))
+                || isBlankText(p.getIcpRevenueRange())
+                || isBlankText(p.getIcpLikelyPain())
+                || isGenericOrBlankBuyerRole(p.getIcpBuyerRole())
+                || isBlankList(p.getIcpIndustries());
+    }
+
+    private IcpProfileDto extractIcpWithBedrock(Project project) {
+        BedrockRuntimeClient client = resolveBedrockClient();
+        if (client == null) return null;
+        try {
+            String idea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "New business idea");
+            String target = firstNonBlank(project.getTargetCustomer(), "Target buyers");
+            String prompt = "Extract a structured B2B/B2C Ideal Customer Profile (ICP) as strict JSON with keys: "
+                    + "industries (array of 1-3 short strings), companySize (string), geography (string), "
+                    + "revenueRange (string), technologySignals (array of 1-3 short strings), "
+                    + "triggerSignals (array of 1-3 short strings), likelyPain (concise 1-sentence string), "
+                    + "buyerRole (specific job title or buyer persona, never 'Target audience').\n"
+                    + "Idea: " + idea + "\nTarget customer: " + target
+                    + (isBlankText(project.getGeography()) ? "" : "\nGeography hint: " + project.getGeography());
+
+            ConverseRequest request = ConverseRequest.builder()
+                    .modelId(icpBedrockModel)
+                    .system(SystemContentBlock.builder()
+                            .text("Return valid JSON only matching the requested keys without markdown fences or prose.")
+                            .build())
+                    .messages(Message.builder()
+                            .role(ConversationRole.USER)
+                            .content(ContentBlock.fromText(prompt))
+                            .build())
+                    .inferenceConfig(InferenceConfiguration.builder()
+                            .maxTokens(512)
+                            .temperature(0.2f)
+                            .build())
+                    .build();
+
+            ConverseResponse response = client.converse(request);
+            if (response == null || response.output() == null || response.output().message() == null) {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (ContentBlock block : response.output().message().content()) {
+                if (block.text() != null) sb.append(block.text());
+            }
+            String raw = sb.toString().trim();
+            if (raw.startsWith("```")) {
+                raw = raw.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "").trim();
+            }
+            if (raw.isBlank()) return null;
+            JsonNode node = replyJson.readTree(raw);
+            return new IcpProfileDto(
+                    readJsonStringList(node.get("industries")),
+                    readJsonText(node, "companySize"),
+                    readJsonText(node, "geography"),
+                    readJsonText(node, "revenueRange"),
+                    readJsonStringList(node.get("technologySignals")),
+                    readJsonStringList(node.get("triggerSignals")),
+                    readJsonText(node, "likelyPain"),
+                    readJsonText(node, "buyerRole")
+            );
+        } catch (Exception ex) {
+            log.warn("Bedrock ICP extraction unavailable or failed, falling back to deterministic extraction: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private BedrockRuntimeClient resolveBedrockClient() {
+        if (bedrockClient != null) return bedrockClient;
+        if (!"bedrock".equalsIgnoreCase(boardProvider)) return null;
+        try {
+            bedrockClient = BedrockRuntimeClient.builder()
+                    .region(Region.of(icpBedrockRegion))
+                    .credentialsProvider(DefaultCredentialsProvider.create())
+                    .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(15)).retryPolicy(RetryPolicy.none()))
+                    .build();
+            return bedrockClient;
+        } catch (Exception ex) {
+            log.warn("Unable to initialize BedrockRuntimeClient for ICP extraction: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private IcpProfileDto extractIcpDeterministically(Project project) {
+        String idea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "");
+        String target = firstNonBlank(project.getTargetCustomer(), "");
+        String combined = (idea + " " + target).toLowerCase(Locale.ROOT);
+
+        String companySize = inferCompanySize(combined);
+        String revenueRange = inferRevenueRange(companySize);
+        String geo = firstNonBlank(project.getIcpGeography(), project.getGeography(), inferGeography(combined));
+        List<String> industries = inferIndustries(combined, project.getBusinessCategory());
+        List<String> techSignals = inferTechnologySignals(combined);
+        List<String> triggerSignals = inferTriggerSignals(combined);
+        String buyerRole = inferBuyerRole(target, combined);
+        String likelyPain = inferLikelyPain(idea, buyerRole);
+
+        return new IcpProfileDto(industries, companySize, geo, revenueRange, techSignals, triggerSignals, likelyPain, buyerRole);
+    }
+
+    private String inferCompanySize(String text) {
+        if (containsAny(text, "enterprise", "fortune 500", "global", "hospital", "bank", "corporate")) {
+            return "500+ employees";
+        }
+        if (containsAny(text, "mid-market", "series b", "series c", "scaling", "multi-site")) {
+            return "50-500 employees";
+        }
+        if (containsAny(text, "smb", "small business", "startup", "founder", "solo", "freelance", "agency", "clinic", "restaurant", "local")) {
+            return "1-50 employees";
+        }
+        return "10-200 employees";
+    }
+
+    private String inferRevenueRange(String companySize) {
+        if ("500+ employees".equals(companySize)) return "$50M+ ARR";
+        if ("50-500 employees".equals(companySize)) return "$5M - $50M ARR";
+        if ("1-50 employees".equals(companySize)) return "$100K - $5M ARR";
+        return "$1M - $25M ARR";
+    }
+
+    private String inferGeography(String text) {
+        if (containsAny(text, "europe", "eu ", "gdpr", "dach", "germany", "france")) return "Europe";
+        if (containsAny(text, "uk", "united kingdom", "london", "britain")) return "United Kingdom";
+        if (containsAny(text, "apac", "singapore", "australia", "japan")) return "APAC";
+        if (containsAny(text, "latam", "brazil", "mexico")) return "LATAM";
+        if (containsAny(text, "us ", "usa", "united states", "north america", "canada")) return "North America";
+        return "North America & Europe";
+    }
+
+    private List<String> inferIndustries(String text, String category) {
+        List<String> result = new ArrayList<>();
+        if (containsAny(text, "fintech", "finance", "accounting", "billing", "invoice", "payment", "tax")) result.add("FinTech & Financial Services");
+        if (containsAny(text, "health", "clinic", "medical", "patient", "hipaa", "pharma")) result.add("Healthcare");
+        if (containsAny(text, "ecommerce", "e-commerce", "shopify", "retail", "store", "merchandise")) result.add("E-commerce & Retail");
+        if (containsAny(text, "developer", "devops", "api", "sdk", "github", "cloud", "engineering", "ai", "ml")) result.add("Software & Developer Tools");
+        if (containsAny(text, "marketing", "agency", "seo", "content", "ads", "crm", "sales")) result.add("Marketing & B2B Services");
+        if (containsAny(text, "logistics", "supply chain", "warehouse", "fleet", "shipping")) result.add("Logistics & Supply Chain");
+        if (result.isEmpty()) {
+            result.add("smb_local".equalsIgnoreCase(category) ? "Local & Service Businesses" : "B2B SaaS");
+        }
+        return result.stream().distinct().limit(3).toList();
+    }
+
+    private List<String> inferTechnologySignals(String text) {
+        List<String> signals = new ArrayList<>();
+        if (containsAny(text, "api", "webhook", "cloud", "aws", "saas", "developer")) signals.add("Cloud-native & API-first stack");
+        if (containsAny(text, "crm", "hubspot", "salesforce", "outreach", "email")) signals.add("CRM & outbound automation");
+        if (containsAny(text, "shopify", "stripe", "checkout", "billing")) signals.add("Modern commerce & billing stack");
+        if (signals.isEmpty()) signals.add("Modern SaaS & cloud productivity stack");
+        return signals.stream().distinct().limit(3).toList();
+    }
+
+    private List<String> inferTriggerSignals(String text) {
+        List<String> triggers = new ArrayList<>();
+        if (containsAny(text, "compliance", "audit", "security", "gdpr", "hipaa", "soc2")) triggers.add("Upcoming compliance or security audit");
+        if (containsAny(text, "hiring", "scaling", "growth", "onboarding", "team")) triggers.add("Team growth or workflow bottlenecks");
+        if (containsAny(text, "cost", "manual", "spreadsheet", "time", "automate")) triggers.add("Manual process overhead driving tool replacement");
+        if (triggers.isEmpty()) triggers.add("Evaluating new solutions to reduce manual overhead");
+        return triggers.stream().distinct().limit(3).toList();
+    }
+
+    private String inferBuyerRole(String targetCustomer, String text) {
+        if (!isGenericOrBlankBuyerRole(targetCustomer)) {
+            return targetCustomer.trim();
+        }
+        if (containsAny(text, "cto", "engineering", "developer", "devops")) return "VP of Engineering / CTO";
+        if (containsAny(text, "cfo", "finance", "accounting", "billing")) return "Head of Finance / CFO";
+        if (containsAny(text, "marketing", "growth", "seo", "demand")) return "Head of Growth / Marketing";
+        if (containsAny(text, "sales", "revenue", "sdr", "outbound")) return "Head of Sales / RevOps";
+        if (containsAny(text, "clinic", "medical", "practice", "hospital")) return "Practice Manager / Clinical Director";
+        if (containsAny(text, "founder", "startup", "ceo", "smb", "small business")) return "Founder / Managing Director";
+        return "Operations & Product Lead";
+    }
+
+    private String inferLikelyPain(String idea, String buyerRole) {
+        String cleanIdea = idea == null ? "" : idea.trim().replaceAll("\\s+", " ");
+        if (cleanIdea.length() > 140) cleanIdea = cleanIdea.substring(0, 137) + "...";
+        if (!cleanIdea.isBlank()) {
+            return buyerRole + " struggles with manual, fragmented workflows around " + cleanIdea;
+        }
+        return buyerRole + " faces high manual overhead and slow turnaround in existing workflows";
+    }
+
+    private boolean containsAny(String haystack, String... needles) {
+        for (String needle : needles) {
+            if (haystack.contains(needle)) return true;
+        }
+        return false;
+    }
+
+    private boolean isBlankText(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private boolean isBlankList(List<String> values) {
+        return values == null || values.isEmpty() || values.stream().allMatch(this::isBlankText);
+    }
+
+    private boolean isGenericOrBlankBuyerRole(String value) {
+        if (value == null || value.isBlank()) return true;
+        String norm = value.trim().toLowerCase(Locale.ROOT);
+        return "target audience".equals(norm) || "target customers".equals(norm) || "current customers".equals(norm);
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return "";
+    }
+
+    private String readJsonText(JsonNode node, String field) {
+        if (node == null || !node.has(field) || node.get(field).isNull()) return null;
+        String text = node.get(field).asText();
+        return text == null || text.isBlank() ? null : text.trim();
+    }
+
+    private List<String> readJsonStringList(JsonNode node) {
+        if (node == null || !node.isArray()) return List.of();
+        List<String> items = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item != null && !item.isNull()) {
+                String text = item.asText();
+                if (text != null && !text.isBlank()) items.add(text.trim());
+            }
+        }
+        return cleanIcpList(items);
     }
 
     // ==========================================
@@ -1658,16 +2025,7 @@ public class ProjectService {
                 sources.stream().map(this::toSourceDto).toList(),
                 experiments.stream().map(this::toExperimentDto).toList(),
                 landingPages.stream().map(this::toLandingPageDto).toList(),
-                new IcpProfileDto(
-                        p.getIcpIndustries() == null ? List.of() : p.getIcpIndustries(),
-                        p.getIcpCompanySize() == null ? "" : p.getIcpCompanySize(),
-                        p.getIcpGeography() == null ? (p.getGeography() == null ? "" : p.getGeography()) : p.getIcpGeography(),
-                        p.getIcpRevenueRange() == null ? "" : p.getIcpRevenueRange(),
-                        p.getIcpTechnologySignals() == null ? List.of() : p.getIcpTechnologySignals(),
-                        p.getIcpTriggerSignals() == null ? List.of() : p.getIcpTriggerSignals(),
-                        p.getIcpLikelyPain() == null ? "" : p.getIcpLikelyPain(),
-                        p.getIcpBuyerRole() == null ? p.getTargetCustomer() : p.getIcpBuyerRole()
-                ),
+                resolveIcpProfile(p),
                 prospects.stream().map(this::toProspectDto).toList(),
                 messages.stream().map(this::toOutreachMessageDto).toList(),
                 campaigns.stream().map(this::toCampaignDto).toList(),

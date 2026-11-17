@@ -190,10 +190,10 @@ class AutonomousValidationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.icp.geography").value("Romania"))
                 .andExpect(jsonPath("$.icp.buyerRole").value("Teams"))
-                .andExpect(jsonPath("$.icp.industries").isEmpty())
-                .andExpect(jsonPath("$.icp.companySize").value(""))
-                .andExpect(jsonPath("$.icp.revenueRange").value(""))
-                .andExpect(jsonPath("$.icp.likelyPain").value(""));
+                .andExpect(jsonPath("$.icp.industries").isNotEmpty())
+                .andExpect(jsonPath("$.icp.companySize").isNotEmpty())
+                .andExpect(jsonPath("$.icp.revenueRange").isNotEmpty())
+                .andExpect(jsonPath("$.icp.likelyPain").isNotEmpty());
 
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(path)
                 .header("Authorization", bearer(stranger)).contentType(MediaType.APPLICATION_JSON)

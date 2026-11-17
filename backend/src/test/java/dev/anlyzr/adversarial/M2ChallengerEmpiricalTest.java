@@ -528,7 +528,7 @@ public class M2ChallengerEmpiricalTest {
 
         AgentTask task = new AgentTask();
         task.setRunId(run.getId());
-        task.setRole("problem_investigator");
+        task.setRole("experiment_designer");
         task.setStatus("running");
         task = agentTaskRepository.saveAndFlush(task);
 
