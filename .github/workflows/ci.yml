@@ -2,9 +2,9 @@
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
-    branches: [main]
+    branches: [main, staging]
 
 jobs:
   frontend:
@@ -228,15 +228,16 @@ jobs:
   deploy:
     name: Deploy to AWS (ECR + SSM)
     needs: [frontend, backend, fullstack, security]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging') && github.event_name == 'push'
     runs-on: ubuntu-24.04-arm
-    environment: production
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     permissions:
       id-token: write
       contents: read
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
       TAG: ${{ github.sha }}
+      ECR_PREFIX: ${{ github.ref == 'refs/heads/main' && 'anlyzr-prod' || 'anlyzr-test' }}
     steps:
       - name: Check AWS deploy configuration
         id: config
@@ -246,7 +247,7 @@ jobs:
         run: |
           if [ -z "$ROLE_ARN" ] || [ -z "$INSTANCE_ID" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping deploy: configure AWS_DEPLOY_ROLE_ARN and AWS_EC2_INSTANCE_ID in the production environment."
+            echo "Skipping deploy: configure AWS_DEPLOY_ROLE_ARN and AWS_EC2_INSTANCE_ID in the target environment."
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
@@ -269,13 +270,13 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          if ! aws ecr describe-images --repository-name anlyzr-test-frontend --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-            docker build -t "$REGISTRY/anlyzr-test-frontend:$TAG" .
-            docker push "$REGISTRY/anlyzr-test-frontend:$TAG"
+          if ! aws ecr describe-images --repository-name "${ECR_PREFIX}-frontend" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/${ECR_PREFIX}-frontend:$TAG" .
+            docker push "$REGISTRY/${ECR_PREFIX}-frontend:$TAG"
           fi
-          if ! aws ecr describe-images --repository-name anlyzr-test-backend --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-            docker build -t "$REGISTRY/anlyzr-test-backend:$TAG" ./backend
-            docker push "$REGISTRY/anlyzr-test-backend:$TAG"
+          if ! aws ecr describe-images --repository-name "${ECR_PREFIX}-backend" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/${ECR_PREFIX}-backend:$TAG" ./backend
+            docker push "$REGISTRY/${ECR_PREFIX}-backend:$TAG"
           fi
 
       - name: Roll out on EC2 via SSM
@@ -284,11 +285,21 @@ jobs:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           INSTANCE_ID: ${{ secrets.AWS_EC2_INSTANCE_ID || vars.AWS_EC2_INSTANCE_ID }}
         run: |
+          STATE=$(aws ec2 describe-instances --instance-ids "$INSTANCE_ID" --query "Reservations[0].Instances[0].State.Name" --output text)
+          if [ "$STATE" != "running" ]; then
+            aws ec2 start-instances --instance-ids "$INSTANCE_ID" >/dev/null
+            aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+          fi
+          for i in $(seq 1 24); do
+            PING=$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCE_ID" --query "InstanceInformationList[0].PingStatus" --output text 2>/dev/null || echo "None")
+            if [ "$PING" = "Online" ]; then break; fi
+            sleep 5
+          done
           BUNDLE_B64=$(tar -czf - docker-compose.aws-test.yml scripts/*.sh scripts/*.py | base64 -w 0)
           PAYLOAD=$(jq -n \
             --arg bundle "$BUNDLE_B64" \
-            --arg fe "$REGISTRY/anlyzr-test-frontend:$TAG" \
-            --arg be "$REGISTRY/anlyzr-test-backend:$TAG" \
+            --arg fe "$REGISTRY/${ECR_PREFIX}-frontend:$TAG" \
+            --arg be "$REGISTRY/${ECR_PREFIX}-backend:$TAG" \
             '{commands: [
               "set -euo pipefail",
               "mkdir -p /opt/anlyzr/scripts",

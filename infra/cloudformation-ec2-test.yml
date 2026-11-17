@@ -22,6 +22,16 @@ Parameters:
     Type: String
     Default: "ciutaniulian/anlyzr2"
     Description: Optional owner/repo for GitHub Actions OIDC deploy role (requires token.actions.githubusercontent.com OIDC provider in IAM).
+  GitHubEnvironment:
+    Type: String
+    Default: production
+    AllowedValues: [staging, production]
+    Description: GitHub Actions environment allowed to assume the deploy role.
+  SsmParameterPrefix:
+    Type: String
+    Default: /anlyzr/test
+    AllowedPattern: "^/[a-z0-9/_-]+$"
+    Description: SSM Parameter Store path prefix for application secrets.
 Conditions:
   HasGitHubRepo: !Not [!Equals [!Ref GitHubRepo, ""]]
 Resources:
@@ -142,8 +152,8 @@ Resources:
                 Effect: Allow
                 Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
                 Resource:
-                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test"
-                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmParameterPrefix}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmParameterPrefix}/*"
               - Sid: DecryptApplicationParameters
                 Effect: Allow
                 Action: kms:Decrypt
@@ -153,7 +163,7 @@ Resources:
                     kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
                     kms:CallerAccount: !Ref AWS::AccountId
                   StringLike:
-                    kms:EncryptionContext:PARAMETER_ARN: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/anlyzr/test/*"
+                    kms:EncryptionContext:PARAMETER_ARN: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmParameterPrefix}/*"
               - Sid: BackupObjects
                 Effect: Allow
                 Action: [s3:PutObject, s3:GetObject]
@@ -204,9 +214,9 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
               StringLike:
                 token.actions.githubusercontent.com:sub:
-                  - !Sub "repo:${GitHubRepo}:environment:production"
+                  - !Sub "repo:${GitHubRepo}:environment:${GitHubEnvironment}"
                   - !Sub
-                    - "repo:${Owner}@*/${Repo}@*:environment:production"
+                    - "repo:${Owner}@*/${Repo}@*:environment:${GitHubEnvironment}"
                     - Owner: !Select [0, !Split ["/", !Ref GitHubRepo]]
                       Repo: !Select [1, !Split ["/", !Ref GitHubRepo]]
       Policies:
@@ -229,6 +239,14 @@ Resources:
                   - ecr:BatchGetImage
                   - ecr:GetDownloadUrlForLayer
                 Resource: [!GetAtt BackendRepository.Arn, !GetAtt FrontendRepository.Arn]
+              - Sid: Ec2Start
+                Effect: Allow
+                Action: ec2:StartInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${AppInstance}"
+              - Sid: Ec2Describe
+                Effect: Allow
+                Action: [ec2:DescribeInstances, ssm:DescribeInstanceInformation]
+                Resource: "*"
               - Sid: SsmDeploy
                 Effect: Allow
                 Action: ssm:SendCommand
@@ -294,6 +312,7 @@ Resources:
           /opt/anlyzr-tools/bin/pip install bcrypt==4.3.0
           cat > /opt/anlyzr/deployment.env <<'ENV'
           AWS_REGION=${AWS::Region}
+          SSM_PREFIX=${SsmParameterPrefix}
           BACKUP_S3_BUCKET=${BackupBucket}
           BACKEND_IMAGE=${BackendRepository.RepositoryUri}:REPLACE_TAG
           FRONTEND_IMAGE=${FrontendRepository.RepositoryUri}:REPLACE_TAG
