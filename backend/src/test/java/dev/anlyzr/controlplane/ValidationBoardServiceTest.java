@@ -387,6 +387,115 @@ class ValidationBoardServiceTest {
         verify(experiments, never()).save(any(Experiment.class));
     }
 
+    @Test
+    void normalizeArgumentKindMapsCanonicalAliasesPrefixesAndFallbacks() {
+        assertThat(ValidationBoardService.normalizeArgumentKind("attack")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("defense")).isEqualTo("defense");
+        assertThat(ValidationBoardService.normalizeArgumentKind("verdict")).isEqualTo("verdict");
+        assertThat(ValidationBoardService.normalizeArgumentKind("unknown")).isEqualTo("unknown");
+
+        assertThat(ValidationBoardService.normalizeArgumentKind("prosecutor")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("con")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("fatal_risk")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("fatal_flaw")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("fatal_")).isEqualTo("attack");
+
+        assertThat(ValidationBoardService.normalizeArgumentKind("defender")).isEqualTo("defense");
+        assertThat(ValidationBoardService.normalizeArgumentKind("pro")).isEqualTo("defense");
+        assertThat(ValidationBoardService.normalizeArgumentKind("rebuttal")).isEqualTo("defense");
+
+        assertThat(ValidationBoardService.normalizeArgumentKind("judge")).isEqualTo("verdict");
+        assertThat(ValidationBoardService.normalizeArgumentKind("ruling")).isEqualTo("verdict");
+
+        assertThat(ValidationBoardService.normalizeArgumentKind("  ATTACK ")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind(" Prosecutor\t")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("FATAL_MORTALITY")).isEqualTo("attack");
+        assertThat(ValidationBoardService.normalizeArgumentKind("  Rebuttal  ")).isEqualTo("defense");
+        assertThat(ValidationBoardService.normalizeArgumentKind(" Judge ")).isEqualTo("verdict");
+
+        assertThat(ValidationBoardService.normalizeArgumentKind(null)).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("   \t\n")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("fatal")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("fatal-risk")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("advocate")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("unrecognized")).isEqualTo("unknown");
+        assertThat(ValidationBoardService.normalizeArgumentKind("x".repeat(100))).isEqualTo("unknown");
+    }
+
+    @Test
+    void persistNormalizesArgumentKindBeforeSavingWhilePreservingRunArtifact() throws Exception {
+        ProjectRepository projects = mock(ProjectRepository.class);
+        ValidationRunRepository runs = mock(ValidationRunRepository.class);
+        AgentTaskRepository tasks = mock(AgentTaskRepository.class);
+        TaskDependencyRepository dependencies = mock(TaskDependencyRepository.class);
+        RunArtifactRepository artifacts = mock(RunArtifactRepository.class);
+        ValidationBoardArgumentRepository argumentRepo = mock(ValidationBoardArgumentRepository.class);
+
+        ValidationRun run = run("run", "project", "user");
+        AgentTask task = task("task", "run", "prosecutor");
+        task.setStatus("running");
+        task.setAttemptCount(1);
+        when(runs.findByIdAndUserIdAndProjectId("run", "user", "project")).thenReturn(Optional.of(run));
+        when(runs.findById("run")).thenReturn(Optional.of(run));
+        when(tasks.findByIdForUpdate("task")).thenReturn(Optional.of(task));
+        when(tasks.findByRunIdOrderById("run")).thenReturn(List.of(task));
+
+        ValidationBoardService service = new ValidationBoardService(projects, runs, tasks, dependencies, artifacts,
+                argumentRepo, mock(RunEventRepository.class),
+                mock(ClaimRepository.class), mock(EvidenceRepository.class), mock(SourceRepository.class),
+                mock(HypothesisRepository.class), mock(ExperimentRepository.class), new ObjectMapper());
+
+        ValidationBoardService.Result result = new ValidationBoardService.Result(
+                "Summary",
+                List.of(),
+                List.of(),
+                List.of(
+                        new ValidationBoardService.ArgumentInput("attack", "Canonical attack", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("prosecutor", "Prosecutor alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("con", "Con alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("  FATAL_FLAW  ", "Fatal flaw prefix", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("defender", "Defender alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("pro", "Pro alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput(" Rebuttal ", "Rebuttal alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("judge", "Judge alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("RULING", "Ruling alias", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("advocate", "Advocate fallback", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("fatal-risk", "Hyphen fatal fallback", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput("   ", "Blank fallback", "open", List.of()),
+                        new ValidationBoardService.ArgumentInput(null, "Null fallback", "open", List.of())
+                ),
+                List.of(),
+                List.of()
+        );
+
+        service.complete("user", "project", "run", "task", result, new ValidationBoardService.Usage(10, 20, 30));
+
+        var savedArgs = org.mockito.ArgumentCaptor.forClass(ValidationBoardArgument.class);
+        verify(argumentRepo, times(13)).save(savedArgs.capture());
+        assertThat(savedArgs.getAllValues())
+                .extracting(ValidationBoardArgument::getKind)
+                .containsExactly(
+                        "attack",
+                        "attack",
+                        "attack",
+                        "attack",
+                        "defense",
+                        "defense",
+                        "defense",
+                        "verdict",
+                        "verdict",
+                        "unknown",
+                        "unknown",
+                        "unknown",
+                        "unknown"
+                );
+
+        var savedArtifact = org.mockito.ArgumentCaptor.forClass(RunArtifact.class);
+        verify(artifacts).save(savedArtifact.capture());
+        assertThat(savedArtifact.getValue().getContentJson()).contains("\"kind\":\"prosecutor\"");
+    }
+
     private static ValidationBoardService service(ProjectRepository projects,ValidationRunRepository runs,AgentTaskRepository tasks,TaskDependencyRepository dependencies,RunArtifactRepository artifacts){return new ValidationBoardService(projects,runs,tasks,dependencies,artifacts,mock(ValidationBoardArgumentRepository.class),mock(RunEventRepository.class),mock(ClaimRepository.class),mock(EvidenceRepository.class),mock(SourceRepository.class),mock(HypothesisRepository.class),mock(ExperimentRepository.class),new ObjectMapper());}
     private static ValidationRun run(String id,String project,String user){ValidationRun value=new ValidationRun();value.setProjectId(project);value.setUserId(user);value.setStatus("queued");value.setPipelineVersion("validation-board-v1");value.setIdempotencyKey("key");set(value,"id",id);return value;}
     private static AgentTask task(String id,String run,String role){AgentTask value=new AgentTask();value.setRunId(run);value.setRole(role);value.setStatus("queued");set(value,"id",id);return value;}

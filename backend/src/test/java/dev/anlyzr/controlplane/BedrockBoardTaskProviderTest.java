@@ -386,4 +386,28 @@ class BedrockBoardTaskProviderTest {
         assertThat(request.getValue().messages().getFirst().content().getFirst().text())
                 .contains("Role mandate: " + BoardTaskProvider.roleDirective("problem_investigator"));
     }
+
+    @Test
+    void outboundPromptConstrainsArgumentKindToAllowedCanonicalValues() throws Exception {
+        BedrockRuntimeClient mockClient = mock(BedrockRuntimeClient.class);
+        String validJson = "{\"summary\":\"Valid critique\",\"claims\":[],\"evidence\":[],\"arguments\":[],\"criticalAssumptions\":[],\"experiments\":[]}";
+        ConverseResponse response = ConverseResponse.builder()
+                .output(ConverseOutput.builder()
+                        .message(Message.builder().role(ConversationRole.ASSISTANT).content(ContentBlock.fromText(validJson)).build())
+                        .build())
+                .usage(TokenUsage.builder().inputTokens(10).outputTokens(10).build())
+                .build();
+        when(mockClient.converse(any(ConverseRequest.class))).thenReturn(response);
+
+        BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mockClient);
+        provider.setModel("eu.amazon.nova-lite-v1:0");
+
+        provider.execute("prosecutor", "Idea", "Customer");
+        var request = org.mockito.ArgumentCaptor.forClass(ConverseRequest.class);
+        verify(mockClient).converse(request.capture());
+        String outboundPrompt = request.getValue().messages().getFirst().content().getFirst().text();
+        assertThat(outboundPrompt)
+                .contains("\"arguments\":[{\"kind\":\"attack\" | \"defense\" | \"unknown\" | \"verdict\"")
+                .contains("Each item in arguments must use kind strictly equal to \"attack\", \"defense\", \"unknown\", or \"verdict\".");
+    }
 }

@@ -369,6 +369,34 @@ public class ValidationBoardService {
         return value == null ? "" : value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
+    static String normalizeArgumentKind(String kind) {
+        if (kind == null) {
+            return "unknown";
+        }
+        String normalized = kind.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return "unknown";
+        }
+        if ("attack".equals(normalized)
+                || "prosecutor".equals(normalized)
+                || "con".equals(normalized)
+                || normalized.startsWith("fatal_")) {
+            return "attack";
+        }
+        if ("defense".equals(normalized)
+                || "defender".equals(normalized)
+                || "pro".equals(normalized)
+                || "rebuttal".equals(normalized)) {
+            return "defense";
+        }
+        if ("verdict".equals(normalized)
+                || "judge".equals(normalized)
+                || "ruling".equals(normalized)) {
+            return "verdict";
+        }
+        return "unknown";
+    }
+
     private void persist(ValidationRun run, AgentTask task, Result result) {
         Map<String, String> claimIds = new HashMap<>();
         for (ClaimInput x : list(result.claims())) {
@@ -421,7 +449,7 @@ public class ValidationBoardService {
             ValidationBoardArgument a = new ValidationBoardArgument();
             a.setRunId(run.getId());
             a.setTaskId(task.getId());
-            a.setKind(x.kind());
+            a.setKind(normalizeArgumentKind(x.kind()));
             a.setStatement(x.statement());
             a.setStatus(x.status());
             a.setEvidenceJson(write(x.evidenceRefs()));

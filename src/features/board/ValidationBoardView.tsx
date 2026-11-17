@@ -36,6 +36,36 @@ interface ValidationBoardViewProps {
 const serviceUnavailableMessage =
   "The validation board service is currently unreachable or unconfigured. Please retry.";
 
+type CanonicalArgumentKind = "attack" | "defense" | "unknown" | "verdict";
+
+function normalizeArgumentKind(kind?: string | null): CanonicalArgumentKind {
+  const normalized = (kind ?? "").trim().toLowerCase();
+  if (
+    normalized === "attack" ||
+    normalized === "prosecutor" ||
+    normalized === "con" ||
+    normalized.startsWith("fatal_")
+  ) {
+    return "attack";
+  }
+  if (
+    normalized === "defense" ||
+    normalized === "defender" ||
+    normalized === "pro" ||
+    normalized === "rebuttal"
+  ) {
+    return "defense";
+  }
+  if (
+    normalized === "verdict" ||
+    normalized === "judge" ||
+    normalized === "ruling"
+  ) {
+    return "verdict";
+  }
+  return "unknown";
+}
+
 function formatRole(role: string): string {
   switch (role.toLowerCase()) {
     case "prosecutor":
@@ -218,25 +248,22 @@ export function ValidationBoardView({
 
   // Filtered debates
   const prosecutorAttacks = useMemo(
-    () => board?.arguments.filter((a) => a.kind.toLowerCase() === "attack") ?? [],
+    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "attack") ?? [],
     [board]
   );
 
   const defenderDefenses = useMemo(
-    () => board?.arguments.filter((a) => a.kind.toLowerCase() === "defense") ?? [],
+    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "defense") ?? [],
     [board]
   );
 
   const customerUnknowns = useMemo(
-    () =>
-      board?.arguments.filter(
-        (a) => a.kind.toLowerCase() === "unknown" || a.kind.toLowerCase() === "advocate"
-      ) ?? [],
+    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "unknown") ?? [],
     [board]
   );
 
   const judicialVerdicts = useMemo(
-    () => board?.arguments.filter((a) => a.kind.toLowerCase() === "verdict") ?? [],
+    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "verdict") ?? [],
     [board]
   );
 

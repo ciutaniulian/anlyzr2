@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -458,5 +458,92 @@ describe("ValidationBoardView", () => {
       expect(screen.getAllByText("Tokens: 180/240").length).toBeGreaterThan(0);
       expect(screen.getAllByText("42 ms").length).toBeGreaterThan(0);
     });
+  });
+
+  it("normalizes canonical, non-canonical, mixed-case, whitespace, and fallback argument kinds into the 4 board cards and counts", async () => {
+    const legacyArgumentsBoard: BoardSnapshot = {
+      tasks: sampleCompletedBoard.tasks,
+      artifacts: [],
+      arguments: [
+        { id: "a1", kind: "attack", statement: "Arg canonical attack", status: "open" },
+        { id: "a2", kind: "prosecutor", statement: "Arg prosecutor alias", status: "open" },
+        { id: "a3", kind: "con", statement: "Arg con alias", status: "open" },
+        { id: "a4", kind: "fatal_risk", statement: "Arg fatal_risk prefix", status: "open" },
+        { id: "a5", kind: "  FATAL_FLAW  ", statement: "Arg mixed fatal_flaw prefix", status: "open" },
+        { id: "d1", kind: "defense", statement: "Arg canonical defense", status: "open" },
+        { id: "d2", kind: "defender", statement: "Arg defender alias", status: "open" },
+        { id: "d3", kind: "pro", statement: "Arg pro alias", status: "open" },
+        { id: "d4", kind: " Rebuttal ", statement: "Arg trimmed rebuttal alias", status: "open" },
+        { id: "v1", kind: "verdict", statement: "Arg canonical verdict", status: "open" },
+        { id: "v2", kind: "judge", statement: "Arg judge alias", status: "open" },
+        { id: "v3", kind: " Ruling ", statement: "Arg trimmed ruling alias", status: "open" },
+        { id: "u1", kind: "unknown", statement: "Arg canonical unknown", status: "open" },
+        { id: "u2", kind: "advocate", statement: "Arg advocate fallback", status: "open" },
+        { id: "u3", kind: "fatal", statement: "Arg bare fatal fallback", status: "open" },
+        { id: "u4", kind: "fatal-risk", statement: "Arg hyphen fatal-risk fallback", status: "open" },
+        { id: "u5", kind: "other", statement: "Arg other fallback", status: "open" },
+        { id: "u6", kind: "   ", statement: "Arg blank fallback", status: "open" },
+      ],
+    };
+
+    const mockService: IValidationBoardService = {
+      startRun: vi.fn(),
+      getLatestRun: vi.fn().mockResolvedValue(legacyArgumentsBoard),
+      getRunSnapshot: vi.fn(),
+    };
+
+    render(<ValidationBoardView projectId={projectId} service={mockService} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/4 of 4 Tasks Complete/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("5 fatal risks tested")).toBeInTheDocument();
+
+    const attackCard = screen.getByRole("heading", { name: /What could kill the idea/i }).closest("section")!;
+    for (const text of [
+      "Arg canonical attack",
+      "Arg prosecutor alias",
+      "Arg con alias",
+      "Arg fatal_risk prefix",
+      "Arg mixed fatal_flaw prefix",
+    ]) {
+      expect(within(attackCard).getByText(text)).toBeInTheDocument();
+    }
+    expect(within(attackCard).getAllByText("Threat")).toHaveLength(5);
+
+    const defenseCard = screen.getByRole("heading", { name: /Key Defenses & Assumptions/i }).closest("section")!;
+    for (const text of [
+      "Arg canonical defense",
+      "Arg defender alias",
+      "Arg pro alias",
+      "Arg trimmed rebuttal alias",
+    ]) {
+      expect(within(defenseCard).getByText(text)).toBeInTheDocument();
+    }
+    expect(within(defenseCard).getAllByText("Defense")).toHaveLength(4);
+
+    const verdictCard = screen.getByRole("heading", { name: /Judicial Recommendation/i }).closest("section")!;
+    for (const text of [
+      "Arg canonical verdict",
+      "Arg judge alias",
+      "Arg trimmed ruling alias",
+    ]) {
+      expect(within(verdictCard).getByText(text)).toBeInTheDocument();
+    }
+    expect(within(verdictCard).getAllByText("Verdict")).toHaveLength(3);
+
+    const unknownCard = screen.getByRole("heading", { name: /Critical Unknowns/i }).closest("section")!;
+    for (const text of [
+      "Arg canonical unknown",
+      "Arg advocate fallback",
+      "Arg bare fatal fallback",
+      "Arg hyphen fatal-risk fallback",
+      "Arg other fallback",
+      "Arg blank fallback",
+    ]) {
+      expect(within(unknownCard).getByText(text)).toBeInTheDocument();
+    }
+    expect(within(unknownCard).getAllByText("Unknown")).toHaveLength(6);
   });
 });
