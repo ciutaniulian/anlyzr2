@@ -170,17 +170,16 @@ describe("Automated Initial AI Analysis Pipeline & Demoted Manual Triggers", () 
     expect(screen.getByRole("button", { name: /Retry pending steps/i })).toBeInTheDocument();
   });
 
-  it("demotes manual Start triggers in ResearchView & ValidationBoardView and auto-populates 8-dimension certainty + SWOT in DiagnosisView", async () => {
+  it("keeps research and board actions available and auto-populates 8-dimension certainty and SWOT in DiagnosisView", async () => {
     const project = await createProject({
       idea: "Automated customs broker copilot",
       targetCustomer: "Import Operations Leads",
     });
 
-    const researchRender = render(
-      <ResearchView project={project} onRunResearch={vi.fn()} />
-    );
-    expect(screen.getByRole("button", { name: /Re-run/i })).toHaveTextContent(/Re-run/i);
-    expect(screen.queryByText(/Run research to map alternatives/i)).not.toBeInTheDocument();
+    const onRunResearch = vi.fn().mockResolvedValue(project);
+    const researchRender = render(<ResearchView project={project} onRunResearch={onRunResearch} />);
+    await userEvent.click(screen.getByRole("button", { name: "Run synthetic research" }));
+    expect(onRunResearch).toHaveBeenCalledWith(project.id, { provider: "synthetic" });
     researchRender.unmount();
 
     const emptyBoardService: IValidationBoardService = {

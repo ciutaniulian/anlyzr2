@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.web.server.ResponseStatusException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
 import software.amazon.awssdk.services.bedrockruntime.model.*;
@@ -373,7 +374,7 @@ class BackendResilienceChallengerTest {
     }
 
     @Test
-    @DisplayName("MarketResearchEngine: BedrockMantlesearch throws 404 Not Found -> cascades to Tavily -> cascades to Simulation without 503")
+    @DisplayName("MarketResearchEngine: BedrockMantlesearch throws 404 Not Found -> fails closed with 503 when Tavily is unconfigured")
     void testMarketResearch_Bedrock404_CascadesToSimulation() {
         // Bedrock throws 404
         when(mockBedrockSearchClient.search(anyString(), any(), any(), any()))
@@ -382,21 +383,16 @@ class BackendResilienceChallengerTest {
         // Tavily not configured
         when(mockTavilyClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "bedrock", "basic", null));
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503");
 
-        assertThat(result).isNotNull();
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
-        assertThat(result.claimsCount()).isGreaterThan(0);
-        assertThat(result.evidenceCount()).isGreaterThan(0);
-        // Verify evidence and claims were saved safely
-        verify(mockClaimRepo, atLeastOnce()).save(any(Claim.class));
-        verify(mockEvidenceRepo, atLeastOnce()).save(any(Evidence.class));
+        verifyNoInteractions(mockSourceRepo, mockClaimRepo, mockEvidenceRepo);
     }
 
     @Test
-    @DisplayName("MarketResearchEngine: BedrockMantlesearch returns empty results -> cascades to Simulation without 503")
+    @DisplayName("MarketResearchEngine: BedrockMantlesearch returns empty results -> fails closed with 503 when Tavily is unconfigured")
     void testMarketResearch_BedrockEmptyResults_CascadesToSimulation() {
         // Bedrock returns empty list
         BedrockMarketResearchClient.ResearchResponse emptyResponse = new BedrockMarketResearchClient.ResearchResponse(
@@ -407,16 +403,16 @@ class BackendResilienceChallengerTest {
 
         when(mockTavilyClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "bedrock", "basic", null));
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503");
 
-        assertThat(result).isNotNull();
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
+        verifyNoInteractions(mockSourceRepo, mockClaimRepo, mockEvidenceRepo);
     }
 
     @Test
-    @DisplayName("MarketResearchEngine: BedrockMantlesearch corrupted payload -> cascades to Simulation without 503")
+    @DisplayName("MarketResearchEngine: BedrockMantlesearch corrupted payload -> fails closed with 503 when Tavily is unconfigured")
     void testMarketResearch_BedrockCorruptedPayload_CascadesToSimulation() {
         // Bedrock search throws exception due to corrupted JSON / ungrounded response
         when(mockBedrockSearchClient.search(anyString(), any(), any(), any()))
@@ -424,17 +420,16 @@ class BackendResilienceChallengerTest {
 
         when(mockTavilyClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "bedrock", "basic", null));
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503");
 
-        assertThat(result).isNotNull();
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
-        assertThat(result.sourcesCount()).isEqualTo(1);
+        verifyNoInteractions(mockSourceRepo, mockClaimRepo, mockEvidenceRepo);
     }
 
     @Test
-    @DisplayName("MarketResearchEngine: Both Bedrock and Tavily throw exceptions -> graceful cascade to Simulation with zero 503")
+    @DisplayName("MarketResearchEngine: Both Bedrock and Tavily throw exceptions -> fails closed with 503 without fabricating evidence")
     void testMarketResearch_BothBedrockAndTavilyFail_CascadesToSimulation() {
         when(mockBedrockSearchClient.search(anyString(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("AWS web research unavailable", new IOException("Connection refused")));
@@ -443,17 +438,16 @@ class BackendResilienceChallengerTest {
         when(mockTavilyClient.search(anyString(), anyString(), any()))
                 .thenThrow(new RuntimeException("Tavily 504 Gateway Timeout"));
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "bedrock", "basic", null));
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503");
 
-        assertThat(result).isNotNull();
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
-        assertThat(result.evidenceCount()).isGreaterThan(0);
+        verifyNoInteractions(mockSourceRepo, mockClaimRepo, mockEvidenceRepo);
     }
 
     @Test
-    @DisplayName("MarketResearchEngine: Auto provider with Bedrock selected cascades gracefully through Tavily to Simulation")
+    @DisplayName("MarketResearchEngine: Auto provider with Bedrock selected fails closed with 503 when Tavily is unconfigured")
     void testMarketResearch_AutoProviderCascade() {
         when(mockBedrockSearchClient.isSelected()).thenReturn(true);
         when(mockBedrockSearchClient.search(anyString(), any(), any(), any()))
@@ -461,11 +455,11 @@ class BackendResilienceChallengerTest {
 
         when(mockTavilyClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "auto", "basic", null));
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "auto", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503");
 
-        assertThat(result).isNotNull();
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
+        verifyNoInteractions(mockSourceRepo, mockClaimRepo, mockEvidenceRepo);
     }
 }

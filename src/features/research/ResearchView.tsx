@@ -120,7 +120,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
       <section className="panel" style={{ padding: "16px 20px", borderRadius: "14px" }}>
         <div className="row-between" style={{ gap: "14px", flexWrap: "wrap" }}>
           <div>
-            <strong>Market & Competitor Research</strong>
+            <h2 style={{ margin: 0, fontSize: "15px", fontWeight: 600 }}>Market & Competitor Research</h2>
             <p style={{ color: "var(--muted)", margin: "4px 0 0", fontSize: "13px" }}>{configurationMessage}</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
