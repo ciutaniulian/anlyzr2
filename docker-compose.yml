@@ -18,7 +18,7 @@ services:
   backend:
     build: ./backend
     environment:
-      # Local integration stack: persistent PostgreSQL, explicit simulated providers.
+      # Local integration stack with optional Tavily search.
       SPRING_PROFILES_ACTIVE: dev
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-anlyzr}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-anlyzr}
@@ -34,6 +34,7 @@ services:
       STRIPE_WEBHOOK_SECRET: mock
       EMAIL_PROVIDER: console
       ANLYZR_BOARD_PROVIDER: local
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       ANLYZR_BOARD_WORKER_ENABLED: "true"
       ANLYZR_BOARD_SQS_ENABLED: "false"
       OUTREACH_INBOUND_WEBHOOK_ENABLED: "false"

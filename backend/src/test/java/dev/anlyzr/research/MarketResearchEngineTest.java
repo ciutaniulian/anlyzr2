@@ -176,6 +176,7 @@ class MarketResearchEngineTest {
     @Test
     @DisplayName("live search failure does not fabricate or persist evidence")
     void liveSearchFailureAddsNoEvidence() {
+        when(tavilySearchClient.isConfigured()).thenReturn(true);
         when(tavilySearchClient.formatQuery(any(), any(), any())).thenReturn("DevOps AWS cost");
         // Simulate network failure or missing API key
         when(tavilySearchClient.search(any(), any(), any())).thenReturn(Optional.empty());
@@ -195,6 +196,7 @@ class MarketResearchEngineTest {
     @Test
     @DisplayName("live search with empty or unusable results does not fabricate evidence")
     void emptyLiveSearchAddsNoEvidence() {
+        when(tavilySearchClient.isConfigured()).thenReturn(true);
         when(tavilySearchClient.formatQuery(any(), any(), any())).thenReturn("DevOps AWS cost");
         when(tavilySearchClient.search(any(), any(), any())).thenReturn(Optional.of(
                 new TavilySearchDto.SearchResponse("", "query", 0.0,
@@ -341,38 +343,31 @@ class MarketResearchEngineTest {
     }
 
     @Test
-    @DisplayName("Bedrock and Tavily failure gracefully falls back to synthetic simulation without throwing HTTP 503")
-    void testBedrockSearchFailsFallsBackToSimulation() {
+    @DisplayName("An explicit Bedrock run fails when no external provider returns citations")
+    void testBedrockSearchFailsWithoutSimulation() {
         when(bedrockSearchClient.search(anyString(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("AWS web research unavailable"));
 
         when(tavilySearchClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "bedrock", "basic", null));
-
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
-        assertThat(result.claimsCount()).isGreaterThan(0);
-        assertThat(result.evidenceCount()).isGreaterThan(0);
-        verify(simulatedProvider).generateSimulation(eq(sampleProject), anyString());
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "bedrock", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("503");
+        verifyNoInteractions(simulatedProvider, sourceRepository, evidenceRepository);
     }
 
     @Test
-    @DisplayName("verified provider routes to Bedrock when Bedrock is selected and falls back gracefully without 503")
-    void testVerifiedProviderRoutesToSelectedBedrockAndFallsBackGracefully() {
+    @DisplayName("External research refuses to save synthetic evidence when Bedrock fails")
+    void testVerifiedProviderRoutesToSelectedBedrockWithoutSimulation() {
         when(bedrockSearchClient.isSelected()).thenReturn(true);
         when(bedrockSearchClient.search(anyString(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("AWS web research unavailable"));
         when(tavilySearchClient.isConfigured()).thenReturn(false);
 
-        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject,
-                new ResearchRequestDto(null, "verified", "basic", null));
-
-        assertThat(result.provider()).isEqualTo("simulated");
-        assertThat(result.isSynthetic()).isTrue();
-        assertThat(result.evidenceCount()).isGreaterThan(0);
+        assertThatThrownBy(() -> engine.executeResearch(sampleProject,
+                new ResearchRequestDto(null, "verified", "basic", null)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("No evidence was added");
         verify(bedrockSearchClient).search(anyString(), any(), any(), any());
-        verify(simulatedProvider).generateSimulation(eq(sampleProject), anyString());
+        verifyNoInteractions(simulatedProvider, sourceRepository, evidenceRepository);
     }
 }

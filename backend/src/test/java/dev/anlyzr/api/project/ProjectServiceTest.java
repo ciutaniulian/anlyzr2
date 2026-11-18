@@ -10,6 +10,7 @@ import dev.anlyzr.domain.customdomain.CustomDomainRepository;
 import dev.anlyzr.domain.evidence.*;
 import dev.anlyzr.domain.experiment.Experiment;
 import dev.anlyzr.domain.experiment.ExperimentRepository;
+import dev.anlyzr.domain.hypothesis.Hypothesis;
 import dev.anlyzr.domain.hypothesis.HypothesisRepository;
 import dev.anlyzr.domain.landingpage.LandingPageRepository;
 import dev.anlyzr.domain.landingpage.PublicCtaSubmissionRepository;
@@ -217,6 +218,63 @@ class ProjectServiceTest {
         assertThat(result.synthetic()).isFalse();
         verify(hypothesisRepository, times(1)).save(any());
         verify(timelineRepository, times(1)).save(any());
+    }
+
+    @Test
+    void projectReturnsPrioritizedRisksFromItsExistingHypothesesAndTests() {
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+        Hypothesis pricing = new Hypothesis();
+        pricing.setId("pricing");
+        pricing.setCategory("willingness_to_pay");
+        pricing.setStatement("Founders will pay for a weekly report.");
+        Hypothesis demand = new Hypothesis();
+        demand.setId("demand");
+        demand.setCategory("demand");
+        demand.setStatement("Founders will commit to a pilot.");
+        demand.setRiskiest(true);
+        Hypothesis positioning = new Hypothesis();
+        positioning.setId("positioning");
+        positioning.setCategory("positioning");
+        positioning.setStatement("Founders prefer the report over spreadsheets.");
+        positioning.setStatus("supported");
+        when(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc("proj-123"))
+                .thenReturn(List.of(pricing, demand, positioning));
+
+        Experiment followUp = new Experiment();
+        followUp.setId("follow-up");
+        followUp.setHypothesisId("demand");
+        followUp.setStatus("running");
+        followUp.setMethod("Offer a pilot to ten founders.");
+        Experiment completed = new Experiment();
+        completed.setId("completed");
+        completed.setHypothesisId("demand");
+        completed.setStatus("complete");
+        completed.setResultOutcome("failure");
+        when(experimentRepository.findByProjectIdOrderByCreatedAtDesc("proj-123"))
+                .thenReturn(List.of(followUp, completed));
+
+        HypothesisEvidenceLink contradiction = new HypothesisEvidenceLink();
+        contradiction.setHypothesisId("demand");
+        contradiction.setEvidenceId("buyer-rejections");
+        contradiction.setRelationship("contradicts");
+        when(linkRepository.findByHypothesisIdIn(List.of("pricing", "demand", "positioning")))
+                .thenReturn(List.of(contradiction));
+
+        assertThat(projectService.getProject("user-456", "proj-123").risks()).satisfiesExactly(
+                risk -> {
+                    assertThat(risk.id()).isEqualTo("demand");
+                    assertThat(risk.title()).startsWith("Contradicted assumption:");
+                    assertThat(risk.severity()).isEqualTo("critical");
+                    assertThat(risk.status()).isEqualTo("testing");
+                    assertThat(risk.evidenceIds()).containsExactly("buyer-rejections");
+                    assertThat(risk.mitigation()).isEqualTo("Offer a pilot to ten founders.");
+                },
+                risk -> {
+                    assertThat(risk.id()).isEqualTo("pricing");
+                    assertThat(risk.title()).startsWith("Unvalidated assumption:");
+                    assertThat(risk.status()).isEqualTo("open");
+                    assertThat(risk.mitigation()).contains("priced pilot");
+                });
     }
 
     @Test

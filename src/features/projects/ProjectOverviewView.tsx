@@ -1122,6 +1122,11 @@ export function ProjectOverviewView({
             </div>
 
             {/* Top Risks */}
+            {topRisks.length === 0 && (
+              <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>
+                No open validation risks are linked to this project’s hypotheses.
+              </p>
+            )}
             {topRisks.map((risk) => (
               <div
                 key={risk.id}

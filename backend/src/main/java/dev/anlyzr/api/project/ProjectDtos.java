@@ -308,6 +308,7 @@ public class ProjectDtos {
             DecisionProvenanceDto userDecisionProvenance,
             int confidence,
             List<EvidenceScoreDto> evidenceStrength,
+            List<RiskDto> risks,
             String health,
             ValidationRouteDto validationRoute,
             List<ClaimDto> claims,
@@ -367,6 +368,17 @@ public class ProjectDtos {
             int score,
             List<String> evidenceIds,
             String unresolvedQuestion
+    ) {}
+
+    public record RiskDto(
+            String id,
+            String category,
+            String title,
+            String severity,
+            String likelihood,
+            List<String> evidenceIds,
+            String mitigation,
+            String status
     ) {}
 
     public record ValidationRouteDto(

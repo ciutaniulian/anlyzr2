@@ -86,44 +86,31 @@ public class MarketResearchEngine {
         boolean useBedrock = "bedrock".equals(requestedProvider) ||
                 (("auto".equals(requestedProvider) || "verified".equals(requestedProvider))
                         && bedrockSearchClient != null && bedrockSearchClient.isSelected());
+        String query = customQuery != null && !customQuery.isBlank()
+                ? customQuery.trim()
+                : useBedrock
+                        ? (Objects.toString(project.getTargetCustomer(), "") + " " + researchSubject(project) + " " + focus).trim()
+                        : tavilySearchClient.formatQuery(project.getTargetCustomer(), researchSubject(project), focus);
 
         if (useBedrock) {
-            String query = (customQuery != null && !customQuery.isBlank())
-                    ? customQuery.trim()
-                    : ((project.getTargetCustomer() != null ? project.getTargetCustomer() : "") + " " + researchSubject(project) + " " + focus).trim();
+            Optional<BedrockMarketResearchClient.ResearchResponse> response = Optional.empty();
             try {
                 if (bedrockSearchClient != null) {
-                    Optional<BedrockMarketResearchClient.ResearchResponse> responseOpt =
-                            bedrockSearchClient.search(query, project.getTargetCustomer(), researchSubject(project), focus);
-                    if (responseOpt.isPresent() && responseOpt.get().results() != null && !responseOpt.get().results().isEmpty()) {
-                        return ingestBedrockSearchResults(project, responseOpt.get());
-                    }
+                    response = bedrockSearchClient.search(query, project.getTargetCustomer(), researchSubject(project), focus);
                 }
-            } catch (Exception e) {
-                log.warn("Live Bedrock market research failed for query '{}': {}. Attempting fallback.", query, e.getMessage());
+            } catch (RuntimeException e) {
+                log.warn("Bedrock market research failed. Trying configured Tavily search.");
             }
-
-            // Fall back to Tavily if configured
-            if (tavilySearchClient != null && tavilySearchClient.isConfigured()) {
-                try {
-                    var tavilyOpt = tavilySearchClient.search(query, depth, null);
-                    if (tavilyOpt.isPresent() && tavilyOpt.get().results() != null &&
-                            tavilyOpt.get().results().stream().anyMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
-                        return ingestLiveSearchResults(project, tavilyOpt.get());
-                    }
-                } catch (Exception e) {
-                    log.warn("Fallback Tavily search failed: {}", e.getMessage());
-                }
+            if (response.isPresent() && response.get().results() != null
+                    && response.get().results().stream().anyMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
+                return ingestBedrockSearchResults(project, response.get());
             }
-
-            // Fall back to synthetic simulation provider so the user flow never crashes
-            log.info("Falling back to synthetic market research for project {}", project.getId());
-            return executeSimulatedFallback(project, focus);
+            if (tavilySearchClient == null || !tavilySearchClient.isConfigured()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Bedrock search failed or returned no usable citations. Tavily is not configured. No evidence was added.");
+            }
         }
 
-        String query = (customQuery != null && !customQuery.isBlank())
-                ? customQuery.trim()
-                : tavilySearchClient.formatQuery(project.getTargetCustomer(), researchSubject(project), focus);
         Optional<TavilySearchDto.SearchResponse> responseOpt;
         try {
             responseOpt = tavilySearchClient.search(query, depth, null);
@@ -133,6 +120,10 @@ public class MarketResearchEngine {
         }
         if (responseOpt.isEmpty() || responseOpt.get().results() == null ||
                 responseOpt.get().results().stream().noneMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
+            if (!tavilySearchClient.isConfigured()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "External research is not configured, so no evidence was added. Enable Bedrock web search or set TAVILY_API_KEY on the backend.");
+            }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Live market research returned no usable sources; no evidence was added");
         }
         return ingestLiveSearchResults(project, responseOpt.get());
@@ -147,37 +138,32 @@ public class MarketResearchEngine {
         var currentHypothesisOpt = hypothesisRepository.findCurrentByProjectId(project.getId());
 
         for (BedrockMarketResearchClient.ResearchResultItem item : response.results()) {
-            if (item == null) continue;
+            if (item == null || !isUsableSourceUrl(item.url())) continue;
 
-            String url = item.url() != null ? item.url().trim() : "";
-            boolean hasRealUrl = isUsableSourceUrl(url);
+            String url = item.url().trim();
+            String domain = extractPublisherDomain(url);
+            String title = (item.title() != null && !item.title().isBlank())
+                    ? item.title().trim()
+                    : "Market Intelligence: " + domain;
+            String snippet = item.content() != null ? item.content().trim() : "";
+            String note = (item.publishedDate() != null && !item.publishedDate().isBlank())
+                    ? snippet + " [Published: " + item.publishedDate().trim() + "]"
+                    : snippet;
 
-            Source source = null;
-            if (hasRealUrl) {
-                String domain = extractPublisherDomain(url);
-                String title = (item.title() != null && !item.title().isBlank())
-                        ? item.title().trim()
-                        : "Market Intelligence: " + domain;
-                String snippet = item.content() != null ? item.content().trim() : "";
-                final String note = (item.publishedDate() != null && !item.publishedDate().isBlank())
-                        ? snippet + " [Published: " + item.publishedDate().trim() + "]"
-                        : snippet;
-
-                source = sourceRepository.findByProjectIdAndUrl(project.getId(), url)
-                        .orElseGet(() -> {
-                            Source s = new Source();
-                            s.setProjectId(project.getId());
-                            s.setTitle(title);
-                            s.setType("web_article");
-                            s.setPublisher(domain);
-                            s.setUrl(url);
-                            s.setStatus("discovered");
-                            s.setNote(note);
-                            s.setCapturedAt(Instant.now());
-                            return sourceRepository.save(s);
-                        });
-                ingestedSources.add(source);
-            }
+            Source source = sourceRepository.findByProjectIdAndUrl(project.getId(), url)
+                    .orElseGet(() -> {
+                        Source s = new Source();
+                        s.setProjectId(project.getId());
+                        s.setTitle(title);
+                        s.setType("web_article");
+                        s.setPublisher(domain);
+                        s.setUrl(url);
+                        s.setStatus("discovered");
+                        s.setNote(note);
+                        s.setCapturedAt(Instant.now());
+                        return sourceRepository.save(s);
+                    });
+            ingestedSources.add(source);
 
             String dimension = classifyDimension((item.title() != null ? item.title() : "") + " " + (item.content() != null ? item.content() : ""));
             int confidence = Math.min(95, Math.max(55, (int) ((item.score() != null ? item.score() : 0.75) * 100)));
@@ -201,10 +187,10 @@ public class MarketResearchEngine {
             Evidence evidence = new Evidence();
             evidence.setProjectId(project.getId());
             evidence.setClaimId(claim.getId());
-            evidence.setSourceId(source != null ? source.getId() : null);
+            evidence.setSourceId(source.getId());
             evidence.setSummary(item.content() != null && !item.content().isBlank() ? item.content().trim() : claimText);
             evidence.setStatus("inferred");
-            evidence.setEvidenceKind(hasRealUrl ? "external_research" : "ai_research");
+            evidence.setEvidenceKind("external_research");
             evidence.setStrength(item.score() != null && item.score() > 0.8 ? "strong" : "medium");
             evidence.setDimension(dimension);
             evidence.setCapturedAt(Instant.now());
@@ -219,7 +205,7 @@ public class MarketResearchEngine {
                 linkRepository.save(link);
             }
 
-            signals.add(String.format("[%s] %s (%s)", hasRealUrl ? source.getPublisher() : "Bedrock Research", item.title(), dimension));
+            signals.add(String.format("[%s] %s (%s)", source.getPublisher(), title, dimension));
         }
 
         if (response.answer() != null && !response.answer().isBlank()) {
@@ -372,7 +358,7 @@ public class MarketResearchEngine {
                 1,
                 savedClaims.size(),
                 savedEvidence.size(),
-                "Market intelligence and competitor signals generated with synthetic provenance (resilient fallback).",
+                "Market intelligence and competitor signals generated with synthetic provenance.",
                 simResult.signals()
         );
     }
@@ -382,7 +368,7 @@ public class MarketResearchEngine {
         try {
             URI uri = URI.create(url.trim());
             return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
-                    && uri.getHost() != null && !uri.getHost().isBlank();
+                    && uri.getHost() != null && !uri.getHost().isBlank() && uri.getUserInfo() == null;
         } catch (IllegalArgumentException e) {
             return false;
         }

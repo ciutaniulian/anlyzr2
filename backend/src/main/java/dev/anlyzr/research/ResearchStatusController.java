@@ -28,9 +28,8 @@ public class ResearchStatusController {
 
     @GetMapping("/status")
     public Status status() {
-        boolean configured = bedrockClient != null && bedrockClient.isSelected()
-                ? bedrockClient.isConfigured()
-                : tavilyClient != null && tavilyClient.isConfigured();
+        boolean configured = (bedrockClient != null && bedrockClient.isConfigured())
+                || (tavilyClient != null && tavilyClient.isConfigured());
         return new Status(configured ? "configured" : "unavailable", configured, true);
     }
 }

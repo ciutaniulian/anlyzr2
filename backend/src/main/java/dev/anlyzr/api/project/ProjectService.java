@@ -1937,10 +1937,9 @@ public class ProjectService {
         List<Claim> claims = safeList(claimRepository.findByProjectId(p.getId()));
         List<Evidence> evidenceList = safeList(evidenceRepository.findByProjectIdOrderByCapturedAtDesc(p.getId()));
         List<Experiment> experiments = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        Map<String, List<String>> experimentIdsByHypothesis = experiments.stream()
+        Map<String, List<Experiment>> experimentsByHypothesis = experiments.stream()
                 .filter(ex -> ex.getHypothesisId() != null)
-                .collect(Collectors.groupingBy(Experiment::getHypothesisId,
-                        Collectors.mapping(Experiment::getId, Collectors.toList())));
+                .collect(Collectors.groupingBy(Experiment::getHypothesisId));
 
         List<String> hypIds = hypList.stream().map(Hypothesis::getId).toList();
         List<HypothesisEvidenceLink> allLinks = hypIds.isEmpty() ? List.of() : safeList(linkRepository.findByHypothesisIdIn(hypIds));
@@ -1951,7 +1950,8 @@ public class ProjectService {
                 .collect(Collectors.toMap(Hypothesis::getId,
                         h -> toHypothesisDto(h,
                                 linksByHypothesis.getOrDefault(h.getId(), List.of()),
-                                experimentIdsByHypothesis.getOrDefault(h.getId(), List.of())),
+                                experimentsByHypothesis.getOrDefault(h.getId(), List.of())
+                                        .stream().map(Experiment::getId).toList()),
                         (a, b) -> a, LinkedHashMap::new));
         List<HypothesisDto> hypothesisDtos = new ArrayList<>(hypDtoMap.values());
         HypothesisDto currentHypDto = currentHyp != null ? hypDtoMap.get(currentHyp.getId()) : null;
@@ -2018,6 +2018,7 @@ public class ProjectService {
                         (int) evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).count(),
                         evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).map(Evidence::getId).toList(),
                         currentHyp != null ? currentHyp.getUnresolvedQuestion() : "Which buyer will commit before a product exists?")),
+                validationRisks(hypothesisDtos, experimentsByHypothesis),
                 p.getHealth(),
                 route,
                 claims.stream().map(this::toClaimDto).toList(),
@@ -2051,6 +2052,56 @@ public class ProjectService {
                         sources.stream().filter(s -> "retrieved".equals(s.getStatus())).map(Source::getTitle).toList()
                 )
         );
+    }
+
+    private List<RiskDto> validationRisks(List<HypothesisDto> hypotheses,
+                                          Map<String, List<Experiment>> experimentsByHypothesis) {
+        List<RiskDto> risks = new ArrayList<>();
+        for (HypothesisDto hypothesis : hypotheses) {
+            List<Experiment> tests = experimentsByHypothesis.getOrDefault(hypothesis.id(), List.of());
+            Experiment latestResult = tests.stream()
+                    .filter(test -> "complete".equals(test.getStatus()) && test.getResultOutcome() != null)
+                    .max(Comparator.comparing(test -> test.getCompletedAt() != null ? test.getCompletedAt() : test.getCreatedAt(),
+                            Comparator.nullsFirst(Comparator.naturalOrder())))
+                    .orElse(null);
+            boolean failedTest = latestResult != null && "failure".equals(latestResult.getResultOutcome());
+            boolean contradicted = failedTest || "contradicted".equals(hypothesis.status())
+                    || "invalidated".equals(hypothesis.status());
+            boolean measuredSupport = latestResult != null && "success".equals(latestResult.getResultOutcome())
+                    && "build".equals(latestResult.getDecision());
+            if (!contradicted && (measuredSupport || "supported".equals(hypothesis.status()))) continue;
+
+            boolean testing = tests.stream().anyMatch(test ->
+                    "running".equals(test.getStatus()) || "needs_review".equals(test.getStatus()));
+            String testMethod = tests.stream()
+                    .filter(test -> !"complete".equals(test.getStatus()) && !"paused".equals(test.getStatus()))
+                    .map(Experiment::getMethod).map(this::optionalText).filter(Objects::nonNull)
+                    .findFirst().orElse(null);
+            String mitigation = testMethod != null ? testMethod : switch (hypothesis.category()) {
+                case "problem" -> "Ask target customers to walk through the last time they faced this problem and how they solved it.";
+                case "willingness_to_pay" -> "Offer a priced pilot and record how many target buyers commit.";
+                case "acquisition" -> "Test one acquisition channel and measure qualified responses against a predefined threshold.";
+                case "positioning" -> "Show target buyers the offer and a current alternative, then record which they choose and why.";
+                default -> "Offer a small pilot to target buyers and measure commitments against a predefined threshold.";
+            };
+            if (contradicted && testMethod == null) {
+                mitigation = "Review the contradictory signal and revise the hypothesis before retesting. " + mitigation;
+            }
+
+            String category = switch (hypothesis.category()) {
+                case "acquisition" -> "distribution";
+                case "willingness_to_pay" -> "business";
+                default -> "market";
+            };
+            String severity = contradicted && hypothesis.riskiest() ? "critical"
+                    : contradicted || hypothesis.riskiest() ? "high" : "medium";
+            String title = (contradicted ? "Contradicted assumption: " : "Unvalidated assumption: ") + hypothesis.statement();
+            risks.add(new RiskDto(hypothesis.id(), category, title, severity, contradicted ? "high" : "medium",
+                    hypothesis.contradictingEvidenceIds(), mitigation, testing ? "testing" : "open"));
+        }
+        List<String> severityOrder = List.of("critical", "high", "medium");
+        risks.sort(Comparator.comparingInt(risk -> severityOrder.indexOf(risk.severity())));
+        return risks;
     }
 
     private HypothesisDto toHypothesisDto(Hypothesis h) {

@@ -41,14 +41,13 @@ class BedrockResearchProvenanceTest {
                 && "external_research".equals(item.getEvidenceKind()) && "s1".equals(item.getSourceId())));
     }
 
-    @Test void incompatibleSelectedBedrockDoesNotAdvertiseOtherConfiguredProvider() {
+    @Test void configuredTavilyKeepsExternalResearchAvailableWhenBedrockIsIncompatible() {
         var bedrock = mock(BedrockMarketResearchClient.class);
         var tavily = mock(TavilySearchClient.class);
-        when(bedrock.isSelected()).thenReturn(true);
         when(bedrock.isConfigured()).thenReturn(false);
+        when(tavily.isConfigured()).thenReturn(true);
         var status = new ResearchStatusController(tavily, bedrock).status();
-        assertThat(status.state()).isEqualTo("unavailable");
-        assertThat(status.externalAvailable()).isFalse();
-        verifyNoInteractions(tavily);
+        assertThat(status.state()).isEqualTo("configured");
+        assertThat(status.externalAvailable()).isTrue();
     }
 }
