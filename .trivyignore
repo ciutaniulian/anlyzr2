@@ -3,10 +3,12 @@
 # - AWS-0096: Trivy CloudFormation parser does not recognize SqsManagedSseEnabled: true on AWS::SQS::Queue.
 # - AWS-0104: Single-instance EC2 architecture requires outbound HTTPS egress to Bedrock, ECR, SSM, and S3.
 # - AWS-0132: BackupBucket uses SSE-S3 (AES256) with Object Lock and BucketPolicy TLS enforcement to avoid KMS CMK monthly fixed cost.
+# - AWS-0136: AlertTopic uses AWS-managed SNS KMS key (alias/aws/sns) to avoid KMS CMK monthly fixed cost and allow AWS Budgets publishing.
 DS-0002
 AWS-0096
 AWS-0104
 AWS-0132
+AWS-0136
 
 # CVE-2026-47884 applies only to Spring MVC XsltView (XML/XSLT view rendering), which is not used by this JSON REST API.
 # Spring Framework 6.2.19 is the latest patched 6.2.x release for Spring Boot 3.5.x; 7.0.9 requires Spring Boot 4.x.

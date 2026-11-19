@@ -225,12 +225,13 @@ jobs:
 
       - name: Vulnerability and misconfig scan (Trivy)
         run: |
-          mkdir -p "$HOME/.cache/trivy"
+          mkdir -p "$HOME/.cache/trivy" /tmp/trivy-backend-jars
           JAR=$(ls backend/target/*.jar | grep -v sources | head -n 1)
+          unzip -q -j "$JAR" "BOOT-INF/lib/*.jar" -d /tmp/trivy-backend-jars
           docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
             fs /repo/package-lock.json --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
-          docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
-            fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --ignorefile /repo/.trivyignore "/repo/$JAR"
+          docker run --rm -v "${{ github.workspace }}:/repo" -v "/tmp/trivy-backend-jars:/jars:ro" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
+            fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --ignorefile /repo/.trivyignore /jars
           docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
             config /repo --skip-dirs .agents,graphify-out --severity HIGH,CRITICAL --ignorefile /repo/.trivyignore --exit-code 1
 
