@@ -673,6 +673,317 @@ export async function attachEvidenceToHypothesis(
 // 5. BRANCH MANAGEMENT
 // ==========================================
 
+function ensureBaselineBranch(project: BusinessProject): BusinessProject {
+  const hasBaseline = project.branches.some((b) => b.status === "baseline" || b.pivotType === "baseline");
+  if (hasBaseline) return project;
+
+  const baselineBranch: Branch = {
+    id: `branch-baseline-${project.id}`,
+    projectId: project.id,
+    name: project.name ? `${project.name} (Baseline)` : "Baseline Direction",
+    reason: "Initial project direction snapshot captured before pivot exploration.",
+    pivotType: "baseline",
+    assumptionsChanged: [],
+    changedTargetCustomer: project.targetCustomer,
+    changedValueProposition: project.originalIdea,
+    unresolvedQuestion: project.currentHypothesis?.unresolvedQuestion,
+    verdict: project.decision,
+    status: "baseline",
+    confidence: project.confidence,
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    ...project,
+    branches: [baselineBranch, ...project.branches],
+  };
+}
+
+function maybeGenerateLowScorePivotBranches(project: BusinessProject, signalSource: string): BusinessProject {
+  const isLowScore =
+    project.confidence < 45 ||
+    project.decision === "pivot" ||
+    (project.decision === "test_demand" && signalSource === "experiment_failure");
+  const hasSuggested = project.branches.some((b) => b.status === "suggested");
+
+  if (!isLowScore || hasSuggested) return project;
+
+  const withBaseline = ensureBaselineBranch(project);
+  const parentBranch =
+    withBaseline.branches.find((b) => b.status === "active" || b.status === "promoted") ??
+    withBaseline.branches.find((b) => b.status === "baseline" || b.pivotType === "baseline") ??
+    withBaseline.branches[0];
+  const parentBranchId = parentBranch?.id;
+  const now = new Date().toISOString();
+  const baseTs = Date.now();
+
+  const topObjection =
+    withBaseline.replyInsights.find((r) => r.label === "price_concern" || r.label === "timing_concern" || r.label === "wrong_person" || r.label === "objection")?.label ??
+    "weak conversion";
+
+  const candidates: Branch[] = [
+    {
+      id: `branch-sug-icp-${baseTs}`,
+      projectId: withBaseline.id,
+      parentBranchId,
+      name: "Narrower ICP: High-Urgency Sub-Segment",
+      reason: `Sharpen buyer role within ${withBaseline.targetCustomer} to overcome ${topObjection}.`,
+      pivotType: "narrower_icp",
+      assumptionsChanged: ["Target customer", "Urgency trigger"],
+      changedTargetCustomer: `Urgent-need buyers within ${withBaseline.targetCustomer}`,
+      changedValueProposition: withBaseline.originalIdea,
+      unresolvedQuestion: "Does a narrower sub-segment with acute urgency convert at >2x the baseline rate?",
+      intendedExperiment: "Run a 15-prospect targeted outreach batch to this narrower buyer role.",
+      verdict: "test_demand",
+      status: "suggested",
+      confidence: Math.max(20, withBaseline.confidence),
+      createdAt: now,
+    },
+    {
+      id: `branch-sug-vp-${baseTs + 1}`,
+      projectId: withBaseline.id,
+      parentBranchId,
+      name: "Reframed Value Prop: Direct ROI & Pain Relief",
+      reason: `Reframe offer around immediate payback to address ${topObjection}.`,
+      pivotType: "value_proposition",
+      assumptionsChanged: ["Value proposition", "ROI framing"],
+      changedTargetCustomer: withBaseline.targetCustomer,
+      changedValueProposition: `Fast-payback, low-setup solution for ${withBaseline.targetCustomer}`,
+      unresolvedQuestion: "Will reframing around immediate time and cost savings overcome buyer hesitation?",
+      intendedExperiment: "Test updated landing page headline and value proposition with 50 targeted visitors.",
+      verdict: "test_demand",
+      status: "suggested",
+      confidence: Math.max(20, withBaseline.confidence),
+      createdAt: now,
+    },
+    {
+      id: `branch-sug-wedge-${baseTs + 2}`,
+      projectId: withBaseline.id,
+      parentBranchId,
+      name: "Lower-Friction Wedge Offer",
+      reason: "Lower commitment barrier with a lightweight diagnostic or concierge pilot.",
+      pivotType: "channel_wedge",
+      assumptionsChanged: ["Offer wedge", "Acquisition channel"],
+      changedTargetCustomer: withBaseline.targetCustomer,
+      changedValueProposition: `Zero-integration diagnostic pilot for ${withBaseline.targetCustomer}`,
+      unresolvedQuestion: "Will prospects commit to a lightweight diagnostic wedge before a full product?",
+      intendedExperiment: "Offer a 48-hour concierge audit to 10 target buyers and measure booked calls.",
+      verdict: "test_demand",
+      status: "suggested",
+      confidence: Math.max(20, withBaseline.confidence),
+      createdAt: now,
+    },
+  ];
+
+  const hasContradictionOrWrongPerson =
+    withBaseline.replyInsights.some((r) => r.label === "wrong_person") ||
+    withBaseline.evidence.some((e) => e.status === "contradictory");
+
+  if (hasContradictionOrWrongPerson) {
+    candidates.push({
+      id: `branch-sug-adj-${baseTs + 3}`,
+      projectId: withBaseline.id,
+      parentBranchId,
+      name: "Adjacent Segment Pivot",
+      reason: "Contradictory signals suggest an adjacent buyer persona feels this pain more acutely.",
+      pivotType: "adjacent_segment",
+      assumptionsChanged: ["Adjacent vertical", "Buyer persona"],
+      changedTargetCustomer: `Operations & Finance Leads adjacent to ${withBaseline.targetCustomer}`,
+      changedValueProposition: withBaseline.originalIdea,
+      unresolvedQuestion: "Do adjacent-segment buyers have higher willingness to pay and fewer blockers?",
+      intendedExperiment: "Run 10 discovery interviews with adjacent-segment operators.",
+      verdict: "test_demand",
+      status: "suggested",
+      confidence: Math.max(20, withBaseline.confidence),
+      createdAt: now,
+    });
+  }
+
+  return {
+    ...withBaseline,
+    branches: [...withBaseline.branches, ...candidates],
+    timeline: [
+      {
+        id: `tl-pivot-suggest-${baseTs}`,
+        projectId: withBaseline.id,
+        timestamp: now,
+        label: "Pivot branches suggested",
+        detail: `Generated ${candidates.length} candidate pivot directions after low-score signal (${signalSource}).`,
+        type: "branch",
+      },
+      ...withBaseline.timeline,
+    ],
+  };
+}
+
+function activateBranchOnProject(project: BusinessProject, branchId: string): BusinessProject {
+  const withBaseline = ensureBaselineBranch(project);
+  const selected = withBaseline.branches.find((b) => b.id === branchId);
+  if (!selected) throw new Error("Branch not found.");
+
+  const now = new Date().toISOString();
+  const ts = Date.now();
+
+  const branches = withBaseline.branches.map((b) => {
+    if (b.id === branchId) {
+      return { ...b, status: "active" as const };
+    }
+    if (b.status === "active" || b.status === "promoted") {
+      return { ...b, status: "paused" as const };
+    }
+    return b;
+  });
+
+  const nextTargetCustomer = selected.changedTargetCustomer?.trim() || withBaseline.targetCustomer;
+  const nextOriginalIdea = selected.changedValueProposition?.trim() || withBaseline.originalIdea;
+  const nextSubjectDescription = selected.changedValueProposition?.trim() || withBaseline.analysisContext?.subjectDescription || nextOriginalIdea;
+
+  const existingIcpObj: IcpProfile =
+    typeof withBaseline.icp === "object" && withBaseline.icp !== null
+      ? withBaseline.icp
+      : {
+          industries: [],
+          companySize: "10-200 employees",
+          geography: withBaseline.analysisContext?.geography || "US",
+          revenueRange: "$1M-$50M",
+          technologySignals: [],
+          triggerSignals: [],
+          likelyPain: nextOriginalIdea,
+          buyerRole: nextTargetCustomer,
+        };
+
+  const updatedIcp: IcpProfile = {
+    ...existingIcpObj,
+    buyerRole: nextTargetCustomer,
+    likelyPain: selected.reason || nextOriginalIdea,
+    triggerSignals: selected.assumptionsChanged.length > 0 ? selected.assumptionsChanged : existingIcpObj.triggerSignals,
+  };
+
+  const newExpId = `exp-branch-${ts}`;
+  const newHypothesisId = `hyp-branch-${ts}`;
+  const newHypothesis: BusinessHypothesis = {
+    id: newHypothesisId,
+    projectId: withBaseline.id,
+    category: "positioning",
+    statement: `${nextTargetCustomer} will commit to ${nextOriginalIdea}`,
+    targetCustomer: nextTargetCustomer,
+    status: "untested",
+    confidence: 35,
+    supportingEvidenceIds: [],
+    contradictingEvidenceIds: [],
+    relatedExperimentIds: [newExpId],
+    unresolvedQuestion: selected.unresolvedQuestion?.trim() || "Will the new target segment commit to this reframed direction?",
+    riskiest: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const recommendedExperiment: Experiment = {
+    id: newExpId,
+    projectId: withBaseline.id,
+    hypothesisId: newHypothesisId,
+    type: "outreach",
+    status: "recommended",
+    hypothesis: newHypothesis.statement,
+    method: selected.intendedExperiment?.trim() || "Targeted buyer outreach & landing page validation",
+    audience: nextTargetCustomer,
+    expectedOutcome: "At least 15% positive buyer commitment",
+    startDate: now.slice(0, 10),
+    metrics: [
+      {
+        label: "Positive commitment rate",
+        target: "15%",
+        current: "0%",
+        state: "unknown",
+      },
+    ],
+    evidenceGenerated: [],
+    decisionRule: {
+      successThreshold: 15,
+      failureThreshold: 5,
+      minimumSampleSize: 20,
+      unit: "percent",
+    },
+  };
+
+  const hypotheses = [
+    newHypothesis,
+    ...withBaseline.hypotheses.map((h) => ({ ...h, riskiest: false })),
+  ];
+
+  const existingLandingPages = withBaseline.landingPages ?? [];
+  const targetPageIndex = existingLandingPages.findIndex((p) => p.state === "draft" || p.state === "published_mock" || p.state === "published");
+  const updatedLandingPages: ValidationLandingPage[] =
+    targetPageIndex >= 0
+      ? existingLandingPages.map((page, idx) =>
+          idx === targetPageIndex
+            ? {
+                ...page,
+                hypothesisId: newHypothesisId,
+                hypothesis: newHypothesis.statement,
+                audience: nextTargetCustomer,
+                headline: selected.name,
+                subheadline: selected.reason,
+                valueProposition: nextOriginalIdea,
+              }
+            : page
+        )
+      : [
+          {
+            id: `lp-branch-${ts}`,
+            projectId: withBaseline.id,
+            slug: `${withBaseline.id}-${ts}`,
+            hypothesisId: newHypothesisId,
+            hypothesis: newHypothesis.statement,
+            audience: nextTargetCustomer,
+            headline: selected.name,
+            subheadline: selected.reason,
+            valueProposition: nextOriginalIdea,
+            cta: "Request pilot",
+            trustElements: ["Early-access pilot"],
+            pricingSignal: "",
+            state: "draft",
+            visitorCount: 0,
+            ctaClickCount: 0,
+            signupCount: 0,
+          },
+          ...existingLandingPages,
+        ];
+
+  return updateProjectWithVerdict({
+    ...withBaseline,
+    targetCustomer: nextTargetCustomer,
+    originalIdea: nextOriginalIdea,
+    analysisContext: withBaseline.analysisContext
+      ? { ...withBaseline.analysisContext, subjectDescription: nextSubjectDescription }
+      : {
+          subjectType: "IDEA",
+          primaryGoal: "VALIDATE_DEMAND",
+          subjectDescription: nextSubjectDescription,
+        },
+    replySynthesis: undefined,
+    icp: updatedIcp,
+    branches,
+    hypotheses,
+    currentHypothesis: newHypothesis,
+    riskiestHypothesisId: newHypothesisId,
+    experiments: [recommendedExperiment, ...withBaseline.experiments],
+    landingPages: updatedLandingPages,
+    stage: "repositioning",
+    timeline: [
+      {
+        id: `tl-branch-select-${ts}`,
+        projectId: withBaseline.id,
+        timestamp: now,
+        label: "Branch selected & activated",
+        detail: `Activated branch "${selected.name}" as the active testing direction.`,
+        type: "branch",
+      },
+      ...withBaseline.timeline,
+    ],
+  });
+}
+
 export async function createBranch(projectId: string, payload?: CreateBranchPayload): Promise<BusinessProject> {
   await mockDelay(200);
   const project = projects.find((item) => item.id === projectId);
@@ -688,6 +999,7 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
     parentBranchId: payload?.parentBranchId || project.branches[0]?.id,
     name: payload?.name?.trim() || "Narrower validation branch",
     reason: payload?.reason?.trim() || "Created to test a sharper customer, pain, or positioning assumption before build.",
+    pivotType: payload?.pivotType || (payload?.activateImmediately ? "custom" : undefined),
     assumptionsChanged: payload?.assumptionsChanged ?? ["Target customer", "Positioning"],
     changedTargetCustomer: payload?.changedTargetCustomer?.trim(),
     changedValueProposition: payload?.changedValueProposition?.trim(),
@@ -698,6 +1010,17 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
     confidence: isUnspecifiedDraft ? 0 : Math.min(85, project.confidence + 5),
     createdAt: new Date().toISOString(),
   };
+
+  if (payload?.activateImmediately) {
+    const withBaseline = ensureBaselineBranch(project);
+    const withBranch: BusinessProject = {
+      ...withBaseline,
+      branches: [...withBaseline.branches, branch],
+    };
+    const activated = activateBranchOnProject(withBranch, branch.id);
+    projects = projects.map((item) => (item.id === projectId ? activated : item));
+    return clone(activated);
+  }
 
   const withBranch: BusinessProject = {
     ...project,
@@ -719,6 +1042,16 @@ export async function createBranch(projectId: string, payload?: CreateBranchPayl
     ? { ...withBranch, updatedAt: new Date().toISOString() }
     : updateProjectWithVerdict(withBranch);
 
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function selectBranch(projectId: string, branchId: string): Promise<BusinessProject> {
+  await mockDelay(200);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const updated = activateBranchOnProject(project, branchId);
   projects = projects.map((item) => (item.id === projectId ? updated : item));
   return clone(updated);
 }
@@ -1457,11 +1790,12 @@ export async function synthesizeReplies(projectId: string): Promise<BusinessProj
   if (!project) throw new Error("Project not found");
   const count = project.sources.filter((source) => source.type === "outreach_reply").length;
   if (!count) throw new Error("No prospect replies to synthesize");
-  const updated = { ...project, replySynthesis: {
+  const withSynthesis = updateProjectWithVerdict({ ...project, replySynthesis: {
     summary: `${count} prospect replies recorded. Review the quotes and labels before changing the idea.`,
     ideaAdjustment: "Test the most common objection with the next prospect batch.",
     replyCount: count,
-  } };
+  } });
+  const updated = maybeGenerateLowScorePivotBranches(withSynthesis, "outreach_synthesis");
   projects = projects.map((item) => item.id === projectId ? updated : item);
   return clone(updated);
 }
@@ -1801,8 +2135,12 @@ export async function recordExperimentResult(
     ],
   });
 
-  projects = projects.map((item) => (item.id === projectId ? updated : item));
-  return clone(updated);
+  const withPivots = maybeGenerateLowScorePivotBranches(
+    updated,
+    resultOutcome === "failure" ? "experiment_failure" : "experiment"
+  );
+  projects = projects.map((item) => (item.id === projectId ? withPivots : item));
+  return clone(withPivots);
 }
 
 // ==========================================
@@ -2039,8 +2377,9 @@ export async function recordLandingPageMetrics(
     ],
   });
 
-  projects = projects.map((item) => (item.id === projectId ? updated : item));
-  return clone(updated);
+  const withPivots = maybeGenerateLowScorePivotBranches(updated, "landing_page");
+  projects = projects.map((item) => (item.id === projectId ? withPivots : item));
+  return clone(withPivots);
 }
 
 export async function getPublicPageBySlug(slug: string): Promise<PublicValidationPageDto | null> {

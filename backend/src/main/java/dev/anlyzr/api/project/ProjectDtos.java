@@ -197,8 +197,24 @@ public class ProjectDtos {
             String changedTargetCustomer,
             String changedValueProposition,
             String unresolvedQuestion,
-            String intendedExperiment
-    ) {}
+            String intendedExperiment,
+            Boolean activateImmediately,
+            String pivotType
+    ) {
+        public CreateBranchReq(
+                String name,
+                String parentBranchId,
+                String reason,
+                List<String> assumptionsChanged,
+                String changedTargetCustomer,
+                String changedValueProposition,
+                String unresolvedQuestion,
+                String intendedExperiment
+        ) {
+            this(name, parentBranchId, reason, assumptionsChanged, changedTargetCustomer,
+                    changedValueProposition, unresolvedQuestion, intendedExperiment, null, null);
+        }
+    }
 
     public record UpdateBranchReq(
             String name,
@@ -573,7 +589,8 @@ public class ProjectDtos {
             String verdict,
             String status,
             int confidence,
-            String createdAt
+            String createdAt,
+            String pivotType
     ) {}
 
     public record AutonomousRunDto(

@@ -1,4 +1,4 @@
-import { Edit2, GitBranch, Pause, Play, Sparkles, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Edit2, GitBranch, Pause, Play, Plus, Sparkles, XCircle } from "lucide-react";
 import { useState } from "react";
 import type { Branch, BusinessProject } from "../../domain/project";
 import type { CreateBranchPayload, PromoteBranchPayload, UpdateBranchPayload } from "../../services/contracts";
@@ -16,8 +16,29 @@ interface BranchesViewProps {
     branchId: string,
     status: "active" | "testing" | "rejected" | "paused"
   ) => Promise<BusinessProject>;
+  onSelectBranch?: (projectId: string, branchId: string) => Promise<BusinessProject>;
   onPromoteBranch?: (projectId: string, branchId: string, payload: PromoteBranchPayload) => Promise<BusinessProject>;
   onNotice: (message: string) => void;
+}
+
+function formatPivotType(pivotType?: string): string | null {
+  if (!pivotType) return null;
+  switch (pivotType) {
+    case "narrower_icp":
+      return "Narrower ICP";
+    case "value_proposition":
+      return "Value Proposition";
+    case "channel_wedge":
+      return "Channel Wedge";
+    case "adjacent_segment":
+      return "Adjacent Segment";
+    case "baseline":
+      return "Baseline";
+    case "custom":
+      return "Custom";
+    default:
+      return pivotType.replaceAll("_", " ");
+  }
 }
 
 export function BranchesView({
@@ -26,6 +47,7 @@ export function BranchesView({
   onCreateBranch,
   onUpdateBranch,
   onUpdateBranchStatus,
+  onSelectBranch,
   onPromoteBranch,
   onNotice,
 }: BranchesViewProps) {
@@ -72,6 +94,9 @@ export function BranchesView({
   const [changedValueProp, setChangedValueProp] = useState("");
   const [unresolvedQuestion, setUnresolvedQuestion] = useState("");
   const [intendedExperiment, setIntendedExperiment] = useState("");
+  const [activateImmediately, setActivateImmediately] = useState(false);
+
+  const suggestedBranches = project.branches.filter((b) => b.status === "suggested");
 
   const [leftBranchId, setLeftBranchId] = useState<string>(project.branches[0]?.id ?? "");
   const [rightBranchId, setRightBranchId] = useState<string>(
@@ -81,7 +106,7 @@ export function BranchesView({
   const leftBranch = project.branches.find((b) => b.id === leftBranchId) ?? project.branches[0];
   const rightBranch = project.branches.find((b) => b.id === rightBranchId) ?? project.branches[project.branches.length - 1];
 
-  function openCreateModal() {
+  function openCreateModal(activateCustom = false) {
     setEditingBranch(null);
     setBranchName("");
     setParentBranchId(project.branches[0]?.id ?? "");
@@ -91,7 +116,14 @@ export function BranchesView({
     setChangedValueProp("");
     setUnresolvedQuestion("");
     setIntendedExperiment("");
+    setActivateImmediately(activateCustom);
     setIsCreateOpen(true);
+  }
+
+  async function handleSelectBranch(branch: Branch) {
+    if (!onSelectBranch) return;
+    await onSelectBranch(project.id, branch.id);
+    onNotice(`Activated "${branch.name}" as the current testing direction.`);
   }
 
   function openEditModal(branch: Branch) {
@@ -145,8 +177,14 @@ export function BranchesView({
         changedValueProposition: changedValueProp.trim() || undefined,
         unresolvedQuestion: unresolvedQuestion.trim() || undefined,
         intendedExperiment: intendedExperiment.trim() || undefined,
+        activateImmediately: activateImmediately || undefined,
+        pivotType: activateImmediately ? "custom" : undefined,
       });
-      onNotice("New hypothesis branch created for comparison.");
+      onNotice(
+        activateImmediately
+          ? `Custom branch "${branchName.trim()}" created and activated.`
+          : "New hypothesis branch created for comparison."
+      );
     }
 
     setIsCreateOpen(false);
@@ -154,15 +192,125 @@ export function BranchesView({
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
+      {suggestedBranches.length > 0 && (
+        <section
+          className="panel"
+          aria-label="Suggested pivot directions"
+          style={{
+            borderRadius: "14px",
+            border: "1px solid rgba(255, 149, 0, 0.35)",
+            background: "rgba(255, 149, 0, 0.04)",
+            padding: "18px 22px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "14px",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
+              <AlertTriangle size={18} style={{ color: "#d97706", marginTop: "2px", flexShrink: 0 }} />
+              <div>
+                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 700, color: "var(--ink)" }}>
+                  Low-score pivot directions ready
+                </h3>
+                <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "var(--muted)" }}>
+                  Your latest validation signal triggered {suggestedBranches.length} candidate pivot directions. Compare them side-by-side and activate the strongest direction, or create a custom branch.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isWorking || !onCreateBranch}
+              icon={<Plus size={14} />}
+              style={{ fontSize: "12px" }}
+              onClick={() => openCreateModal(true)}
+            >
+              Create Custom Branch
+            </Button>
+          </div>
+
+          <div
+            data-testid="suggested-branches-grid"
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {suggestedBranches.map((candidate) => {
+              const pivotLabel = formatPivotType(candidate.pivotType);
+              return (
+                <article
+                  key={candidate.id}
+                  data-testid={`suggested-branch-card-${candidate.id}`}
+                  style={{
+                    background: "var(--surface)",
+                    border: "1px solid var(--line)",
+                    borderRadius: "12px",
+                    padding: "14px 16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "6px" }}>
+                      <strong style={{ fontSize: "14px", color: "var(--ink)" }}>{candidate.name}</strong>
+                      {pivotLabel && (
+                        <span className="chip" style={{ fontSize: "10.5px", padding: "2px 7px", flexShrink: 0 }}>
+                          {pivotLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p style={{ margin: 0, fontSize: "12.5px", color: "var(--muted)", lineHeight: 1.4 }}>
+                      {candidate.reason}
+                    </p>
+                    <p style={{ margin: 0, fontSize: "12px", color: "var(--ink)" }}>
+                      <strong>Target customer:</strong> {candidate.changedTargetCustomer || project.targetCustomer}
+                    </p>
+                    <p style={{ margin: 0, fontSize: "12px", color: "var(--ink)" }}>
+                      <strong>Value proposition:</strong> {candidate.changedValueProposition || project.originalIdea}
+                    </p>
+                    {candidate.unresolvedQuestion && (
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--muted)" }}>
+                        <strong>Unresolved question:</strong> {candidate.unresolvedQuestion}
+                      </p>
+                    )}
+                    {candidate.intendedExperiment && (
+                      <p style={{ margin: 0, fontSize: "12px", color: "var(--accent)" }}>
+                        <strong>Intended experiment:</strong> {candidate.intendedExperiment}
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={isWorking || !onSelectBranch}
+                    icon={<CheckCircle2 size={13} />}
+                    style={{ fontSize: "12px", width: "100%" }}
+                    onClick={() => void handleSelectBranch(candidate)}
+                  >
+                    Select &amp; Activate Direction
+                  </Button>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="panel" style={{ borderRadius: "14px" }}>
-        <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <header className="panel-header" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
           <div>
             <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>
               Hypothesis branches
             </h2>
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>{project.branches.length} branches tracked</span>
           </div>
-          <div style={{ display: "flex", gap: "8px" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             {project.branches.length > 1 && (
               <Button
                 type="button"
@@ -181,11 +329,21 @@ export function BranchesView({
             )}
             <Button
               type="button"
+              variant="secondary"
+              disabled={isWorking || !onCreateBranch}
+              icon={<Plus size={14} />}
+              style={{ fontSize: "12px" }}
+              onClick={() => openCreateModal(true)}
+            >
+              Create Custom Branch
+            </Button>
+            <Button
+              type="button"
               variant="primary"
               disabled={isWorking || !onCreateBranch}
               icon={<GitBranch size={14} />}
               style={{ fontSize: "12px" }}
-              onClick={openCreateModal}
+              onClick={() => openCreateModal(false)}
             >
               New branch
             </Button>
@@ -199,10 +357,13 @@ export function BranchesView({
 
           {project.branches.map((branch) => {
             const isPromoted = branch.status === "promoted";
+            const isActive = branch.status === "active";
+            const isBaseline = branch.status === "baseline" || branch.pivotType === "baseline";
             const hasPromotionHistory = isPromoted || Boolean(branch.supportingExperimentId || branch.supportingEvidenceId);
             const isRejected = branch.status === "rejected";
             const isPaused = branch.status === "paused";
             const parentBranch = project.branches.find((b) => b.id === branch.parentBranchId);
+            const pivotLabel = formatPivotType(branch.pivotType);
 
             return (
               <article
@@ -246,12 +407,17 @@ export function BranchesView({
                         )}
                         <span
                           className={`status status-${
-                            isRejected ? "weak" : isPromoted ? "strong" : isPaused ? "unknown" : "promising"
+                            isRejected ? "weak" : isPromoted || isActive ? "strong" : isPaused || isBaseline ? "unknown" : "promising"
                           }`}
                           style={{ fontSize: "11px", padding: "2px 8px" }}
                         >
                           {branch.status}
                         </span>
+                        {pivotLabel && (
+                          <span className="chip" style={{ fontSize: "10.5px", padding: "2px 7px" }}>
+                            {pivotLabel}
+                          </span>
+                        )}
                       </div>
 
                       <p style={{ margin: "4px 0 6px 0", fontSize: "13px", color: "var(--muted)", lineHeight: 1.45 }}>
@@ -322,6 +488,19 @@ export function BranchesView({
                     </span>
 
                     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
+                      {!hasPromotionHistory && !isActive && !isBaseline && onSelectBranch && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          icon={<CheckCircle2 size={13} />}
+                          disabled={isWorking}
+                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
+                          onClick={() => void handleSelectBranch(branch)}
+                        >
+                          Select &amp; Activate Direction
+                        </Button>
+                      )}
+
                       {!hasPromotionHistory && onPromoteBranch && (
                         <Button
                           type="button"
@@ -664,12 +843,29 @@ export function BranchesView({
               </div>
             </details>
 
+            {!editingBranch && (
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px" }}>
+                <input
+                  type="checkbox"
+                  checked={activateImmediately}
+                  onChange={(e) => setActivateImmediately(e.target.checked)}
+                />
+                <span>Activate this branch immediately</span>
+              </label>
+            )}
+
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
               <Button type="button" variant="secondary" onClick={() => setIsCreateOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" variant="primary" disabled={isWorking || !onCreateBranch}>
-                {isWorking ? "Saving..." : editingBranch ? "Save changes" : "Create Branch"}
+                {isWorking
+                  ? "Saving..."
+                  : editingBranch
+                  ? "Save changes"
+                  : activateImmediately
+                  ? "Create & Activate Branch"
+                  : "Create Branch"}
               </Button>
             </div>
           </form>

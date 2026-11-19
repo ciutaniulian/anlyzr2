@@ -283,6 +283,15 @@ public class ProjectController {
         return ResponseEntity.ok(projectService.promoteBranch(user.userId(), id, bId, body));
     }
 
+    @PostMapping("/{id}/branches/{bId}/select")
+    public ResponseEntity<BusinessProjectDto> selectBranch(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id,
+            @PathVariable("bId") String bId
+    ) {
+        return ResponseEntity.ok(projectService.selectBranch(user.userId(), id, bId));
+    }
+
     // Prospects & Outreach
     @PostMapping("/{id}/prospects")
     public ResponseEntity<BusinessProjectDto> createProspect(

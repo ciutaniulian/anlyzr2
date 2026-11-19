@@ -143,6 +143,24 @@ export interface Economics {
   willingnessToPaySignals: string[];
 }
 
+export type BranchPivotType =
+  | "baseline"
+  | "narrower_icp"
+  | "value_proposition"
+  | "channel_wedge"
+  | "adjacent_segment"
+  | "custom";
+
+export type BranchStatus =
+  | "baseline"
+  | "suggested"
+  | "active"
+  | "testing"
+  | "promoted"
+  | "rejected"
+  | "paused"
+  | "archived";
+
 export interface Branch {
   id: string;
   projectId: string;
@@ -150,13 +168,14 @@ export interface Branch {
   name: string;
   reason: string;
   strategicIntent?: string;
+  pivotType?: BranchPivotType | string;
   assumptionsChanged: string[];
   changedTargetCustomer?: string;
   changedValueProposition?: string;
   unresolvedQuestion?: string;
   intendedExperiment?: string;
   verdict: DecisionState;
-  status: "active" | "testing" | "promoted" | "rejected" | "paused";
+  status: BranchStatus;
   confidence: number;
   createdAt?: string;
   supportingExperimentId?: string;

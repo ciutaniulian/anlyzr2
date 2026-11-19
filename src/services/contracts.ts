@@ -74,6 +74,8 @@ export interface CreateBranchPayload {
   changedValueProposition?: string;
   unresolvedQuestion?: string;
   intendedExperiment?: string;
+  activateImmediately?: boolean;
+  pivotType?: string;
 }
 
 export interface UpdateBranchPayload {
@@ -354,6 +356,7 @@ export interface IProjectService {
     branchId: string,
     status: "active" | "testing" | "rejected" | "paused"
   ): Promise<BusinessProject>;
+  selectBranch(projectId: string, branchId: string): Promise<BusinessProject>;
   promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject>;
 
   // Prospects & Outreach

@@ -172,6 +172,13 @@ export class HttpProjectService implements IProjectService {
     });
   }
 
+  async selectBranch(projectId: string, branchId: string): Promise<BusinessProject> {
+    return fetchProject(`/api/projects/${projectId}/branches/${branchId}/select`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
   async promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject> {
     return fetchProject(`/api/projects/${projectId}/branches/${branchId}/promote`, {
       method: "POST",

@@ -875,4 +875,252 @@ class ProjectServiceTest {
         verifyNoInteractions(bedrockClient);
         verify(budget, never()).complete(anyString(), anyLong(), anyLong(), anyInt(), anyBoolean());
     }
+
+    @Test
+    void failedExperimentGeneratesBaselineSnapshotAndPivotBranchesWithoutDuplicates() {
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+
+        Hypothesis currentHyp = new Hypothesis();
+        currentHyp.setId("hyp-initial");
+        currentHyp.setProjectId("proj-123");
+        currentHyp.setStatement("Founders will pay for automated validation");
+        currentHyp.setUnresolvedQuestion("Will founders book a paid pilot?");
+        currentHyp.setCurrent(true);
+        when(hypothesisRepository.findCurrentByProjectId("proj-123")).thenReturn(Optional.of(currentHyp));
+
+        Experiment exp = new Experiment();
+        exp.setId("exp-fail");
+        exp.setProjectId("proj-123");
+        exp.setHypothesisId("hyp-initial");
+        exp.setType("outreach");
+        exp.setStatus("running");
+        exp.setHypothesis(currentHyp.getStatement());
+        exp.setSuccessThreshold(new java.math.BigDecimal("15"));
+        exp.setFailureThreshold(new java.math.BigDecimal("5"));
+        exp.setMinimumSampleSize(20);
+        when(experimentRepository.findByIdAndProjectId("exp-fail", "proj-123")).thenReturn(Optional.of(exp));
+        when(experimentRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenReturn(List.of(exp));
+
+        dev.anlyzr.domain.reply.ReplyInsight objection = new dev.anlyzr.domain.reply.ReplyInsight();
+        objection.setId("ri-1");
+        objection.setProjectId("proj-123");
+        objection.setLabel("price_concern");
+        objection.setCount(4);
+        when(replyInsightRepository.findByProjectId("proj-123")).thenReturn(List.of(objection));
+
+        List<Branch> storedBranches = new java.util.ArrayList<>();
+        when(branchRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenAnswer(inv -> new java.util.ArrayList<>(storedBranches));
+        when(branchRepository.save(any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            storedBranches.removeIf(existing -> existing.getId().equals(b.getId()));
+            storedBranches.add(b);
+            return b;
+        });
+
+        RecordExperimentReq req = new RecordExperimentReq(
+                "0/20 booked calls (0% conversion)",
+                "complete",
+                "Price objection blocked conversions",
+                "Zero pilot bookings from cold outreach",
+                "demand",
+                "strong",
+                java.math.BigDecimal.ZERO,
+                "failure",
+                "pivot",
+                "0% conversion vs 5% failure threshold",
+                "observed_behavior",
+                20,
+                java.math.BigDecimal.ZERO,
+                "Below failure threshold",
+                "observed_behavior",
+                "https://example.com/results"
+        );
+
+        BusinessProjectDto dto = projectService.recordExperimentResult("user-456", "proj-123", "exp-fail", req);
+
+        assertThat(dto.confidence()).isLessThan(45);
+        List<Branch> baselines = storedBranches.stream().filter(b -> "baseline".equals(b.getStatus())).toList();
+        List<Branch> suggested = storedBranches.stream().filter(b -> "suggested".equals(b.getStatus())).toList();
+        assertThat(baselines).hasSize(1);
+        assertThat(baselines.get(0).getChangedTargetCustomer()).isEqualTo("Founders");
+        assertThat(baselines.get(0).getChangedValueProp()).isEqualTo("An AI platform for market validation.");
+        assertThat(suggested).hasSizeBetween(2, 4);
+        assertThat(suggested).allSatisfy(b -> {
+            assertThat(b.getParentBranchId()).isEqualTo(baselines.get(0).getId());
+            assertThat(b.getIntendedExperiment()).isNotBlank();
+            assertThat(b.getUnresolvedQuestion()).isNotBlank();
+        });
+        assertThat(suggested.stream().map(Branch::getPivotType).distinct().count()).isEqualTo(suggested.size());
+
+        // Second low-score signal (e.g. landing page metrics) should not duplicate pending suggested branches
+        dev.anlyzr.domain.landingpage.LandingPage page = new dev.anlyzr.domain.landingpage.LandingPage();
+        page.setId("lp-1");
+        page.setProjectId("proj-123");
+        when(landingPageRepository.findByIdAndProjectId("lp-1", "proj-123")).thenReturn(Optional.of(page));
+        int countBefore = storedBranches.size();
+        projectService.recordLandingPageMetrics("user-456", "proj-123", "lp-1", new LandingMetricsReq(50, 0, null, null, null, null));
+        assertThat(storedBranches).hasSize(countBefore);
+    }
+
+    @Test
+    void landingPageLowScoreGeneratesPivotBranches() {
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+        dev.anlyzr.domain.landingpage.LandingPage page = new dev.anlyzr.domain.landingpage.LandingPage();
+        page.setId("lp-low");
+        page.setProjectId("proj-123");
+        when(landingPageRepository.findByIdAndProjectId("lp-low", "proj-123")).thenReturn(Optional.of(page));
+
+        List<Branch> storedBranches = new java.util.ArrayList<>();
+        when(branchRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenAnswer(inv -> new java.util.ArrayList<>(storedBranches));
+        when(branchRepository.save(any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            storedBranches.add(b);
+            return b;
+        });
+
+        BusinessProjectDto dto = projectService.recordLandingPageMetrics("user-456", "proj-123", "lp-low", new LandingMetricsReq(100, 0, null, null, null, null));
+        assertThat(dto.confidence()).isLessThan(45);
+        assertThat(storedBranches.stream().filter(b -> "baseline".equals(b.getStatus())).count()).isEqualTo(1);
+        assertThat(storedBranches.stream().filter(b -> "suggested".equals(b.getStatus())).count()).isBetween(2L, 4L);
+    }
+
+    @Test
+    void outreachReplySynthesisLowScoreGeneratesPivotBranches() {
+        sampleProject.setConfidence(20);
+        sampleProject.setStrongestContradiction("Prospects cited wrong person and timing concern");
+        ReplySynthesisService replySynthesisService = mock(ReplySynthesisService.class);
+        ReflectionTestUtils.setField(projectService, "replySynthesisService", replySynthesisService);
+        when(replySynthesisService.synthesizeReplies(eq("user-456"), eq("proj-123"), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(sampleProject);
+
+        List<Branch> storedBranches = new java.util.ArrayList<>();
+        when(branchRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenAnswer(inv -> new java.util.ArrayList<>(storedBranches));
+        when(branchRepository.save(any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            storedBranches.add(b);
+            return b;
+        });
+
+        projectService.synthesizeReplies("user-456", "proj-123");
+        assertThat(storedBranches.stream().filter(b -> "baseline".equals(b.getStatus())).count()).isEqualTo(1);
+        assertThat(storedBranches.stream().filter(b -> "suggested".equals(b.getStatus())).count()).isBetween(2L, 4L);
+    }
+
+    @Test
+    void selectBranchActivatesWithoutPriorExperimentAndUpdatesProjectArtifacts() {
+        sampleProject.setReplySynthesis("Old stale synthesis");
+        sampleProject.setIcpBuyerRole("Old Buyer");
+        sampleProject.setIcpLikelyPain("Old Pain");
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+
+        Branch oldActive = new Branch();
+        oldActive.setId("branch-old-active");
+        oldActive.setProjectId("proj-123");
+        oldActive.setName("Old Active");
+        oldActive.setStatus("active");
+
+        Branch candidate = new Branch();
+        candidate.setId("branch-candidate");
+        candidate.setProjectId("proj-123");
+        candidate.setName("Narrower ICP: DevOps Directors");
+        candidate.setReason("Focus on buyers with urgent cloud cost pain");
+        candidate.setChangedTargetCustomer("DevOps Directors at Series B SaaS companies");
+        candidate.setChangedValueProp("Automated Kubernetes cost rightsizing with 48-hour ROI audit");
+        candidate.setUnresolvedQuestion("Will DevOps Directors book a 48-hour cost audit?");
+        candidate.setIntendedExperiment("Run landing page test with 48-hour ROI audit CTA");
+        candidate.setPivotType("narrower_icp");
+        candidate.setStatus("suggested");
+
+        Branch siblingSuggested = new Branch();
+        siblingSuggested.setId("branch-sibling");
+        siblingSuggested.setProjectId("proj-123");
+        siblingSuggested.setName("Sibling Suggested");
+        siblingSuggested.setStatus("suggested");
+
+        dev.anlyzr.domain.landingpage.LandingPage existingPage = new dev.anlyzr.domain.landingpage.LandingPage();
+        existingPage.setId("lp-1");
+        existingPage.setProjectId("proj-123");
+        existingPage.setState("draft");
+        existingPage.setAudience("Founders");
+        existingPage.setHeadline("Old Headline");
+
+        List<Branch> storedBranches = new java.util.ArrayList<>(List.of(oldActive, candidate, siblingSuggested));
+        when(branchRepository.findByIdAndProjectId("branch-candidate", "proj-123")).thenReturn(Optional.of(candidate));
+        when(branchRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenAnswer(inv -> new java.util.ArrayList<>(storedBranches));
+        when(branchRepository.save(any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            storedBranches.removeIf(existing -> existing.getId().equals(b.getId()));
+            storedBranches.add(b);
+            return b;
+        });
+        when(landingPageRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenReturn(List.of(existingPage));
+
+        BusinessProjectDto dto = projectService.selectBranch("user-456", "proj-123", "branch-candidate");
+
+        assertThat(candidate.getStatus()).isEqualTo("active");
+        assertThat(oldActive.getStatus()).isEqualTo("paused");
+        assertThat(siblingSuggested.getStatus()).isEqualTo("paused");
+        assertThat(storedBranches.stream().filter(b -> "baseline".equals(b.getStatus())).count()).isEqualTo(1);
+
+        assertThat(dto.targetCustomer()).isEqualTo("DevOps Directors at Series B SaaS companies");
+        assertThat(dto.originalIdea()).isEqualTo("Automated Kubernetes cost rightsizing with 48-hour ROI audit");
+        assertThat(sampleProject.getSubjectDescription()).isEqualTo("Automated Kubernetes cost rightsizing with 48-hour ROI audit");
+        assertThat(sampleProject.getReplySynthesis()).isNull();
+        assertThat(dto.icp().buyerRole()).isEqualTo("DevOps Directors at Series B SaaS companies");
+
+        verify(hypothesisRepository).clearCurrentForProject("proj-123");
+        verify(hypothesisRepository).clearRiskiestForProject("proj-123");
+        verify(hypothesisRepository).save(argThat(h ->
+                h.isCurrent() && h.isRiskiest() && "untested".equals(h.getStatus())
+                        && "DevOps Directors at Series B SaaS companies".equals(h.getTargetCustomer())
+                        && "Will DevOps Directors book a 48-hour cost audit?".equals(h.getUnresolvedQuestion())
+        ));
+        verify(experimentRepository).save(argThat(e ->
+                "recommended".equals(e.getStatus())
+                        && "landing_page".equals(e.getType())
+                        && e.getSuccessThreshold() != null
+                        && e.getFailureThreshold() != null
+        ));
+        verify(landingPageRepository).save(argThat(p ->
+                "DevOps Directors at Series B SaaS companies".equals(p.getAudience())
+                        && p.getValueProposition().contains("Automated Kubernetes cost rightsizing")
+        ));
+        verify(timelineRepository).save(argThat(t -> "Branch selected".equals(t.getLabel())));
+    }
+
+    @Test
+    void createCustomBranchWithActivateImmediatelyPersistsBaselineAndActivates() {
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+        List<Branch> storedBranches = new java.util.ArrayList<>();
+        when(branchRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenAnswer(inv -> new java.util.ArrayList<>(storedBranches));
+        when(branchRepository.save(any(Branch.class))).thenAnswer(inv -> {
+            Branch b = inv.getArgument(0);
+            storedBranches.removeIf(existing -> existing.getId().equals(b.getId()));
+            storedBranches.add(b);
+            return b;
+        });
+
+        CreateBranchReq req = new CreateBranchReq(
+                "Custom Vertical: Healthcare Clinics",
+                null,
+                "Founder-defined pivot into outpatient clinics",
+                List.of("target_customer", "value_proposition"),
+                "Clinic Practice Managers",
+                "HIPAA-ready patient intake automation",
+                "Will clinic managers commit to a 2-week pilot?",
+                "Outreach to 10 clinic managers",
+                true,
+                "custom"
+        );
+
+        BusinessProjectDto dto = projectService.createBranch("user-456", "proj-123", req);
+
+        assertThat(dto.targetCustomer()).isEqualTo("Clinic Practice Managers");
+        assertThat(dto.originalIdea()).isEqualTo("HIPAA-ready patient intake automation");
+        assertThat(storedBranches.stream().filter(b -> "baseline".equals(b.getStatus())).count()).isEqualTo(1);
+        assertThat(storedBranches.stream().filter(b -> "active".equals(b.getStatus())).count()).isEqualTo(1);
+        verify(hypothesisRepository).save(argThat(h -> h.isCurrent() && h.isRiskiest()));
+        verify(experimentRepository).save(argThat(e -> "recommended".equals(e.getStatus())));
+        verify(landingPageRepository).save(argThat(p -> "Clinic Practice Managers".equals(p.getAudience())));
+    }
 }

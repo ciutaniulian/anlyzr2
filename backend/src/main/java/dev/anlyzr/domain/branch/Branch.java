@@ -35,6 +35,8 @@ public class Branch {
     private String verdict = "research_more";
     @Column(nullable = false)
     private String status = "active";
+    @Column(name = "pivot_type")
+    private String pivotType;
     @Column(nullable = false)
     private int confidence = 0;
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -77,6 +79,8 @@ public class Branch {
     public void setVerdict(String verdict) { this.verdict = verdict; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getPivotType() { return pivotType; }
+    public void setPivotType(String pivotType) { this.pivotType = pivotType; }
     public int getConfidence() { return confidence; }
     public void setConfidence(int confidence) { this.confidence = confidence; }
     public Instant getCreatedAt() { return createdAt; }

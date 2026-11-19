@@ -163,6 +163,8 @@ export function useProjects(enabled = true) {
       branchId: string,
       status: "active" | "testing" | "rejected" | "paused"
     ) => perform(() => activeProjectService.updateBranchStatus(projectId, branchId, status)),
+    selectBranch: (projectId: string, branchId: string) =>
+      perform(() => activeProjectService.selectBranch(projectId, branchId)),
     promoteBranch: (projectId: string, branchId: string, payload: PromoteBranchPayload) =>
       perform(() => activeProjectService.promoteBranch(projectId, branchId, payload)),
 

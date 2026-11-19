@@ -43,6 +43,7 @@ export const mockProjectService: IProjectService = {
   createBranch: mockProjectFunctions.createBranch,
   updateBranch: mockProjectFunctions.updateBranch,
   updateBranchStatus: mockProjectFunctions.updateBranchStatus,
+  selectBranch: mockProjectFunctions.selectBranch,
   promoteBranch: mockProjectFunctions.promoteBranch,
   createProspect: mockProjectFunctions.createProspect,
   discoverProspects: mockProjectFunctions.discoverProspects,

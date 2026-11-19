@@ -87,6 +87,7 @@ interface ProjectPageProps {
     branchId: string,
     status: "active" | "testing" | "rejected" | "paused"
   ) => Promise<BusinessProject>;
+  onSelectBranch?: (projectId: string, branchId: string) => Promise<BusinessProject>;
   onPromoteBranch?: (projectId: string, branchId: string, payload: PromoteBranchPayload) => Promise<BusinessProject>;
 
   // Prospects & Outreach
@@ -166,6 +167,7 @@ export function ProjectPage({
   onCreatePivotBranch,
   onUpdateBranch,
   onUpdateBranchStatus,
+  onSelectBranch,
   onPromoteBranch,
   onCreateProspect,
   onDiscoverProspects,
@@ -499,6 +501,7 @@ export function ProjectPage({
             onCreateBranch={can("PROJECT_WRITE") ? onCreateBranch : undefined}
             onUpdateBranch={can("PROJECT_WRITE") ? onUpdateBranch : undefined}
             onUpdateBranchStatus={can("PROJECT_WRITE") ? onUpdateBranchStatus : undefined}
+            onSelectBranch={can("PROJECT_WRITE") ? onSelectBranch : undefined}
             onPromoteBranch={can("PROJECT_WRITE") ? onPromoteBranch : undefined}
             onNotice={onNotice}
           />

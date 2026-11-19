@@ -833,6 +833,7 @@ public class ProjectService {
         experimentRepository.save(exp);
         addTimelineEvent(projectId, "Experiment result recorded", "Recorded result for " + exp.getType() + ": " + payload.actualOutcome(), "experiment");
         evaluateAndApplyVerdict(project);
+        maybeGeneratePivotBranches(project, "experiment_outcome", exp);
         recordAudit(userId, projectId, "EXPERIMENT_RESULT_RECORDED");
         return toDto(projectRepository.save(project));
     }
@@ -847,7 +848,16 @@ public class ProjectService {
             branchRepository.findByIdAndProjectId(req.parentBranchId(), projectId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parent branch not found in project"));
         }
+        boolean activateImmediately = Boolean.TRUE.equals(req.activateImmediately());
+        if (activateImmediately) {
+            project = projectRepository.findByIdForUpdate(projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+            List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+            ensureBaselineBranch(project, existing);
+        }
         Branch b = new Branch();
+        b.setId(IdGenerator.newId());
+        b.setCreatedAt(Instant.now());
         b.setProjectId(projectId);
         b.setParentBranchId(req.parentBranchId());
         b.setName(req.name());
@@ -857,15 +867,19 @@ public class ProjectService {
         b.setChangedValueProp(req.changedValueProposition());
         b.setUnresolvedQuestion(req.unresolvedQuestion());
         b.setIntendedExperiment(req.intendedExperiment());
+        b.setPivotType(req.pivotType() != null && !req.pivotType().isBlank() ? req.pivotType() : "custom");
         boolean isUnspecifiedDraft = b.getAssumptionsChanged().isEmpty()
                 && (b.getChangedTargetCustomer() == null || b.getChangedTargetCustomer().isBlank())
                 && (b.getChangedValueProp() == null || b.getChangedValueProp().isBlank());
-        b.setStatus(isUnspecifiedDraft ? "paused" : "active");
+        b.setStatus(isUnspecifiedDraft && !activateImmediately ? "paused" : "active");
         b.setConfidence(isUnspecifiedDraft ? 0 : 40);
         branchRepository.save(b);
 
         addTimelineEvent(projectId, "Strategic branch created", "Created branch: " + b.getName(), "branch");
         recordAudit(userId, projectId, "BRANCH_CREATED");
+        if (activateImmediately) {
+            return activateBranchInternal(userId, project, b);
+        }
         return toDto(project);
     }
 
@@ -873,7 +887,8 @@ public class ProjectService {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
-        if ("promoted".equals(b.getStatus()) || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
+        if ("promoted".equals(b.getStatus()) || "baseline".equals(b.getStatus())
+                || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A promoted branch is historical and cannot be edited; create a new branch.");
         }
         if (req.name() != null) b.setName(req.name());
@@ -893,10 +908,11 @@ public class ProjectService {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
-        if (status == null || !Set.of("active", "testing", "rejected", "paused", "archived").contains(status)) {
+        if (status == null || !Set.of("active", "testing", "rejected", "paused", "archived", "suggested").contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid branch status; use promotion with linked experiment evidence.");
         }
-        if ("promoted".equals(b.getStatus()) || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
+        if ("promoted".equals(b.getStatus()) || "baseline".equals(b.getStatus())
+                || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A promoted branch cannot change status.");
         }
         b.setStatus(status);
@@ -915,9 +931,12 @@ public class ProjectService {
         Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
 
-        if ("promoted".equals(b.getStatus()) || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
+        if ("promoted".equals(b.getStatus()) || "baseline".equals(b.getStatus())
+                || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A previously promoted branch cannot be promoted again; create a new branch.");
         }
+        List<Branch> allBranches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        ensureBaselineBranch(project, allBranches);
         if (req == null || req.experimentId() == null || req.experimentId().isBlank()
                 || req.evidenceId() == null || req.evidenceId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Branch promotion requires linked recorded experiment evidence.");
@@ -955,6 +974,317 @@ public class ProjectService {
         evaluateAndApplyVerdict(project);
         recordAudit(userId, projectId, "BRANCH_PROMOTED");
         return toDto(projectRepository.save(project));
+    }
+
+    public BusinessProjectDto selectBranch(String userId, String projectId, String bId) {
+        getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Project project = projectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
+        if ("baseline".equals(b.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Baseline snapshot is historical and cannot be activated directly; create a new branch.");
+        }
+        if ("promoted".equals(b.getStatus()) && (b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A previously promoted branch cannot be re-activated; create a new branch.");
+        }
+        List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        ensureBaselineBranch(project, existing);
+        return activateBranchInternal(userId, project, b);
+    }
+
+    private BusinessProjectDto activateBranchInternal(String userId, Project project, Branch b) {
+        String projectId = project.getId();
+        List<Branch> allBranches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        for (Branch sibling : allBranches) {
+            if (!sibling.getId().equals(b.getId())
+                    && Set.of("active", "promoted", "suggested").contains(sibling.getStatus())) {
+                sibling.setStatus("paused");
+                branchRepository.save(sibling);
+            }
+        }
+        b.setStatus("active");
+        branchRepository.save(b);
+
+        if (b.getChangedTargetCustomer() != null && !b.getChangedTargetCustomer().isBlank()) {
+            project.setTargetCustomer(b.getChangedTargetCustomer().trim());
+        }
+        if (b.getChangedValueProp() != null && !b.getChangedValueProp().isBlank()) {
+            String newValueProp = b.getChangedValueProp().trim();
+            project.setOriginalIdea(newValueProp);
+            project.setSubjectDescription(newValueProp);
+        }
+
+        // Clear stale reply synthesis and refresh ICP for the new branch direction
+        project.setReplySynthesis(null);
+        project.setReplyIdeaAdjustment(null);
+        project.setReplySynthesisCount(0);
+        project.setIcpIndustries(null);
+        project.setIcpCompanySize(null);
+        project.setIcpRevenueRange(null);
+        project.setIcpTechnologySignals(null);
+        project.setIcpTriggerSignals(null);
+        project.setIcpLikelyPain(null);
+        project.setIcpBuyerRole(null);
+        autoPopulateIcp(project, true);
+
+        // Create new current and riskiest Hypothesis
+        hypothesisRepository.clearCurrentForProject(projectId);
+        hypothesisRepository.clearRiskiestForProject(projectId);
+        Hypothesis h = new Hypothesis();
+        h.setId(IdGenerator.newId());
+        h.setProjectId(projectId);
+        h.setCategory("demand");
+        h.setStatement(firstNonBlank(b.getChangedValueProp(), project.getOriginalIdea(), b.getName()));
+        h.setTargetCustomer(firstNonBlank(b.getChangedTargetCustomer(), project.getTargetCustomer()));
+        h.setUnresolvedQuestion(firstNonBlank(
+                b.getUnresolvedQuestion(),
+                "Will " + firstNonBlank(b.getChangedTargetCustomer(), project.getTargetCustomer()) + " commit to this revised direction?"
+        ));
+        h.setChangedFromParent(b.getReason());
+        h.setCurrent(true);
+        h.setRiskiest(true);
+        h.setStatus("untested");
+        h.setConfidence(25);
+        hypothesisRepository.save(h);
+
+        // Create recommended Experiment linked to the new hypothesis with predeclared thresholds
+        Experiment exp = new Experiment();
+        exp.setId(IdGenerator.newId());
+        exp.setProjectId(projectId);
+        exp.setHypothesisId(h.getId());
+        exp.setType(inferExperimentType(b.getIntendedExperiment(), b.getPivotType()));
+        exp.setStatus("recommended");
+        exp.setHypothesis(h.getStatement());
+        exp.setMethod(firstNonBlank(b.getIntendedExperiment(), "Run a focused buyer commitment test for " + h.getTargetCustomer()));
+        exp.setAudience(h.getTargetCustomer());
+        exp.setExpectedOutcome("At least 15% positive buyer commitment or qualified pilot interest");
+        exp.setTargetMetricLabel("Conversion / Reply Rate");
+        exp.setTargetMetricValue(">= 15%");
+        setDecisionRule(exp, BigDecimal.valueOf(15), BigDecimal.valueOf(5), 20, "percent");
+        experimentRepository.save(exp);
+
+        // Refresh draft/active ValidationLandingPage copy or create a new draft aligned with the selected branch
+        List<LandingPage> pages = safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        LandingPage page = pages.stream()
+                .filter(p -> "draft".equals(p.getState()) || "published".equals(p.getState()))
+                .findFirst()
+                .orElse(pages.stream().findFirst().orElse(null));
+        if (page == null) {
+            page = new LandingPage();
+            page.setId(IdGenerator.newId());
+            page.setProjectId(projectId);
+            page.setState("draft");
+            page.setSlug(IdGenerator.newId("v"));
+        }
+        page.setHypothesisId(h.getId());
+        page.setAudience(h.getTargetCustomer());
+        page.setHeadline(deriveLandingHeadline(b, project));
+        page.setSubheadline(firstNonBlank(b.getReason(), "Built specifically for " + h.getTargetCustomer()));
+        page.setValueProposition(firstNonBlank(b.getChangedValueProp(), project.getOriginalIdea()));
+        page.setHypothesis(h.getStatement());
+        landingPageRepository.save(page);
+
+        addTimelineEvent(projectId, "Branch selected", "Activated branch '" + b.getName() + "' as the active testing direction.", "branch");
+        recordAudit(userId, projectId, "BRANCH_SELECTED");
+        evaluateAndApplyVerdict(project);
+        return toDto(projectRepository.save(project));
+    }
+
+    private Branch ensureBaselineBranch(Project project, List<Branch> existingBranches) {
+        for (Branch existing : existingBranches) {
+            if ("baseline".equals(existing.getStatus()) || "baseline".equals(existing.getPivotType())) {
+                return existing;
+            }
+        }
+        Hypothesis activeHypothesis = hypothesisRepository.findCurrentByProjectId(project.getId()).orElse(null);
+        Branch baseline = new Branch();
+        baseline.setId(IdGenerator.newId());
+        baseline.setCreatedAt(Instant.now());
+        baseline.setProjectId(project.getId());
+        baseline.setName("Baseline Direction");
+        String hypSuffix = activeHypothesis != null && activeHypothesis.getStatement() != null && !activeHypothesis.getStatement().isBlank()
+                ? " (Hypothesis: " + activeHypothesis.getStatement() + ")" : "";
+        baseline.setReason("Initial baseline snapshot before pivot exploration" + hypSuffix);
+        baseline.setChangedTargetCustomer(project.getTargetCustomer());
+        baseline.setChangedValueProp(project.getOriginalIdea());
+        baseline.setUnresolvedQuestion(activeHypothesis != null && activeHypothesis.getUnresolvedQuestion() != null && !activeHypothesis.getUnresolvedQuestion().isBlank()
+                ? activeHypothesis.getUnresolvedQuestion()
+                : project.getBiggestUnknown());
+        baseline.setStatus("baseline");
+        baseline.setPivotType("baseline");
+        baseline.setVerdict(project.getDecision() != null ? project.getDecision() : "research_more");
+        baseline.setConfidence(project.getConfidence());
+        baseline.setAssumptionsChanged(List.of());
+        branchRepository.save(baseline);
+        return baseline;
+    }
+
+    private void maybeGeneratePivotBranches(Project project, String signalContext, Experiment triggeringExperiment) {
+        if (project == null || project.getId() == null) return;
+        boolean lowConfidence = project.getConfidence() < 45;
+        boolean pivotDecision = "pivot".equals(project.getDecision()) || "pivot".equals(project.getRecommendedDecision());
+        boolean failedTestDemand = ("test_demand".equals(project.getDecision()) || "test_demand".equals(project.getRecommendedDecision()))
+                && triggeringExperiment != null && "failure".equals(triggeringExperiment.getResultOutcome());
+        boolean failedExperiment = triggeringExperiment != null
+                && ("failure".equals(triggeringExperiment.getResultOutcome()) || "pivot".equals(triggeringExperiment.getDecision()));
+        if (!(lowConfidence || pivotDecision || failedTestDemand || failedExperiment)) {
+            return;
+        }
+
+        List<Branch> existingBranches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(project.getId()));
+        boolean hasPendingSuggested = existingBranches.stream().anyMatch(b -> "suggested".equals(b.getStatus()));
+        if (hasPendingSuggested) {
+            return;
+        }
+
+        Branch baseline = ensureBaselineBranch(project, existingBranches);
+        String parentBranchId = existingBranches.stream()
+                .filter(b -> "active".equals(b.getStatus()) || "promoted".equals(b.getStatus()))
+                .map(Branch::getId)
+                .findFirst()
+                .orElse(baseline.getId());
+
+        String currentTarget = firstNonBlank(project.getTargetCustomer(), "Target buyers");
+        String currentIdea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "the solution");
+        List<ReplyInsight> replies = safeList(replyInsightRepository.findByProjectId(project.getId()));
+        ReplyInsight topObjection = replies.stream()
+                .filter(r -> Set.of("price_concern", "timing_concern", "wrong_person", "objection", "negative").contains(r.getLabel()))
+                .max(Comparator.comparingInt(ReplyInsight::getCount))
+                .orElse(null);
+        String topObjectionLabel = topObjection != null ? topObjection.getLabel() : null;
+        String contradiction = firstNonBlank(
+                project.getStrongestContradiction(),
+                triggeringExperiment != null ? triggeringExperiment.getRationale() : null,
+                triggeringExperiment != null ? triggeringExperiment.getActualOutcome() : null,
+                project.getReplySynthesis(),
+                "Weak buyer commitment on current positioning"
+        );
+        List<Evidence> contradictoryEvidence = safeList(evidenceRepository.findByProjectId(project.getId())).stream()
+                .filter(e -> "contradictory".equals(e.getStatus()))
+                .toList();
+
+        List<Branch> generated = new ArrayList<>();
+
+        // Branch 1: Narrower ICP Pivot
+        String narrowerTarget = "wrong_person".equals(topObjectionLabel)
+                ? "Operations & Budget Owners within " + currentTarget
+                : "High-urgency teams within " + currentTarget + " with immediate workflow pain";
+        Branch narrowerIcp = new Branch();
+        narrowerIcp.setId(IdGenerator.newId());
+        narrowerIcp.setCreatedAt(Instant.now());
+        narrowerIcp.setProjectId(project.getId());
+        narrowerIcp.setParentBranchId(parentBranchId);
+        narrowerIcp.setPivotType("narrower_icp");
+        narrowerIcp.setName("Narrower ICP: " + narrowerTarget);
+        narrowerIcp.setReason("Low validation signal (" + signalContext + "). Narrowing ICP from '" + currentTarget + "' to isolate buyers with urgent budget and authority.");
+        narrowerIcp.setAssumptionsChanged(List.of("target_customer", "buyer_urgency"));
+        narrowerIcp.setChangedTargetCustomer(narrowerTarget);
+        narrowerIcp.setChangedValueProp(currentIdea + " — tailored specifically for " + narrowerTarget);
+        narrowerIcp.setUnresolvedQuestion("Do " + narrowerTarget + " experience this problem acutely enough to commit to a paid pilot?");
+        narrowerIcp.setIntendedExperiment("Run 15-prospect targeted outreach + 5 discovery calls with " + narrowerTarget + " (success >= 20% reply-to-call)");
+        narrowerIcp.setStatus("suggested");
+        narrowerIcp.setVerdict("test_demand");
+        narrowerIcp.setConfidence(25);
+        generated.add(narrowerIcp);
+
+        // Branch 2: Value Proposition / Pain Pivot
+        String valuePropAngle = switch (topObjectionLabel != null ? topObjectionLabel : "") {
+            case "price_concern" -> "ROI & Cost-Reduction Framing";
+            case "timing_concern" -> "Immediate 48-Hour Quick-Win";
+            case "wrong_person" -> "Executive-Ready Outcome Framing";
+            default -> "Measurable Time-Savings Framing";
+        };
+        String reframedOffer = switch (topObjectionLabel != null ? topObjectionLabel : "") {
+            case "price_concern" -> "Outcome-priced, low-commitment workflow for " + currentTarget + " focused on immediate measurable ROI";
+            case "timing_concern" -> "Zero-migration 48-hour quick-win tool for " + currentTarget + " requiring no workflow overhaul";
+            default -> "Focused pain-killer solution for " + currentTarget + " directly addressing: " + contradiction;
+        };
+        Branch valuePivot = new Branch();
+        valuePivot.setId(IdGenerator.newId());
+        valuePivot.setCreatedAt(Instant.now());
+        valuePivot.setProjectId(project.getId());
+        valuePivot.setParentBranchId(parentBranchId);
+        valuePivot.setPivotType("value_proposition");
+        valuePivot.setName("Value Prop Pivot: " + valuePropAngle);
+        valuePivot.setReason("Reframes offer to address strongest contradiction/objection: " + contradiction);
+        valuePivot.setAssumptionsChanged(List.of("value_proposition", "pain_framing"));
+        valuePivot.setChangedTargetCustomer(currentTarget);
+        valuePivot.setChangedValueProp(reframedOffer);
+        valuePivot.setUnresolvedQuestion("Does reframing around " + valuePropAngle.toLowerCase(Locale.ROOT) + " overcome '" + (topObjectionLabel != null ? topObjectionLabel.replace('_', ' ') : "buyer hesitation") + "'?");
+        valuePivot.setIntendedExperiment("Run landing page & 10-prospect outreach copy test with " + valuePropAngle + " headline (success >= 10% CTA conversion)");
+        valuePivot.setStatus("suggested");
+        valuePivot.setVerdict("test_demand");
+        valuePivot.setConfidence(25);
+        generated.add(valuePivot);
+
+        // Branch 3: Channel / Offer Wedge Pivot
+        Branch channelWedge = new Branch();
+        channelWedge.setId(IdGenerator.newId());
+        channelWedge.setCreatedAt(Instant.now());
+        channelWedge.setProjectId(project.getId());
+        channelWedge.setParentBranchId(parentBranchId);
+        channelWedge.setPivotType("channel_wedge");
+        channelWedge.setName("Offer Wedge: 7-Day Concierge Diagnostic");
+        channelWedge.setReason("Reduces adoption friction and upfront commitment risk after weak conversion signal.");
+        channelWedge.setAssumptionsChanged(List.of("acquisition_channel", "offer_wedge"));
+        channelWedge.setChangedTargetCustomer(currentTarget);
+        channelWedge.setChangedValueProp("Done-for-you 7-day diagnostic & concierge onboarding wedge for " + currentTarget + " before full platform commitment");
+        channelWedge.setUnresolvedQuestion("Will " + currentTarget + " commit to a 1-week concierge diagnostic before adopting self-serve software?");
+        channelWedge.setIntendedExperiment("Offer a 7-day concierge diagnostic via direct LinkedIn/community outreach to 10 prospects (success >= 3 booked audits)");
+        channelWedge.setStatus("suggested");
+        channelWedge.setVerdict("test_demand");
+        channelWedge.setConfidence(25);
+        generated.add(channelWedge);
+
+        // Branch 4 (Optional): Adjacent Segment Pivot when contradictory evidence points to an adjacent vertical
+        boolean includeAdjacent = !contradictoryEvidence.isEmpty()
+                || (topObjectionLabel != null && Set.of("wrong_person", "objection", "negative").contains(topObjectionLabel))
+                || (project.getReplySynthesis() != null && !project.getReplySynthesis().isBlank())
+                || failedExperiment;
+        if (includeAdjacent) {
+            String adjacentTarget = "Mid-market B2B service & agency teams adjacent to " + currentTarget;
+            Branch adjacent = new Branch();
+            adjacent.setId(IdGenerator.newId());
+            adjacent.setCreatedAt(Instant.now());
+            adjacent.setProjectId(project.getId());
+            adjacent.setParentBranchId(parentBranchId);
+            adjacent.setPivotType("adjacent_segment");
+            adjacent.setName("Adjacent Segment: Service & Agency Teams");
+            adjacent.setReason("Contradictory evidence suggests current segment lacks urgency; testing adjacent vertical with recurring client delivery pain.");
+            adjacent.setAssumptionsChanged(List.of("market_segment", "distribution_channel"));
+            adjacent.setChangedTargetCustomer(adjacentTarget);
+            adjacent.setChangedValueProp("Repeatable client-delivery & validation workflow built for " + adjacentTarget);
+            adjacent.setUnresolvedQuestion("Does the adjacent segment have higher willingness-to-pay and faster sales cycles than " + currentTarget + "?");
+            adjacent.setIntendedExperiment("Run a 10-prospect outreach batch + landing page variant targeting " + adjacentTarget + " (success >= 2 pilot commitments)");
+            adjacent.setStatus("suggested");
+            adjacent.setVerdict("test_demand");
+            adjacent.setConfidence(25);
+            generated.add(adjacent);
+        }
+
+        for (Branch candidate : generated) {
+            branchRepository.save(candidate);
+        }
+        addTimelineEvent(project.getId(), "Pivot branches suggested",
+                "Generated " + generated.size() + " candidate pivot directions after low validation signal (" + signalContext + ").", "branch");
+    }
+
+    private String inferExperimentType(String intendedExperiment, String pivotType) {
+        String combined = (firstNonBlank(intendedExperiment, "") + " " + firstNonBlank(pivotType, "")).toLowerCase(Locale.ROOT);
+        if (combined.contains("landing") || combined.contains("headline") || combined.contains("cta")) {
+            return "landing_page";
+        }
+        if (combined.contains("interview") || combined.contains("discovery") || combined.contains("audit")) {
+            return "interview";
+        }
+        return "outreach";
+    }
+
+    private String deriveLandingHeadline(Branch b, Project project) {
+        String valueProp = firstNonBlank(b.getChangedValueProp(), project.getOriginalIdea(), b.getName());
+        if (valueProp.length() <= 80) return valueProp;
+        return valueProp.substring(0, 77).trim() + "...";
     }
 
     private void requireRecordedExperimentEvidence(String projectId) {
@@ -1005,7 +1335,8 @@ public class ProjectService {
 
     public BusinessProjectDto recordCampaignReplies(String userId, String projectId, String campaignId, List<ReplyReq> replies) {
         Project project = getProjectOutreachService().recordCampaignReplies(userId, projectId, campaignId, replies);
-        return toDto(project);
+        maybeGeneratePivotBranches(project, "outreach_replies", null);
+        return toDto(projectRepository.save(project));
     }
 
     public void recordInboundReply(String projectId, String campaignId, ReplyReq reply) {
@@ -1017,7 +1348,8 @@ public class ProjectService {
     public BusinessProjectDto synthesizeReplies(String userId, String projectId) {
         Project project = getReplySynthesisService().synthesizeReplies(
                 userId, projectId, replyAiKey, replyAiModel, replyAiUrl, outreachEnabled, aiCallBudgetService);
-        return toDto(project);
+        maybeGeneratePivotBranches(project, "reply_synthesis", null);
+        return toDto(projectRepository.save(project));
     }
 
     // ==========================================
@@ -1137,6 +1469,7 @@ public class ProjectService {
         landingPageRepository.save(page);
 
         evaluateAndApplyVerdict(project);
+        maybeGeneratePivotBranches(project, "landing_page_metrics", null);
         recordAudit(userId, projectId, "LANDING_METRICS_RECORDED");
         return toDto(projectRepository.save(project));
     }
@@ -1263,6 +1596,7 @@ public class ProjectService {
                 }
 
                 evaluateAndApplyVerdict(project);
+                maybeGeneratePivotBranches(project, "landing_page_conversion", null);
                 projectRepository.save(project);
             });
         recordAudit(null, p.getProjectId(), "PUBLIC_CONVERSION_RECORDED");
@@ -2333,7 +2667,8 @@ public class ProjectService {
                 b.getVerdict(),
                 b.getStatus(),
                 b.getConfidence(),
-                b.getCreatedAt() != null ? b.getCreatedAt().toString() : Instant.now().toString()
+                b.getCreatedAt() != null ? b.getCreatedAt().toString() : Instant.now().toString(),
+                b.getPivotType()
         );
     }
 

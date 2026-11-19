@@ -546,6 +546,7 @@ export function App() {
               onCreatePivotBranch={() => createPivotDraft(activeProject)}
               onUpdateBranch={projectsApi.updateBranch}
               onUpdateBranchStatus={projectsApi.updateBranchStatus}
+              onSelectBranch={projectsApi.selectBranch}
               onPromoteBranch={projectsApi.promoteBranch}
               onCreateProspect={projectsApi.createProspect}
               onDiscoverProspects={projectsApi.discoverProspects}
