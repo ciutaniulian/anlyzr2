@@ -212,13 +212,25 @@ jobs:
           python3 -m pip install --break-system-packages --no-cache-dir cfn-lint
           cfn-lint infra/*.yml
 
+      - name: Setup Java 21 and populate Maven cache for Trivy
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+
+      - name: Resolve Maven dependencies and parent POMs into local cache
+        working-directory: backend
+        run: mvn -B -q dependency:go-offline || mvn -B -q dependency:resolve-plugins dependency:resolve
+
       - name: Vulnerability and misconfig scan (Trivy)
         run: |
-          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
+          mkdir -p "$HOME/.cache/trivy" "$HOME/.m2"
+          docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
             fs /repo/package-lock.json --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
-          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
-            fs --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed /repo/backend/pom.xml
-          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
+          docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" -v "$HOME/.m2:/root/.m2:ro" aquasec/trivy:latest \
+            fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed /repo/backend/pom.xml
+          docker run --rm -v "${{ github.workspace }}:/repo" -v "$HOME/.cache/trivy:/root/.cache/trivy" aquasec/trivy:latest \
             config /repo --skip-dirs .agents,graphify-out --severity HIGH,CRITICAL --exit-code 1
 
       - name: OWASP Top 10 SAST (Semgrep)
