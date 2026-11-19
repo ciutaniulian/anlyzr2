@@ -464,7 +464,8 @@ Resources:
       ImageId: !Ref AmiId
       IamInstanceProfile: !Ref InstanceProfile
       CreditSpecification:
-        CpuCredits: standard
+        CPUCredits: standard
+      PropagateTagsToVolumeOnCreation: true
       NetworkInterfaces:
         - DeviceIndex: "0"
           SubnetId: !Ref SubnetId
@@ -485,15 +486,6 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub "${EnvironmentName}-instance"
-        - Key: Application
-          Value: anlyzr
-        - Key: Environment
-          Value: !Ref EnvironmentName
-        - Key: Owner
-          Value: !Ref OwnerTag
-        - Key: CostCenter
-          Value: !Ref CostCenterTag
-      VolumeTags:
         - Key: Application
           Value: anlyzr
         - Key: Environment
