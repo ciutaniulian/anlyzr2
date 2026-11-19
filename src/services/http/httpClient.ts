@@ -54,7 +54,7 @@ export function setStoredSession(session: { token: string; refreshToken?: string
 }
 
 function expireSession(token: string | null): void {
-  if (getStoredToken() !== token) return;
+  if (!token || getStoredToken() !== token) return;
   setStoredToken(null);
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
 }

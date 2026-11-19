@@ -591,7 +591,30 @@ public class ProjectDtos {
             int confidence,
             String createdAt,
             String pivotType
-    ) {}
+    ) {
+        public BranchDto(
+                String id,
+                String projectId,
+                String parentBranchId,
+                String supportingExperimentId,
+                String supportingEvidenceId,
+                String name,
+                String reason,
+                List<String> assumptionsChanged,
+                String changedTargetCustomer,
+                String changedValueProposition,
+                String unresolvedQuestion,
+                String intendedExperiment,
+                String verdict,
+                String status,
+                int confidence,
+                String createdAt
+        ) {
+            this(id, projectId, parentBranchId, supportingExperimentId, supportingEvidenceId, name, reason,
+                    assumptionsChanged, changedTargetCustomer, changedValueProposition, unresolvedQuestion,
+                    intendedExperiment, verdict, status, confidence, createdAt, null);
+        }
+    }
 
     public record AutonomousRunDto(
             String id,
