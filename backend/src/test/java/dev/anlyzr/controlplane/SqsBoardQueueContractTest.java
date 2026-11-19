@@ -74,6 +74,9 @@ class SqsBoardQueueContractTest {
         when(worker.processRun("broken")).thenThrow(new IllegalStateException("DB unavailable"));
         when(worker.processRun("good")).thenReturn(true);
         new SqsBoardQueueConsumer("queue", sqs, worker).poll();
+        var receiveCaptor = org.mockito.ArgumentCaptor.forClass(software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest.class);
+        verify(sqs).receiveMessage(receiveCaptor.capture());
+        assertThat(receiveCaptor.getValue().waitTimeSeconds()).isEqualTo(20);
         verify(sqs).deleteMessage(argThat((software.amazon.awssdk.services.sqs.model.DeleteMessageRequest request) ->
                 "good-receipt".equals(request.receiptHandle())));
     }

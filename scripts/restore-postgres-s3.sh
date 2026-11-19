@@ -5,7 +5,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/aws-compose.sh"
 BACKUP_BUCKET=$(backup_bucket)
 : "${BACKUP_BUCKET:?Set BACKUP_S3_BUCKET in deployment.env}"
-AWS_REGION="${AWS_REGION:-us-east-1}"
+AWS_REGION="${AWS_REGION:-eu-central-1}"
 DB_USER="${POSTGRES_USER:-anlyzr}"
 DB_NAME="${POSTGRES_DB:-anlyzr}"
 MODE="${2:-verify}"

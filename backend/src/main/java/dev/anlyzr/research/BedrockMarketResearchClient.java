@@ -40,16 +40,44 @@ public class BedrockMarketResearchClient {
     private final ObjectMapper json;
     private final Environment environment;
     private final Transport transport;
+    private final DefaultCredentialsProvider credentialsProvider;
+    private final HttpClient httpClient;
 
     @Autowired
     public BedrockMarketResearchClient(ObjectMapper json, Environment environment) {
-        this(json, environment, BedrockMarketResearchClient::postSigned);
+        this.json = json;
+        this.environment = environment;
+        this.credentialsProvider = DefaultCredentialsProvider.create();
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+        this.transport = this::postSigned;
     }
 
     BedrockMarketResearchClient(ObjectMapper json, Environment environment, Transport transport) {
         this.json = json;
         this.environment = environment;
+        this.credentialsProvider = DefaultCredentialsProvider.create();
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
         this.transport = transport;
+    }
+
+    DefaultCredentialsProvider getCredentialsProvider() {
+        return credentialsProvider;
+    }
+
+    HttpClient getHttpClient() {
+        return httpClient;
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void close() {
+        credentialsProvider.close();
+        httpClient.close();
     }
 
     public boolean isSelected() {
@@ -153,25 +181,20 @@ public class BedrockMarketResearchClient {
         } catch (IllegalArgumentException ex) { return false; }
     }
 
-    private static String postSigned(URI endpoint, String region, String body) throws Exception {
+    private String postSigned(URI endpoint, String region, String body) throws Exception {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         SdkHttpFullRequest unsigned = SdkHttpFullRequest.builder().uri(endpoint).method(SdkHttpMethod.POST)
                 .putHeader("Content-Type", "application/json")
                 .contentStreamProvider(() -> new ByteArrayInputStream(bytes)).build();
-        SdkHttpFullRequest signed;
-        try (DefaultCredentialsProvider credentials = DefaultCredentialsProvider.create()) {
-            signed = Aws4Signer.create().sign(unsigned, Aws4SignerParams.builder()
-                    .signingName("bedrock-mantle").signingRegion(Region.of(region))
-                    .awsCredentials(credentials.resolveCredentials()).build());
-        }
+        SdkHttpFullRequest signed = Aws4Signer.create().sign(unsigned, Aws4SignerParams.builder()
+                .signingName("bedrock-mantle").signingRegion(Region.of(region))
+                .awsCredentials(credentialsProvider.resolveCredentials()).build());
         HttpRequest.Builder request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(90));
         signed.headers().forEach((name, values) -> {
             if (!Set.of("host", "content-length").contains(name.toLowerCase(Locale.ROOT)))
                 values.forEach(value -> request.header(name, value));
         });
-        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-                .followRedirects(HttpClient.Redirect.NEVER).build();
-        HttpResponse<InputStream> response = client.send(
+        HttpResponse<InputStream> response = httpClient.send(
                 request.POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(),
                 info -> HttpResponse.BodySubscribers.ofInputStream());
         if (response.statusCode() / 100 != 2)

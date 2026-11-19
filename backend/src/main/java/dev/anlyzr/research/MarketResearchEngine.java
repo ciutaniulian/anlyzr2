@@ -27,6 +27,19 @@ public class MarketResearchEngine {
     private final EvidenceRepository evidenceRepository;
     private final HypothesisRepository hypothesisRepository;
     private final HypothesisEvidenceLinkRepository linkRepository;
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionTemplate(org.springframework.transaction.support.TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    private ExecutionResult inTransaction(java.util.function.Supplier<ExecutionResult> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
 
     public record ExecutionResult(
             String provider,
@@ -71,7 +84,7 @@ public class MarketResearchEngine {
         this.linkRepository = linkRepository;
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ExecutionResult executeResearch(Project project, ResearchRequestDto request) {
         String requestedProvider = request != null && request.provider() != null ? request.provider().toLowerCase().trim() : "auto";
         String focus = researchFocus(project, request != null ? request.focus() : null);
@@ -80,7 +93,7 @@ public class MarketResearchEngine {
 
         boolean forceSimulation = Set.of("simulated", "simulation", "synthetic").contains(requestedProvider);
         if (forceSimulation) {
-            return executeSimulatedFallback(project, focus);
+            return inTransaction(() -> executeSimulatedFallback(project, focus));
         }
 
         boolean useBedrock = "bedrock".equals(requestedProvider) ||
@@ -103,7 +116,8 @@ public class MarketResearchEngine {
             }
             if (response.isPresent() && response.get().results() != null
                     && response.get().results().stream().anyMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
-                return ingestBedrockSearchResults(project, response.get());
+                BedrockMarketResearchClient.ResearchResponse confirmed = response.get();
+                return inTransaction(() -> ingestBedrockSearchResults(project, confirmed));
             }
             if (tavilySearchClient == null || !tavilySearchClient.isConfigured()) {
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -126,7 +140,8 @@ public class MarketResearchEngine {
             }
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Live market research returned no usable sources; no evidence was added");
         }
-        return ingestLiveSearchResults(project, responseOpt.get());
+        TavilySearchDto.SearchResponse confirmedLive = responseOpt.get();
+        return inTransaction(() -> ingestLiveSearchResults(project, confirmedLive));
     }
 
     private ExecutionResult ingestBedrockSearchResults(Project project, BedrockMarketResearchClient.ResearchResponse response) {

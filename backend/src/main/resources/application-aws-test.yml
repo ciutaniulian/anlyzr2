@@ -39,7 +39,7 @@ anlyzr:
     bedrock:
       model: ${ANLYZR_BOARD_BEDROCK_MODEL:eu.amazon.nova-lite-v1:0}
       fallback-models: ${ANLYZR_BOARD_BEDROCK_FALLBACK_MODELS:eu.amazon.nova-micro-v1:0}
-      region: ${AWS_REGION:us-east-1}
+      region: ${AWS_REGION:eu-central-1}
       max-tokens: ${ANLYZR_BOARD_BEDROCK_MAX_TOKENS:4096}
       temperature: ${ANLYZR_BOARD_BEDROCK_TEMPERATURE:0.2}
     limits:

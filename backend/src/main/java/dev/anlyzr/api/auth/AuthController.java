@@ -184,8 +184,13 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<LogoutResponse> logout() {
-        // Stateless JWT — client discards token
+    public ResponseEntity<LogoutResponse> logout(@AuthenticationPrincipal AuthenticatedUser principal) {
+        if (principal != null && principal.userId() != null) {
+            userRepository.findById(principal.userId()).ifPresent(user -> {
+                user.setSessionVersion(user.getSessionVersion() + 1);
+                userRepository.saveAndFlush(user);
+            });
+        }
         return ResponseEntity.ok(new LogoutResponse(true));
     }
 

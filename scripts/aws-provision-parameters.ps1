@@ -1,5 +1,5 @@
 <# Initializes missing secrets only. Existing database/JWT secrets are never rotated. #>
-param([string]$Prefix = '/anlyzr/test', [string]$Region = 'us-east-1')
+param([string]$Prefix = '/anlyzr/test', [string]$Region = $(if ($env:AWS_REGION) { $env:AWS_REGION } else { 'eu-central-1' }))
 $ErrorActionPreference = 'Stop'
 function Ensure-Parameter([string]$Name, [scriptblock]$Factory) {
     $prevEap = $ErrorActionPreference

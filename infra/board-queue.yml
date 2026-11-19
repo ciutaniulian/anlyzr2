@@ -9,6 +9,16 @@ Parameters:
     Type: String
     Description: Existing application task role that publishes and consumes board wakeups.
     AllowedPattern: '[a-zA-Z0-9_+=,.@-]{1,64}'
+  EnvironmentName:
+    Type: String
+    Default: anlyzr-test
+    AllowedPattern: '[a-z][a-z0-9-]{2,24}'
+  OwnerTag:
+    Type: String
+    Default: anlyzr-operator
+  CostCenterTag:
+    Type: String
+    Default: product-validation
 Resources:
   DeadLetterQueue:
     Type: AWS::SQS::Queue
@@ -16,17 +26,35 @@ Resources:
       QueueName: !Sub '${NamePrefix}-dead-letter'
       SqsManagedSseEnabled: true
       MessageRetentionPeriod: 1209600
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
   BoardQueue:
     Type: AWS::SQS::Queue
     Properties:
       QueueName: !Sub '${NamePrefix}-work'
       SqsManagedSseEnabled: true
       VisibilityTimeout: 600
-      ReceiveMessageWaitTimeSeconds: 1
+      ReceiveMessageWaitTimeSeconds: 20
       MessageRetentionPeriod: 345600
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
         maxReceiveCount: 5
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
   TlsOnly:
     Type: AWS::SQS::QueuePolicy
     Properties:

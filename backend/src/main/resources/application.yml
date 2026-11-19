@@ -10,6 +10,7 @@ spring:
 
 server:
   port: 8080
+  shutdown: graceful
   forward-headers-strategy: framework
   error:
     include-message: never
@@ -53,7 +54,7 @@ anlyzr:
     bedrock:
       model: ${ANLYZR_BOARD_BEDROCK_MODEL:eu.amazon.nova-lite-v1:0}
       fallback-models: ${ANLYZR_BOARD_BEDROCK_FALLBACK_MODELS:eu.amazon.nova-micro-v1:0}
-      region: ${AWS_REGION:us-east-1}
+      region: ${AWS_REGION:eu-central-1}
       max-tokens: ${ANLYZR_BOARD_BEDROCK_MAX_TOKENS:4096}
       temperature: ${ANLYZR_BOARD_BEDROCK_TEMPERATURE:0.2}
       max-response-bytes: ${ANLYZR_BOARD_BEDROCK_MAX_RESPONSE_BYTES:100000}
@@ -65,7 +66,7 @@ anlyzr:
     sqs:
       enabled: ${ANLYZR_BOARD_SQS_ENABLED:false}
       queue-url: ${ANLYZR_BOARD_SQS_QUEUE_URL:}
-      region: ${AWS_REGION:us-east-1}
+      region: ${AWS_REGION:eu-central-1}
     cost:
       input-micros-per-million: ${ANLYZR_BOARD_INPUT_MICROS_PER_MILLION:0}
       output-micros-per-million: ${ANLYZR_BOARD_OUTPUT_MICROS_PER_MILLION:0}

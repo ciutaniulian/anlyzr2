@@ -6,7 +6,7 @@ Acesta este traseul recomandat pentru proprietar și câțiva invitați: o singu
 
 ## 1. Buget înainte de resurse
 
-Regiunea inițială este `us-east-1`. Verificați în cont expirarea și serviciile acoperite de cei 100 USD, resursele existente, accesul la modelele alese și prețurile regionale. În AWS Pricing Calculator introduceți:
+Regiunea standardizată este `eu-central-1` (cu cercetarea web Bedrock Mantle rutată spre `us-east-1`, unde serviciul Mantle este disponibil). Verificați în cont expirarea și serviciile acoperite de cei 100 USD, resursele existente, accesul la modelele alese și prețurile regionale. În AWS Pricing Calculator introduceți:
 
 - 730 ore EC2 `t4g.medium` (2 vCPU, 4 GB), inclusiv eventualele credite CPU Unlimited;
 - 30 GB EBS gp3 și un IPv4 public facturat separat;
@@ -31,7 +31,7 @@ Punct de pornire: `infra/ssm-tester-policy.example.json`, cu contul și instanț
 Pe calculatorul fiecărui tester:
 ```powershell
 aws sso login --profile anlyzr-tester
-aws ssm start-session --target i-REPLACE --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["80"],"localPortNumber":["8088"]}' --region us-east-1 --profile anlyzr-tester
+aws ssm start-session --target i-REPLACE --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["80"],"localPortNumber":["8088"]}' --region eu-central-1 --profile anlyzr-tester
 ```
 
 Păstrați sesiunea deschisă; accesați `http://localhost:8088`. HTTP există numai pe loopback și în tunelul SSM criptat și autentificat, nu pe internetul public. Nu adăugați reguli inbound pentru a-l „repara”. Nu partajați portul local pe rețea. Testați că pluginul/MCP acceptă explicit originul local de încredere și SSE; folosiți endpointurile afișate/documentate de plugin, nu inventați rute. Orice client cloud care nu poate accesa calculatorul testerului prin loopback nu este compatibil cu acest traseu; nu există încă un URL SaaS public.
@@ -40,17 +40,18 @@ Păstrați sesiunea deschisă; accesați `http://localhost:8088`. HTTP există n
 
 Template-ul `infra/cloudformation-ec2-test.yml` este unica sursă a politicilor IAM. Rolul instanței folosește credențiale temporare pentru:
 
-- modelul board Claude Haiku și profilul său de inferență;
+- profilurile de inferență regionale Amazon Nova Lite și Nova Micro (`us.amazon.nova-*` sau `eu.amazon.nova-*` prin `RegionMap`);
 - cercetare `openai.gpt-5.4` prin Bedrock Mantle, cu condiție de model;
 - căutare și fetch din cache AWS; accesul web extern este interzis explicit;
 - numai parametrii `/anlyzr/test/*`, decriptare KMS prin SSM și contextul acelor parametri;
-- backupurile și artefactele din bucketul acestui stack; pull din cele două repository-uri ECR.
+- backupurile și artefactele din bucketul acestui stack; numai pull (`ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability`) din cele două repository-uri ECR;
+- publicare metrici operaționale (`Anlyzr/Operations`), alerte SNS și loguri CloudWatch cu retenție 30 zile.
 
 Compatibilitatea model/regiune/API și politica de proiect Mantle trebuie confirmate cu un apel mic autorizat. Nu există o cheie OpenAI sau o cheie Bedrock permanentă.
 
 Inițializați parametrii de pe calculatorul proprietarului:
 ```powershell
-.\scripts\aws-provision-parameters.ps1 -Prefix /anlyzr/test -Region us-east-1
+.\scripts\aws-provision-parameters.ps1 -Prefix /anlyzr/test -Region eu-central-1
 ```
 Scriptul creează doar secretele lipsă, refuză erorile AWS și nu suprascrie parolele existente. Rotația DB necesită o procedură separată cu schimbarea parolei în PostgreSQL, nu rerularea inițializării.
 
@@ -65,31 +66,31 @@ Comenzile acestei secțiuni creează resurse sau stochează date taxabile. Nu au
 Alegeți un VPC și un subnet public cu rută la Internet Gateway. Instanța primește IPv4 public pentru conexiuni outbound; SG-ul rămâne fără inbound. Nu este nevoie de NAT Gateway.
 
 ```powershell
-aws cloudformation create-stack --stack-name anlyzr-test --template-body file://infra/cloudformation-ec2-test.yml --parameters ParameterKey=VpcId,ParameterValue=vpc-REPLACE ParameterKey=SubnetId,ParameterValue=subnet-REPLACE --capabilities CAPABILITY_IAM --region us-east-1
-aws cloudformation wait stack-create-complete --stack-name anlyzr-test --region us-east-1
-aws cloudformation describe-stacks --stack-name anlyzr-test --region us-east-1 --query 'Stacks[0].Outputs'
+aws cloudformation create-stack --stack-name anlyzr-test --template-body file://infra/cloudformation-ec2-test.yml --parameters ParameterKey=VpcId,ParameterValue=vpc-REPLACE ParameterKey=SubnetId,ParameterValue=subnet-REPLACE --capabilities CAPABILITY_IAM --region eu-central-1
+aws cloudformation wait stack-create-complete --stack-name anlyzr-test --region eu-central-1
+aws cloudformation describe-stacks --stack-name anlyzr-test --region eu-central-1 --query 'Stacks[0].Outputs'
 ```
 
 Rolul nu are nume IAM explicit, deci CAPABILITY_IAM este suficient. Template-ul acceptă doar ARM64; AMI-ul și imaginile trebuie să se potrivească. ECR-urile și bucketul sunt create de stack. Notați outputurile instanță, bucket și URI-uri ECR.
 
 Folosiți un tag nou, imutabil, la fiecare release:
 ```powershell
-.\scripts\aws-build-push.ps1 -BackendRepository ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/anlyzr-test-backend -FrontendRepository ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/anlyzr-test-frontend -Tag test-RELEASE
+.\scripts\aws-build-push.ps1 -BackendRepository ACCOUNT.dkr.ecr.eu-central-1.amazonaws.com/anlyzr-test-backend -FrontendRepository ACCOUNT.dkr.ecr.eu-central-1.amazonaws.com/anlyzr-test-frontend -Tag test-RELEASE
 ```
 Scriptul construiește și publică explicit `linux/arm64`. Revizuiți scanarea imaginilor; nu publicați imagini cu secrete.
 
 Transferați numai artefactele de deployment, fără checkoutul privat, secrete sau builduri locale:
 ```powershell
 tar -czf anlyzr-deployment.tgz docker-compose.aws-test.yml scripts/aws-compose.sh scripts/aws-deploy.sh scripts/aws-fetch-secrets.sh scripts/aws-render-env.py scripts/aws-metadata-firewall.sh scripts/aws-check-metadata-isolation.sh scripts/aws-install-host-services.sh scripts/aws-pause-ai.sh scripts/backup-postgres-s3.sh scripts/restore-postgres-s3.sh scripts/create-test-user.sh scripts/teardown-aws-test.sh
-aws s3 cp anlyzr-deployment.tgz s3://BUCKET-OUTPUT/artifacts/anlyzr-deployment.tgz --sse AES256 --region us-east-1
-aws ssm start-session --target i-REPLACE --region us-east-1
+aws s3 cp anlyzr-deployment.tgz s3://BUCKET-OUTPUT/artifacts/anlyzr-deployment.tgz --sse AES256 --region eu-central-1
+aws ssm start-session --target i-REPLACE --region eu-central-1
 ```
 
 În sesiunea administrativă EC2 (numai proprietarul):
 ```bash
 sudo cloud-init status --wait
 sudo -i
-aws s3 cp s3://BUCKET-OUTPUT/artifacts/anlyzr-deployment.tgz /tmp/anlyzr-deployment.tgz --region us-east-1
+aws s3 cp s3://BUCKET-OUTPUT/artifacts/anlyzr-deployment.tgz /tmp/anlyzr-deployment.tgz --region eu-central-1
 tar -xzf /tmp/anlyzr-deployment.tgz -C /opt/anlyzr
 # deployment.env conține numai setări fără secrete. Înlocuiți REPLACE_TAG cu tagul publicat.
 sed -i 's/REPLACE_TAG/test-RELEASE/g' /opt/anlyzr/deployment.env
@@ -135,7 +136,7 @@ FROM ai_call_usage GROUP BY provider, model, status, usage_known;
 
 ## 6. Backup, restaurare și dezafectare
 
-Timerul systemd execută backup la șase ore, cu EnvironmentFile explicit; nu depinde de mediul cron. `pg_dump -Fc` creează o arhivă coerentă, încărcată TLS în S3 cu AES256 și metadată SHA256. Bucketul este privat, fără acces HTTP, cu retenție 14 zile pentru backupuri. Verificați periodic `journalctl -u anlyzr-backup.service`; backupul eșuat nu reprezintă protecție.
+Timerul systemd execută backup la șase ore, cu EnvironmentFile explicit; nu depinde de mediul cron. `pg_dump -Fc` creează o arhivă coerentă, încărcată TLS în S3 cu AES256 și metadată SHA256, și publică metrica `BackupSuccess` în CloudWatch (`Anlyzr/Operations`) plus alertă SNS la eșec. Bucketul este privat, fără acces HTTP, cu Versioning și Object Lock (Governance 30 zile) și retenție 30 zile pentru backupuri. Verificați periodic `journalctl -u anlyzr-backup.service`; backupul eșuat nu reprezintă protecție.
 
 ```bash
 systemctl start anlyzr-backup.service

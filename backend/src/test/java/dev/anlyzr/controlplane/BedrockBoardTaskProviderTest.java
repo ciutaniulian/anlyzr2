@@ -410,4 +410,27 @@ class BedrockBoardTaskProviderTest {
                 .contains("\"arguments\":[{\"kind\":\"attack\" | \"defense\" | \"unknown\" | \"verdict\"")
                 .contains("Each item in arguments must use kind strictly equal to \"attack\", \"defense\", \"unknown\", or \"verdict\".");
     }
+
+    @Test
+    void rejectsGeographicInferenceProfilePrefixMismatchOnStartupValidation() {
+        BedrockBoardTaskProvider provider = new BedrockBoardTaskProvider(json, mock(BedrockRuntimeClient.class));
+        provider.setRegion("us-east-1");
+        provider.setModel("eu.amazon.nova-lite-v1:0");
+        provider.setFallbackModels("us.amazon.nova-micro-v1:0");
+
+        assertThatThrownBy(provider::validateRegionModelAlignment)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("EU inference profile 'eu.amazon.nova-lite-v1:0' cannot be invoked in US region 'us-east-1'");
+
+        provider.setRegion("eu-central-1");
+        provider.setModel("eu.amazon.nova-lite-v1:0");
+        provider.setFallbackModels("us.amazon.nova-micro-v1:0");
+
+        assertThatThrownBy(provider::validateRegionModelAlignment)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("US inference profile 'us.amazon.nova-micro-v1:0' cannot be invoked in EU region 'eu-central-1'");
+
+        provider.setFallbackModels("eu.amazon.nova-micro-v1:0");
+        provider.validateRegionModelAlignment();
+    }
 }

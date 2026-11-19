@@ -1,26 +1,37 @@
 package dev.anlyzr.api.customdomain;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.anlyzr.domain.customdomain.CustomDomain;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 @Component
 public class HostDomainRoutingFilter extends OncePerRequestFilter {
 
     private final CustomDomainService customDomainService;
+    private final ObjectMapper objectMapper;
 
     public HostDomainRoutingFilter(CustomDomainService customDomainService) {
+        this(customDomainService, new ObjectMapper());
+    }
+
+    @Autowired
+    public HostDomainRoutingFilter(CustomDomainService customDomainService, ObjectMapper objectMapper) {
         this.customDomainService = customDomainService;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
     }
 
     @Override
@@ -47,7 +58,11 @@ public class HostDomainRoutingFilter extends OncePerRequestFilter {
         if (domainOpt.isEmpty()) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write("{\"error\":\"Domain is not connected to an active Anlyzr landing page\",\"domain\":\"" + domain + "\",\"status\":\"unlinked\"}");
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("error", "Domain is not connected to an active Anlyzr landing page");
+            payload.put("domain", domain);
+            payload.put("status", "unlinked");
+            response.getWriter().write(objectMapper.writeValueAsString(payload));
             return;
         }
 
@@ -61,7 +76,7 @@ public class HostDomainRoutingFilter extends OncePerRequestFilter {
         if (!uri.startsWith("/api/public/") && !uri.equals("/") && !uri.startsWith("/assets/") && !uri.equals("/favicon.ico")) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write("{\"error\":\"Endpoint not accessible on custom domain\"}");
+            response.getWriter().write(objectMapper.writeValueAsString(Map.of("error", "Endpoint not accessible on custom domain")));
             return;
         }
 

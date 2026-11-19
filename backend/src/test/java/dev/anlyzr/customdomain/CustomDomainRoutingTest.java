@@ -439,4 +439,21 @@ public class CustomDomainRoutingTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectName").value(projectDto.name()));
     }
+
+    @Test
+    @DisplayName("9. Unlinked Host header with JSON special characters is safely serialized via Jackson ObjectMapper")
+    void testUnlinkedHostHeaderJsonEscaping() throws Exception {
+        String maliciousHost = "evil\"inject.brand.com";
+
+        String responseBody = mockMvc.perform(get("/api/public/custom-domain/resolve")
+                        .header("Host", maliciousHost))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("unlinked"))
+                .andExpect(jsonPath("$.domain").value(maliciousHost))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(objectMapper.readTree(responseBody).path("domain").asText()).isEqualTo(maliciousHost);
+    }
 }

@@ -121,4 +121,29 @@ class AuthSecurityIntegrationTest {
         assertThat(counts.getOrDefault(201, 0)).isEqualTo(1);
         assertThat(counts.getOrDefault(409, 0)).isEqualTo(concurrency - 1);
     }
+
+    @Test
+    void logoutIncrementsSessionVersionAndRevokesIssuedJwtImmediately() {
+        String email = "logout." + System.nanoTime() + "@anlyzr.dev";
+        ResponseEntity<AuthResponse> registered = restTemplate.postForEntity(
+                "/api/auth/register", new RegisterRequest("Founder", email, "password123"), AuthResponse.class);
+        assertThat(registered.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String token = registered.getBody().token();
+
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth(token);
+        org.springframework.http.HttpEntity<Void> entity = new org.springframework.http.HttpEntity<>(headers);
+
+        ResponseEntity<String> beforeLogout = restTemplate.exchange(
+                "/api/auth/session", org.springframework.http.HttpMethod.GET, entity, String.class);
+        assertThat(beforeLogout.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> logoutRes = restTemplate.exchange(
+                "/api/auth/logout", org.springframework.http.HttpMethod.POST, entity, String.class);
+        assertThat(logoutRes.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> afterLogout = restTemplate.exchange(
+                "/api/auth/session", org.springframework.http.HttpMethod.GET, entity, String.class);
+        assertThat(afterLogout.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
 }

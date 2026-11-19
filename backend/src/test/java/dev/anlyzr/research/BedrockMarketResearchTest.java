@@ -95,4 +95,11 @@ class BedrockMarketResearchTest {
         assertThatThrownBy(() -> client.parseResponse("q", RESPONSE.replace("\"status\":\"completed\"", "\"status\":\"incomplete\"")))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test void reusesSingletonHttpClientAndCredentialsProviderAndClosesCleanly() {
+        var client = new BedrockMarketResearchClient(json, env());
+        assertThat(client.getHttpClient()).isNotNull().isSameAs(client.getHttpClient());
+        assertThat(client.getCredentialsProvider()).isNotNull().isSameAs(client.getCredentialsProvider());
+        assertThatCode(client::close).doesNotThrowAnyException();
+    }
 }

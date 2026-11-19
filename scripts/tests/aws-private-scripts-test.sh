@@ -47,6 +47,12 @@ aws() {
     local prev='' key='' arg
     for arg in "$@"; do [ "$prev" != --key ] || key="$arg"; prev="$arg"; done
     cat "$MOCK_REMOTE/$key.sha"
+  elif [ "$1 $2" = 'cloudwatch put-metric-data' ]; then
+    local prev='' val='' arg
+    for arg in "$@"; do [ "$prev" != --value ] || val="$arg"; prev="$arg"; done
+    printf '%s\n' "$val" >> "$APP_DIR/metrics.log"
+  elif [ "$1 $2" = 'sns publish' ]; then
+    printf 'sns-alert\n' >> "$APP_DIR/alerts.log"
   else return 92; fi
 }
 export -f docker aws
@@ -70,6 +76,7 @@ INSERT INTO projects (id, user_id, name, original_idea, target_customer)
 SELECT 'seed-project', id, 'Seed project', 'Preserve this original idea', 'Test founders' FROM users;
 SQL
 bash "$ROOT/scripts/backup-postgres-s3.sh"
+[ "$(tail -n 1 "$APP_DIR/metrics.log")" = 1 ]
 KEY=$(basename "$(find "$MOCK_REMOTE/backups" -name '*.dump' | head -n 1)")
 bash "$ROOT/scripts/restore-postgres-s3.sh" "backups/$KEY" verify
 [ "$(psql -At -U test -d test -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'anlyzr_verify_%'")" = 0 ]

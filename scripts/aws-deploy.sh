@@ -10,8 +10,9 @@ bash "$SCRIPT_DIR/aws-fetch-secrets.sh"
 REGISTRY=$(compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["backend"]["image"].split("/")[0])')
 [[ "$REGISTRY" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$ ]] ||
   { echo 'Use private ECR image references in deployment.env.' >&2; exit 1; }
-aws ecr get-login-password --region "${AWS_REGION:-us-east-1}" |
+aws ecr get-login-password --region "${AWS_REGION:-eu-central-1}" |
   docker login --username AWS --password-stdin "$REGISTRY"
 compose pull
 # Recreate, rather than restart: new environment values must take effect.
 compose up -d --force-recreate --wait --wait-timeout 180
+docker image prune -f >/dev/null 2>&1 || true

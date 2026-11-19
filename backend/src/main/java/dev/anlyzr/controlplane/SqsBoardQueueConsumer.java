@@ -39,7 +39,7 @@ public class SqsBoardQueueConsumer {
     @Scheduled(fixedDelayString="${anlyzr.board.worker.poll-ms:5000}")
     public void poll() {
         for (Message message : sqs.receiveMessage(ReceiveMessageRequest.builder().queueUrl(queueUrl)
-                .waitTimeSeconds(1).maxNumberOfMessages(5).build()).messages()) {
+                .waitTimeSeconds(20).maxNumberOfMessages(5).build()).messages()) {
             try {
                 var body = json.readTree(message.body());
                 var run = body == null ? null : body.get("runId");

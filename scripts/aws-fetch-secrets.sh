@@ -4,7 +4,7 @@ umask 077
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 SSM_PREFIX="${SSM_PREFIX:-/anlyzr/test}"
 ENV_FILE="${ENV_FILE:-/opt/anlyzr/.env}"
-AWS_REGION="${AWS_REGION:-us-east-1}"
+AWS_REGION="${AWS_REGION:-eu-central-1}"
 mkdir -p "$(dirname -- "$ENV_FILE")"
 TMP_ENV=$(mktemp "${ENV_FILE}.XXXXXX")
 trap 'rm -f -- "$TMP_ENV"' EXIT

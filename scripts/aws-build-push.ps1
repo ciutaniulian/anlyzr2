@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$BackendRepository,
     [Parameter(Mandatory=$true)][string]$FrontendRepository,
     [Parameter(Mandatory=$true)][string]$Tag,
-    [string]$Region = 'us-east-1'
+    [string]$Region = $(if ($env:AWS_REGION) { $env:AWS_REGION } else { 'eu-central-1' })
 )
 $ErrorActionPreference = 'Stop'
 if ($Tag -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$') { throw 'Invalid immutable release tag.' }

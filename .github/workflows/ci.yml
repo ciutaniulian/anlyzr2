@@ -210,20 +210,31 @@ jobs:
       - name: Lint CloudFormation IaC
         run: |
           python3 -m pip install --break-system-packages --no-cache-dir cfn-lint
-          cfn-lint infra/cloudformation-ec2-test.yml
+          cfn-lint infra/*.yml
 
       - name: Vulnerability and misconfig scan (Trivy)
         run: |
           docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
             fs /repo/package-lock.json --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
-            config /repo --skip-dirs .agents,graphify-out --severity HIGH,CRITICAL --exit-code 0
+            fs --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed /repo/backend/pom.xml
+          docker run --rm -v "${{ github.workspace }}:/repo" aquasec/trivy:latest \
+            config /repo --skip-dirs .agents,graphify-out --severity HIGH,CRITICAL --exit-code 1
 
       - name: OWASP Top 10 SAST (Semgrep)
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" -w /src semgrep/semgrep \
-            semgrep scan --config p/owasp-top-ten --config p/java --config p/typescript --config p/react \
+            semgrep scan --error --config p/owasp-top-ten --config p/java --config p/typescript --config p/react \
             --exclude .agents --exclude tests --exclude graphify-out
+
+      - name: Operational AWS scripts test suite
+        run: |
+          CID=$(docker run -d --rm -e POSTGRES_USER=test -e POSTGRES_DB=test -e POSTGRES_HOST_AUTH_METHOD=trust \
+            --tmpfs /var/lib/postgresql/data -v "${{ github.workspace }}:/repo:ro" postgres:16-alpine)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          docker exec "$CID" sh -c 'for i in $(seq 1 30); do pg_isready -U test -d test >/dev/null 2>&1 && break; sleep 1; done'
+          docker exec "$CID" apk add --no-cache bash python3 py3-bcrypt >/dev/null
+          docker exec -e ANLYZR_ISOLATED_SCRIPT_TEST=1 "$CID" bash /repo/scripts/tests/aws-private-scripts-test.sh
 
   deploy:
     name: Deploy to AWS (ECR + SSM)
@@ -306,10 +317,12 @@ jobs:
               ("echo \"" + $bundle + "\" | base64 -d | tar -xzf - -C /opt/anlyzr"),
               "sed -i \"s/\\r$//\" /opt/anlyzr/docker-compose.aws-test.yml /opt/anlyzr/scripts/*.sh /opt/anlyzr/scripts/*.py",
               "if [ ! -f /etc/systemd/system/anlyzr.service ]; then bash /opt/anlyzr/scripts/aws-install-host-services.sh; fi",
+              "cp -f /opt/anlyzr/deployment.env /opt/anlyzr/deployment.env.prev",
               ("sed -i \"s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=" + $fe + "|\" /opt/anlyzr/deployment.env"),
               ("sed -i \"s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=" + $be + "|\" /opt/anlyzr/deployment.env"),
-              "systemctl restart anlyzr.service",
-              "for i in $(seq 1 20); do curl -fsS http://127.0.0.1:80/ >/dev/null && exit 0; sleep 3; done; exit 1"
+              "rollback_deploy() { echo \"[deploy] Verification failed; restoring deployment.env.prev and restarting anlyzr.service\" >&2; cp -f /opt/anlyzr/deployment.env.prev /opt/anlyzr/deployment.env; systemctl restart anlyzr.service || true; exit 1; }",
+              "systemctl restart anlyzr.service || rollback_deploy",
+              "HEALTHY=0; for i in $(seq 1 20); do if curl -fsS http://127.0.0.1:80/ >/dev/null && curl -fsS http://127.0.0.1:80/api/capabilities >/dev/null && docker exec $(docker compose -f /opt/anlyzr/docker-compose.aws-test.yml --env-file /opt/anlyzr/.env ps -q backend) curl -fsS http://localhost:8080/actuator/health >/dev/null; then HEALTHY=1; break; fi; sleep 3; done; [ \"$HEALTHY\" -eq 1 ] || rollback_deploy"
             ]}')
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \

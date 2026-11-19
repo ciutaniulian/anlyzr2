@@ -370,4 +370,39 @@ class MarketResearchEngineTest {
         verify(bedrockSearchClient).search(anyString(), any(), any(), any());
         verifyNoInteractions(simulatedProvider, sourceRepository, evidenceRepository);
     }
+
+    @Test
+    @DisplayName("executeResearch performs external network I/O outside TransactionTemplate and opens transaction only for ingestion")
+    void testExternalHttpSearchRunsOutsideTransactionTemplate() {
+        java.util.concurrent.atomic.AtomicBoolean insideTxDuringSearch = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicBoolean txActive = new java.util.concurrent.atomic.AtomicBoolean(false);
+        org.springframework.transaction.support.TransactionTemplate txTemplate =
+                mock(org.springframework.transaction.support.TransactionTemplate.class);
+        when(txTemplate.execute(any())).thenAnswer(inv -> {
+            org.springframework.transaction.support.TransactionCallback<?> cb = inv.getArgument(0);
+            txActive.set(true);
+            try {
+                return cb.doInTransaction(null);
+            } finally {
+                txActive.set(false);
+            }
+        });
+        engine.setTransactionTemplate(txTemplate);
+
+        TavilySearchDto.SearchResultItem item = new TavilySearchDto.SearchResultItem(
+                "Cloud Cost Report", "https://example.com/cloud-cost", "Cloud spend analysis", 0.9, "2026-04-01"
+        );
+        when(tavilySearchClient.formatQuery(any(), any(), any())).thenReturn("Cloud cost");
+        when(tavilySearchClient.search(anyString(), anyString(), any())).thenAnswer(inv -> {
+            insideTxDuringSearch.set(txActive.get());
+            return Optional.of(new TavilySearchDto.SearchResponse("Summary", "Cloud cost", 0.1, List.of(item)));
+        });
+        when(sourceRepository.findByProjectIdAndUrl(eq("proj-eng-1"), anyString())).thenReturn(Optional.empty());
+
+        MarketResearchEngine.ExecutionResult result = engine.executeResearch(sampleProject, null);
+
+        assertThat(insideTxDuringSearch.get()).isFalse();
+        assertThat(result.sourcesCount()).isEqualTo(1);
+        verify(txTemplate, times(1)).execute(any());
+    }
 }

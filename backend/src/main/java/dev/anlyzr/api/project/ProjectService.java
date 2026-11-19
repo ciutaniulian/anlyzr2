@@ -86,7 +86,7 @@ public class ProjectService {
     @Value("${anlyzr.outreach.enabled:true}") private boolean outreachEnabled = true;
     @Value("${anlyzr.board.provider:local}") private String boardProvider = "local";
     @Value("${anlyzr.board.bedrock.model:eu.amazon.nova-lite-v1:0}") private String icpBedrockModel = "eu.amazon.nova-lite-v1:0";
-    @Value("${anlyzr.board.bedrock.region:us-east-1}") private String icpBedrockRegion = "us-east-1";
+    @Value("${anlyzr.board.bedrock.region:eu-central-1}") private String icpBedrockRegion = "eu-central-1";
     private final ObjectMapper replyJson = new ObjectMapper();
     private final HttpClient replyHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -518,10 +518,12 @@ public class ProjectService {
     // RESEARCH & EVIDENCE
     // ==========================================
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BusinessProjectDto runResearch(String userId, String projectId) {
         return runResearch(userId, projectId, null);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BusinessProjectDto runResearch(String userId, String projectId, ResearchRequestDto request) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.RESEARCH_RUN);
         if (researchLimiter != null) {
@@ -532,7 +534,11 @@ public class ProjectService {
                         "Research limit reached. Retry in " + decision.retryAfterSeconds() + " seconds.");
             }
         }
-        subscriptionService.consumeCredits(project.getUserId(), 1);
+        if (transactions != null) {
+            transactions.executeWithoutResult(status -> subscriptionService.consumeCredits(project.getUserId(), 1));
+        } else {
+            subscriptionService.consumeCredits(project.getUserId(), 1);
+        }
 
         MarketResearchEngine.ExecutionResult result;
         if (marketResearchEngine != null) {
@@ -542,22 +548,26 @@ public class ProjectService {
                     "Market intelligence and competitor signals generated with synthetic provenance.", List.of());
         }
 
-        if ("idea".equals(project.getStage())) {
-            project.setStage("research");
-        }
+        java.util.function.Supplier<BusinessProjectDto> persistResearchOutcome = () -> {
+            if ("idea".equals(project.getStage())) {
+                project.setStage("research");
+            }
 
-        if (result.isSynthetic()) {
-            addTimelineEvent(projectId, "Synthetic research synthesized",
-                    result.summaryMessage(), "research");
-        } else {
-            addTimelineEvent(projectId, "Live market research ingested",
-                    result.summaryMessage(), "research");
-        }
+            if (result.isSynthetic()) {
+                addTimelineEvent(projectId, "Synthetic research synthesized",
+                        result.summaryMessage(), "research");
+            } else {
+                addTimelineEvent(projectId, "Live market research ingested",
+                        result.summaryMessage(), "research");
+            }
 
-        evaluateAndApplyVerdict(project);
-        BusinessProjectDto response = toDto(projectRepository.save(project));
-        recordAudit(userId, projectId, result.isSynthetic() ? "RESEARCH_SYNTHETIC_COMPLETED" : "RESEARCH_LIVE_COMPLETED");
-        return response;
+            evaluateAndApplyVerdict(project);
+            BusinessProjectDto response = toDto(projectRepository.save(project));
+            recordAudit(userId, projectId, result.isSynthetic() ? "RESEARCH_SYNTHETIC_COMPLETED" : "RESEARCH_LIVE_COMPLETED");
+            return response;
+        };
+
+        return transactions != null ? transactions.execute(status -> persistResearchOutcome.get()) : persistResearchOutcome.get();
     }
 
     public BusinessProjectDto addEvidence(String userId, String projectId, AddEvidenceReq req) {
@@ -1421,6 +1431,8 @@ public class ProjectService {
     private IcpProfileDto extractIcpWithBedrock(Project project) {
         BedrockRuntimeClient client = resolveBedrockClient();
         if (client == null) return null;
+        String attemptId = null;
+        boolean accounted = false;
         try {
             String idea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "New business idea");
             String target = firstNonBlank(project.getTargetCustomer(), "Target buyers");
@@ -1431,6 +1443,10 @@ public class ProjectService {
                     + "buyerRole (specific job title or buyer persona, never 'Target audience').\n"
                     + "Idea: " + idea + "\nTarget customer: " + target
                     + (isBlankText(project.getGeography()) ? "" : "\nGeography hint: " + project.getGeography());
+
+            if (aiCallBudgetService != null) {
+                attemptId = aiCallBudgetService.begin("bedrock-icp", icpBedrockModel, prompt.length(), 512, 0);
+            }
 
             ConverseRequest request = ConverseRequest.builder()
                     .modelId(icpBedrockModel)
@@ -1450,6 +1466,14 @@ public class ProjectService {
             ConverseResponse response = client.converse(request);
             if (response == null || response.output() == null || response.output().message() == null) {
                 return null;
+            }
+            if (aiCallBudgetService != null && attemptId != null) {
+                var usage = response.usage();
+                boolean hasUsage = usage != null && usage.inputTokens() != null && usage.outputTokens() != null;
+                long inTokens = hasUsage ? usage.inputTokens() : 0L;
+                long outTokens = hasUsage ? usage.outputTokens() : 0L;
+                aiCallBudgetService.complete(attemptId, inTokens, outTokens, 0, hasUsage);
+                accounted = true;
             }
             StringBuilder sb = new StringBuilder();
             for (ContentBlock block : response.output().message().content()) {
@@ -1474,17 +1498,39 @@ public class ProjectService {
         } catch (Exception ex) {
             log.warn("Bedrock ICP extraction unavailable or failed, falling back to deterministic extraction: {}", ex.getMessage());
             return null;
+        } finally {
+            if (!accounted && aiCallBudgetService != null && attemptId != null) {
+                aiCallBudgetService.fail(attemptId);
+            }
+        }
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void validateBedrockIcpConfiguration() {
+        if ("bedrock".equalsIgnoreCase(boardProvider)) {
+            dev.anlyzr.controlplane.BedrockBoardTaskProvider.validateInferenceProfileRegion(
+                    icpBedrockRegion,
+                    icpBedrockModel == null ? List.of() : List.of(icpBedrockModel)
+            );
         }
     }
 
     private BedrockRuntimeClient resolveBedrockClient() {
+        if (!"bedrock".equalsIgnoreCase(boardProvider)) {
+            if (bedrockClient == null) return null;
+        } else {
+            dev.anlyzr.controlplane.BedrockBoardTaskProvider.validateInferenceProfileRegion(
+                    icpBedrockRegion,
+                    icpBedrockModel == null ? List.of() : List.of(icpBedrockModel)
+            );
+        }
         if (bedrockClient != null) return bedrockClient;
-        if (!"bedrock".equalsIgnoreCase(boardProvider)) return null;
         try {
             bedrockClient = BedrockRuntimeClient.builder()
                     .region(Region.of(icpBedrockRegion))
                     .credentialsProvider(DefaultCredentialsProvider.create())
-                    .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(15)).retryPolicy(RetryPolicy.none()))
+                    .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(15))
+                            .retryPolicy(RetryPolicy.builder(software.amazon.awssdk.core.retry.RetryMode.ADAPTIVE).numRetries(2).build()))
                     .build();
             return bedrockClient;
         } catch (Exception ex) {

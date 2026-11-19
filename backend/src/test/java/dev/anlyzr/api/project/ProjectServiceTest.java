@@ -851,4 +851,28 @@ class ProjectServiceTest {
         verify(experimentRepository, never()).save(completedExp);
         verify(experimentRepository, never()).save(otherHypothesisExp);
     }
+
+    @Test
+    void bedrockIcpExtractionGatesThroughAiCallBudgetAndFallsBackWhenPausedOrExhausted() {
+        software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient bedrockClient =
+                mock(software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient.class);
+        dev.anlyzr.controlplane.AiCallBudgetService budget =
+                mock(dev.anlyzr.controlplane.AiCallBudgetService.class);
+        projectService.setBedrockClient(bedrockClient);
+        projectService.setAiCallBudgetService(budget);
+
+        when(budget.begin(eq("bedrock-icp"), anyString(), anyInt(), eq(512), eq(0)))
+                .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "AI calls paused"));
+
+        ProjectDraftReq draft = new ProjectDraftReq(
+                "Automated Kubernetes cost rightsizing for platform engineering teams",
+                "Platform engineering leaders",
+                null, null, null, null, null, null, null, null
+        );
+        BusinessProjectDto fallbackCreated = projectService.createProject("user-456", draft);
+        assertThat(fallbackCreated.icp()).isNotNull();
+        assertThat(fallbackCreated.icp().buyerRole()).isNotBlank();
+        verifyNoInteractions(bedrockClient);
+        verify(budget, never()).complete(anyString(), anyLong(), anyLong(), anyInt(), anyBoolean());
+    }
 }

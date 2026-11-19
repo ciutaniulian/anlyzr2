@@ -46,8 +46,8 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
     @Value("${anlyzr.board.bedrock.fallback-models:eu.amazon.nova-micro-v1:0}")
     private String fallbackModels = "eu.amazon.nova-micro-v1:0";
 
-    @Value("${anlyzr.board.bedrock.region:us-east-1}")
-    private String region = "us-east-1";
+    @Value("${anlyzr.board.bedrock.region:eu-central-1}")
+    private String region = "eu-central-1";
 
     @Value("${anlyzr.board.bedrock.max-tokens:4096}")
     private int maxTokens = 4096;
@@ -67,12 +67,13 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
     @Autowired
     public BedrockBoardTaskProvider(
             ObjectMapper json,
-            @Value("${anlyzr.board.bedrock.region:us-east-1}") String region
+            @Value("${anlyzr.board.bedrock.region:eu-central-1}") String region
     ) {
         this(json, BedrockRuntimeClient.builder()
                 .region(Region.of(region))
                 .credentialsProvider(DefaultCredentialsProvider.create())
-                .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(120)).retryPolicy(RetryPolicy.none()))
+                .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(120))
+                        .retryPolicy(RetryPolicy.builder(software.amazon.awssdk.core.retry.RetryMode.ADAPTIVE).numRetries(2).build()))
                 .build());
         this.region = region;
     }
@@ -89,6 +90,39 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
 
     public void setFallbackModels(String fallbackModels) {
         this.fallbackModels = fallbackModels;
+    }
+
+    public void setRegion(String region) {
+        this.region = region;
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void validateRegionModelAlignment() {
+        List<String> candidates = BoardTaskProvider.parseCandidates(model, fallbackModels);
+        validateInferenceProfileRegion(region, candidates);
+    }
+
+    public static void validateInferenceProfileRegion(String configuredRegion, List<String> candidates) {
+        if (configuredRegion == null || configuredRegion.isBlank() || candidates == null) {
+            return;
+        }
+        String normalizedRegion = configuredRegion.trim().toLowerCase(java.util.Locale.ROOT);
+        for (String candidate : candidates) {
+            if (candidate == null || candidate.isBlank()) {
+                continue;
+            }
+            String normalizedModel = candidate.trim().toLowerCase(java.util.Locale.ROOT);
+            if (normalizedRegion.startsWith("us-") && normalizedModel.startsWith("eu.")) {
+                throw new IllegalStateException(
+                        "Bedrock geographic inference-profile prefix mismatch: EU inference profile '"
+                                + candidate.trim() + "' cannot be invoked in US region '" + configuredRegion.trim() + "'");
+            }
+            if (normalizedRegion.startsWith("eu-") && normalizedModel.startsWith("us.")) {
+                throw new IllegalStateException(
+                        "Bedrock geographic inference-profile prefix mismatch: US inference profile '"
+                                + candidate.trim() + "' cannot be invoked in EU region '" + configuredRegion.trim() + "'");
+            }
+        }
     }
 
     public void setMaxResponseBytes(int maxResponseBytes) {

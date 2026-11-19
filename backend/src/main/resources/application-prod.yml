@@ -22,6 +22,7 @@ anlyzr:
   jwt:
     # Deliberately has no fallback: startup validation rejects blank or weak values.
     secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:900000}
   board:
     # Fail-closed in production: OpenAI provider must be explicitly configured with API key
     provider: ${ANLYZR_BOARD_PROVIDER:disabled}
