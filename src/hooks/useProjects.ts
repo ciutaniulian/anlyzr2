@@ -7,10 +7,12 @@ import type {
   AddEvidencePayload,
   BulkUpdateProspectsPayload,
   CreateBranchPayload,
+  CreateCampaignPayload,
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
   CreateProspectPayload,
+  DraftOutreachMessagePayload,
   LandingMetricsPayload,
   RecordDecisionPayload,
   RecordExperimentPayload,
@@ -169,6 +171,8 @@ export function useProjects(enabled = true) {
       perform(() => activeProjectService.promoteBranch(projectId, branchId, payload)),
 
     // Prospects & Outreach
+    createCampaign: (projectId: string, payload?: CreateCampaignPayload) =>
+      perform(() => activeProjectService.createCampaign(projectId, payload)),
     createProspect: (projectId: string, payload: CreateProspectPayload) =>
       perform(() => activeProjectService.createProspect(projectId, payload)),
     discoverProspects: (projectId: string) =>
@@ -182,6 +186,11 @@ export function useProjects(enabled = true) {
     ) => perform(() => activeProjectService.updateProspectState(projectId, prospectId, state, verificationState, recipientEmail)),
     bulkUpdateProspects: (projectId: string, payload: BulkUpdateProspectsPayload) =>
       perform(() => activeProjectService.bulkUpdateProspects(projectId, payload)),
+    draftOutreachMessage: (
+      projectId: string,
+      prospectId: string,
+      payload?: DraftOutreachMessagePayload
+    ) => activeProjectService.draftOutreachMessage(projectId, prospectId, payload),
     saveOutreachMessage: (projectId: string, payload: SaveOutreachMessagePayload) =>
       perform(() => activeProjectService.saveOutreachMessage(projectId, payload)),
     updateOutreachMessageState: (

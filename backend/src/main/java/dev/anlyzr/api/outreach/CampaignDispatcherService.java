@@ -132,7 +132,7 @@ public class CampaignDispatcherService {
         List<OutreachMessage> messages = outreachMessageRepository
                 .findByProjectIdAndCampaignId(projectId, campaignId)
                 .stream()
-                .filter(m -> "approved".equals(m.getReviewState()))
+                .filter(m -> "approved".equals(m.getReviewState()) || "ready".equals(m.getReviewState()))
                 .toList();
 
         if (messages.isEmpty()) {

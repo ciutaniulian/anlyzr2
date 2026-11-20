@@ -102,6 +102,28 @@ export interface CreateProspectPayload {
   company: string;
   role: string;
   email?: string;
+  markEmailVerified?: boolean;
+}
+
+export type OutreachTone = "direct" | "consultative" | "curious";
+
+export interface CreateCampaignPayload {
+  name?: string;
+  target?: string;
+  painHypothesis?: string;
+  valueProp?: string;
+  ask?: string;
+  tone?: OutreachTone;
+}
+
+export interface DraftOutreachMessagePayload {
+  tone?: OutreachTone;
+  campaignId?: string;
+}
+
+export interface DraftOutreachMessageResponse {
+  subject: string;
+  body: string;
 }
 
 export interface BulkUpdateProspectsPayload {
@@ -360,6 +382,7 @@ export interface IProjectService {
   promoteBranch(projectId: string, branchId: string, payload: PromoteBranchPayload): Promise<BusinessProject>;
 
   // Prospects & Outreach
+  createCampaign(projectId: string, payload?: CreateCampaignPayload): Promise<BusinessProject>;
   createProspect(projectId: string, payload: CreateProspectPayload): Promise<BusinessProject>;
   discoverProspects(projectId: string): Promise<BusinessProject>;
   updateProspectState(
@@ -370,6 +393,11 @@ export interface IProjectService {
     recipientEmail?: string
   ): Promise<BusinessProject>;
   bulkUpdateProspects(projectId: string, payload: BulkUpdateProspectsPayload): Promise<BusinessProject>;
+  draftOutreachMessage(
+    projectId: string,
+    prospectId: string,
+    payload?: DraftOutreachMessagePayload
+  ): Promise<DraftOutreachMessageResponse>;
   saveOutreachMessage(projectId: string, payload: SaveOutreachMessagePayload): Promise<BusinessProject>;
   updateOutreachMessageState(
     projectId: string,

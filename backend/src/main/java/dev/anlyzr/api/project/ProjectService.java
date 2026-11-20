@@ -1333,6 +1333,277 @@ public class ProjectService {
         return toDto(project);
     }
 
+    public BusinessProjectDto createCampaign(String userId, String projectId, ProjectController.CreateCampaignReq req) {
+        Project project = getProjectOutreachService().createCampaign(userId, projectId, req);
+        return toDto(project);
+    }
+
+    public ProjectController.DraftOutreachMessageRes draftOutreachMessage(
+            String userId,
+            String projectId,
+            String prospectId,
+            ProjectController.DraftOutreachMessageReq req
+    ) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Prospect prospect = prospectRepository.findByIdAndProjectId(prospectId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
+
+        Campaign campaign = null;
+        if (req != null && !isBlankText(req.campaignId())) {
+            campaign = campaignRepository.findByIdAndProjectId(req.campaignId(), projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
+        } else {
+            List<Campaign> existing = safeList(campaignRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+            campaign = existing.stream()
+                    .filter(c -> c.getStatus() != null && Set.of("draft", "ready", "paused").contains(c.getStatus().toLowerCase(Locale.ROOT)))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        Hypothesis activeHyp = hypothesisRepository.findCurrentByProjectId(projectId)
+                .orElseGet(() -> {
+                    List<Hypothesis> hypotheses = safeList(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc(projectId));
+                    return hypotheses.isEmpty() ? null : hypotheses.get(0);
+                });
+
+        String resolvedAudience = resolveAudienceFromProject(project);
+        String originalIdea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "our product");
+        String icpPain = firstNonBlank(
+                project.getIcpLikelyPain(),
+                campaign != null ? campaign.getPainHypothesis() : null,
+                prospect.getProbablePain(),
+                "manual workflow bottlenecks"
+        );
+        String hypothesisStatement = activeHyp != null ? firstNonBlank(activeHyp.getStatement()) : "";
+        String tone = firstNonBlank(
+                req != null ? req.tone() : null,
+                campaign != null ? campaign.getTone() : null,
+                "direct"
+        ).toLowerCase(Locale.ROOT);
+        String campaignAsk = firstNonBlank(
+                campaign != null ? campaign.getAsk() : null,
+                "10-minute feedback call or early pilot"
+        );
+
+        String company = safeOutreachField(prospect.getCompany(), "your team");
+        String suggestedBuyer = safeOutreachField(prospect.getSuggestedBuyer(), resolvedAudience);
+        String industry = safeOutreachField(prospect.getIndustry(), "");
+        String reasonForFit = safeOutreachField(prospect.getReasonForFit(), "");
+
+        ProjectController.DraftOutreachMessageRes aiDraft = draftOutreachWithBedrock(
+                project, resolvedAudience, originalIdea, icpPain, hypothesisStatement,
+                company, suggestedBuyer, industry, reasonForFit, campaignAsk, tone
+        );
+        if (aiDraft != null) {
+            return aiDraft;
+        }
+        return buildDeterministicOutreachDraft(
+                project, resolvedAudience, originalIdea, icpPain, hypothesisStatement,
+                company, suggestedBuyer, industry, reasonForFit, campaignAsk, tone
+        );
+    }
+
+    private ProjectController.DraftOutreachMessageRes draftOutreachWithBedrock(
+            Project project,
+            String resolvedAudience,
+            String originalIdea,
+            String icpPain,
+            String hypothesisStatement,
+            String company,
+            String suggestedBuyer,
+            String industry,
+            String reasonForFit,
+            String campaignAsk,
+            String tone
+    ) {
+        BedrockRuntimeClient client = resolveBedrockClient();
+        if (client == null) return null;
+        String attemptId = null;
+        boolean accounted = false;
+        try {
+            String prompt = "Write a personalized B2B outreach email as strict JSON with keys \"subject\" and \"body\" only.\n"
+                    + "Constraints:\n"
+                    + "- Body must be <= 120 words, plain text, no placeholders like [Name], no 'undefined', no 'Target audience', no 'Finance Operations' unless explicitly in the inputs.\n"
+                    + "- Include a concrete 10-minute feedback call or early pilot CTA.\n"
+                    + "- Tone: " + tone + "\n"
+                    + "Product / Idea: " + originalIdea + "\n"
+                    + "Resolved ICP Audience: " + resolvedAudience + "\n"
+                    + "Likely Pain: " + icpPain + "\n"
+                    + (hypothesisStatement.isBlank() ? "" : "Active Hypothesis: " + hypothesisStatement + "\n")
+                    + "Campaign Ask: " + campaignAsk + "\n"
+                    + "Prospect Company: " + company + "\n"
+                    + "Prospect Role/Buyer: " + suggestedBuyer + "\n"
+                    + (industry.isBlank() ? "" : "Prospect Industry: " + industry + "\n")
+                    + (reasonForFit.isBlank() ? "" : "Reason for Fit: " + reasonForFit + "\n");
+
+            if (aiCallBudgetService != null) {
+                attemptId = aiCallBudgetService.begin("bedrock-outreach-draft", icpBedrockModel, prompt.length(), 384, 0);
+            }
+
+            ConverseRequest request = ConverseRequest.builder()
+                    .modelId(icpBedrockModel)
+                    .system(SystemContentBlock.builder()
+                            .text("Return valid JSON only with keys \"subject\" and \"body\" without markdown fences or prose.")
+                            .build())
+                    .messages(Message.builder()
+                            .role(ConversationRole.USER)
+                            .content(ContentBlock.fromText(prompt))
+                            .build())
+                    .inferenceConfig(InferenceConfiguration.builder()
+                            .maxTokens(384)
+                            .temperature(0.35f)
+                            .build())
+                    .build();
+
+            ConverseResponse response = client.converse(request);
+            if (response == null || response.output() == null || response.output().message() == null) {
+                return null;
+            }
+            if (aiCallBudgetService != null && attemptId != null) {
+                var usage = response.usage();
+                boolean hasUsage = usage != null && usage.inputTokens() != null && usage.outputTokens() != null;
+                long inTokens = hasUsage ? usage.inputTokens() : 0L;
+                long outTokens = hasUsage ? usage.outputTokens() : 0L;
+                aiCallBudgetService.complete(attemptId, inTokens, outTokens, 0, hasUsage);
+                accounted = true;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (ContentBlock block : response.output().message().content()) {
+                if (block.text() != null) sb.append(block.text());
+            }
+            String raw = sb.toString().trim();
+            if (raw.startsWith("```")) {
+                raw = raw.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "").trim();
+            }
+            if (raw.isBlank()) return null;
+            JsonNode node = replyJson.readTree(raw);
+            String subject = readJsonText(node, "subject");
+            String body = readJsonText(node, "body");
+            if (subject == null || body == null) return null;
+            return new ProjectController.DraftOutreachMessageRes(subject, body);
+        } catch (Exception ex) {
+            log.warn("Bedrock outreach draft unavailable or failed, falling back to deterministic draft: {}", ex.getMessage());
+            return null;
+        } finally {
+            if (!accounted && aiCallBudgetService != null && attemptId != null) {
+                aiCallBudgetService.fail(attemptId);
+            }
+        }
+    }
+
+    private ProjectController.DraftOutreachMessageRes buildDeterministicOutreachDraft(
+            Project project,
+            String resolvedAudience,
+            String originalIdea,
+            String icpPain,
+            String hypothesisStatement,
+            String company,
+            String suggestedBuyer,
+            String industry,
+            String reasonForFit,
+            String campaignAsk,
+            String tone
+    ) {
+        String projectName = firstNonBlank(project.getName(), "Anlyzr");
+        String greetingName = extractFirstName(suggestedBuyer);
+        String greeting = greetingName.isBlank() ? "Hi there," : "Hi " + greetingName + ",";
+
+        String ideaSnippet = trimToSentence(originalIdea, 120);
+        String painSnippet = trimToSentence(icpPain, 110);
+        String audienceSnippet = safeOutreachField(resolvedAudience, "Operations & Product Lead");
+        String fitSnippet = !reasonForFit.isBlank()
+                ? trimToSentence(reasonForFit, 100)
+                : (!industry.isBlank() ? "Given your work in " + industry + " at " + company : "Given what your team is building at " + company);
+        if (!fitSnippet.endsWith(".")) fitSnippet += ".";
+
+        String cta = campaignAsk.toLowerCase(Locale.ROOT).contains("10")
+                ? campaignAsk
+                : "a quick 10-minute feedback call or early pilot";
+
+        String subject;
+        String body;
+        if ("consultative".equals(tone)) {
+            subject = "Quick question on " + company + " & " + projectName;
+            body = greeting + "\n\n"
+                    + fitSnippet + " We're researching how " + audienceSnippet + " teams handle " + decapitalize(painSnippet) + ".\n\n"
+                    + (!hypothesisStatement.isBlank() ? trimToSentence(hypothesisStatement, 100) + " " : "")
+                    + "We're working on " + decapitalize(ideaSnippet) + " and would value your perspective. "
+                    + "Would you be open to " + cta + " this week?";
+        } else if ("curious".equals(tone)) {
+            subject = company + " — quick question on " + trimToWords(painSnippet, 6);
+            body = greeting + "\n\n"
+                    + "I noticed " + company + (!industry.isBlank() ? " (" + industry + ")" : "") + " and had a quick question: "
+                    + "how is your team currently tackling " + decapitalize(painSnippet) + "?\n\n"
+                    + "We're validating " + decapitalize(ideaSnippet) + " with " + audienceSnippet + ". "
+                    + "Open to a 10-minute feedback chat or early pilot?";
+        } else {
+            subject = projectName + " for " + company + " — 10-min feedback?";
+            body = greeting + "\n\n"
+                    + "We're building " + decapitalize(ideaSnippet) + " for " + audienceSnippet + " to solve " + decapitalize(painSnippet) + ". "
+                    + fitSnippet + "\n\n"
+                    + "Would you be open to a 10-minute feedback call or trying an early pilot at " + company + "?";
+        }
+
+        return new ProjectController.DraftOutreachMessageRes(
+                sanitizeOutreachText(subject),
+                sanitizeOutreachText(body)
+        );
+    }
+
+    private String safeOutreachField(String value, String fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        String trimmed = value.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.equals("undefined") || lower.equals("null") || lower.equals("target audience")
+                || lower.equals("finance operations") || lower.equals("n/a")) {
+            return fallback;
+        }
+        return trimmed;
+    }
+
+    private String sanitizeOutreachText(String text) {
+        if (text == null) return "";
+        return text
+                .replaceAll("(?i)\\bfinance operations\\b", "operations teams")
+                .replaceAll("(?i)\\btarget audience\\b", "prospects")
+                .replaceAll("(?i)\\bundefined\\b", "your team")
+                .trim();
+    }
+
+    private String extractFirstName(String suggestedBuyer) {
+        if (suggestedBuyer == null || suggestedBuyer.isBlank()) return "";
+        String cleaned = suggestedBuyer.trim();
+        int paren = cleaned.indexOf('(');
+        if (paren > 0) {
+            cleaned = cleaned.substring(0, paren).trim();
+            String[] parts = cleaned.split("\\s+");
+            if (parts.length > 0 && !parts[0].isBlank()) return parts[0];
+        }
+        return "";
+    }
+
+    private String trimToSentence(String text, int maxLen) {
+        if (text == null) return "";
+        String clean = text.trim().replaceAll("\\s+", " ");
+        if (clean.length() <= maxLen) return clean;
+        return clean.substring(0, maxLen - 3).trim() + "...";
+    }
+
+    private String trimToWords(String text, int maxWords) {
+        if (text == null || text.isBlank()) return "";
+        String[] words = text.trim().split("\\s+");
+        if (words.length <= maxWords) return text.trim();
+        return String.join(" ", Arrays.copyOf(words, maxWords));
+    }
+
+    private String decapitalize(String text) {
+        if (text == null || text.isEmpty()) return "";
+        if (text.length() > 1 && Character.isUpperCase(text.charAt(0)) && Character.isUpperCase(text.charAt(1))) {
+            return text;
+        }
+        return Character.toLowerCase(text.charAt(0)) + text.substring(1);
+    }
+
     public BusinessProjectDto recordCampaignReplies(String userId, String projectId, String campaignId, List<ReplyReq> replies) {
         Project project = getProjectOutreachService().recordCampaignReplies(userId, projectId, campaignId, replies);
         maybeGeneratePivotBranches(project, "outreach_replies", null);

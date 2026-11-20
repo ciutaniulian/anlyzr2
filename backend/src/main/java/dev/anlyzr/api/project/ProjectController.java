@@ -340,6 +340,16 @@ public class ProjectController {
         return ResponseEntity.ok(projectService.saveOutreachMessage(user.userId(), id, req));
     }
 
+    @PostMapping("/{id}/prospects/{pId}/draft-message")
+    public ResponseEntity<DraftOutreachMessageRes> draftOutreachMessage(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id,
+            @PathVariable("pId") String pId,
+            @RequestBody(required = false) DraftOutreachMessageReq req
+    ) {
+        return ResponseEntity.ok(projectService.draftOutreachMessage(user.userId(), id, pId, req));
+    }
+
     @PatchMapping("/{id}/outreach-messages/{msgId}")
     public ResponseEntity<BusinessProjectDto> updateOutreachMessageState(
             @AuthenticationPrincipal AuthenticatedUser user,
@@ -349,6 +359,34 @@ public class ProjectController {
     ) {
         return ResponseEntity.ok(projectService.updateOutreachMessageState(user.userId(), id, msgId, body.get("reviewState")));
     }
+
+    @PostMapping("/{id}/campaigns")
+    public ResponseEntity<BusinessProjectDto> createCampaign(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id,
+            @RequestBody(required = false) CreateCampaignReq req
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createCampaign(user.userId(), id, req));
+    }
+
+    public record CreateCampaignReq(
+            String name,
+            String target,
+            String painHypothesis,
+            String valueProp,
+            String ask,
+            String tone
+    ) {}
+
+    public record DraftOutreachMessageReq(
+            String tone,
+            String campaignId
+    ) {}
+
+    public record DraftOutreachMessageRes(
+            String subject,
+            String body
+    ) {}
 
     @PostMapping("/{id}/campaigns/{cId}/approve")
     public ResponseEntity<BusinessProjectDto> approveCampaign(

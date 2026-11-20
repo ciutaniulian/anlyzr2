@@ -8,6 +8,8 @@ import dev.anlyzr.domain.project.Project;
 import dev.anlyzr.domain.project.ProjectRepository;
 import dev.anlyzr.domain.prospect.Prospect;
 import dev.anlyzr.domain.prospect.ProspectRepository;
+import dev.anlyzr.domain.subscription.Subscription;
+import dev.anlyzr.domain.subscription.SubscriptionRepository;
 import dev.anlyzr.domain.user.User;
 import dev.anlyzr.domain.user.UserRepository;
 import dev.anlyzr.security.JwtUtil;
@@ -46,6 +48,7 @@ class OutreachIntegrityIntegrationTest {
     @Autowired ProspectRepository prospects;
     @Autowired CampaignRepository campaigns;
     @Autowired OutreachMessageRepository messages;
+    @Autowired SubscriptionRepository subscriptions;
     private final com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
 
     @ParameterizedTest
@@ -197,6 +200,103 @@ class OutreachIntegrityIntegrationTest {
         assertThat(deliveryAttempts.claim(own.project().getId(),delivery,10)).isEqualTo(-1);
         assertThat(jdbc.queryForObject("SELECT status FROM outreach_delivery_log WHERE id = ?",String.class,delivery)).isEqualTo("failed");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outreach_send_attempts WHERE delivery_id = ?",Long.class,delivery)).isZero();
+    }
+
+    @Test
+    void saveOutreachMessage_withoutCampaignId_autoCreatesAndLinksActiveCampaign() throws Exception {
+        User owner = new User(); owner.setName("Owner"); owner.setEmail(UUID.randomUUID() + "@example.test");
+        owner.setPassword("unused"); owner.setRole("founder"); owner = users.saveAndFlush(owner);
+        Project project = new Project(); project.setUserId(owner.getId()); project.setName("AutoLink");
+        project.setOriginalIdea("Automated QA"); project.setTargetCustomer("QA Leads");
+        project = projects.saveAndFlush(project);
+        Prospect prospect = new Prospect(); prospect.setProjectId(project.getId()); prospect.setCompany("Acme");
+        prospect.setRecipientEmail("qa@acme.test"); prospect.setVerificationState("verified");
+        prospect = prospects.saveAndFlush(prospect);
+
+        String bearer = "Bearer " + jwt.generateToken(owner.getId(), owner.getEmail());
+        Map<String, Object> body = new HashMap<>(Map.of(
+                "prospectId", prospect.getId(),
+                "subject", "Quick question",
+                "body", "Can we chat for 10 minutes?",
+                "reviewState", "ready"
+        ));
+        mvc.perform(post("/api/projects/" + project.getId() + "/outreach-messages")
+                        .header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(body)))
+                .andExpect(status().isOk());
+
+        var projectCampaigns = campaigns.findByProjectIdOrderByCreatedAtDesc(project.getId());
+        assertThat(projectCampaigns).hasSize(1);
+        Campaign created = projectCampaigns.getFirst();
+        assertThat(created.getName()).isEqualTo("AutoLink · Initial Outreach");
+        assertThat(created.getStatus()).isEqualTo("draft");
+        assertThat(created.getReadyProspectIds()).containsExactly(prospect.getId());
+
+        OutreachMessage savedMsg = messages.findByProjectIdOrderByCreatedAtDesc(project.getId()).getFirst();
+        assertThat(savedMsg.getCampaignId()).isEqualTo(created.getId());
+        assertThat(savedMsg.getReviewState()).isEqualTo("approved");
+    }
+
+    @Test
+    void fullOutreachFlow_createProspect_verifyEmail_saveMessage_approve_dispatch() throws Exception {
+        User owner = new User(); owner.setName("Pro Owner"); owner.setEmail(UUID.randomUUID() + "@example.test");
+        owner.setPassword("unused"); owner.setRole("founder"); owner = users.saveAndFlush(owner);
+        Subscription sub = new Subscription(); sub.setUserId(owner.getId()); sub.setTier("pro");
+        sub.setCreditsRemaining(25); sub.setCreditsTotal(25);
+        subscriptions.saveAndFlush(sub);
+
+        Project project = new Project(); project.setUserId(owner.getId()); project.setName("Flow Project");
+        project.setOriginalIdea("Release verification"); project.setTargetCustomer("VP Engineering");
+        project = projects.saveAndFlush(project);
+        String bearer = "Bearer " + jwt.generateToken(owner.getId(), owner.getEmail());
+        String base = "/api/projects/" + project.getId();
+
+        String createResp = mvc.perform(post(base + "/prospects")
+                        .header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "Jane Doe",
+                                "company", "Acme Corp",
+                                "role", "VP Engineering",
+                                "email", "jane@acme.test"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String prospectId = json.readTree(createResp).get("prospects").get(0).get("id").asText();
+
+        mvc.perform(patch(base + "/prospects/" + prospectId)
+                        .header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "verificationState", "verified",
+                                "recipientEmail", "jane@acme.test"
+                        ))))
+                .andExpect(status().isOk());
+
+        mvc.perform(post(base + "/outreach-messages")
+                        .header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "prospectId", prospectId,
+                                "subject", "10-min feedback on release verification",
+                                "body", "Hi Jane, open to a 10-minute feedback call?",
+                                "reviewState", "ready"
+                        ))))
+                .andExpect(status().isOk());
+
+        Campaign campaign = campaigns.findByProjectIdOrderByCreatedAtDesc(project.getId()).getFirst();
+        mvc.perform(post(base + "/campaigns/" + campaign.getId() + "/approve")
+                        .header("Authorization", bearer))
+                .andExpect(status().isOk());
+
+        String dispatchResp = mvc.perform(post(base + "/campaigns/" + campaign.getId() + "/dispatch")
+                        .header("Authorization", bearer))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var dispatchJson = json.readTree(dispatchResp);
+        assertThat(dispatchJson.get("campaignId").asText()).isEqualTo(campaign.getId());
+        assertThat(dispatchJson.get("queuedCount").asInt()).isEqualTo(1);
     }
 
     private Map<String,Object> messageBody(Fixture own) {

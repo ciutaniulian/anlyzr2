@@ -1,41 +1,75 @@
-import { AlertCircle, Loader2, Save } from "lucide-react";
+import { AlertCircle, Loader2, Save, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { isGenericAudience } from "../../../domain/audience";
 import type { OutreachMessage, OutreachMessageReviewState, Prospect } from "../../../domain/demand";
-import type { SaveOutreachMessagePayload } from "../../../services/contracts";
+import type {
+  DraftOutreachMessagePayload,
+  DraftOutreachMessageResponse,
+  OutreachTone,
+  SaveOutreachMessagePayload,
+} from "../../../services/contracts";
 import { Modal } from "../../../components/ui/Modal";
 
 interface OutreachMessageDrawerProps {
   isOpen: boolean;
   prospect: Prospect;
   message?: OutreachMessage;
+  defaultCampaignId?: string;
+  resolvedAudience?: string;
   projectName: string;
   hypothesisStatement: string;
   isWorking?: boolean;
   canEdit?: boolean;
   onClose: () => void;
   onSave: (payload: SaveOutreachMessagePayload) => Promise<void>;
+  onDraftWithAi?: (payload: DraftOutreachMessagePayload) => Promise<DraftOutreachMessageResponse>;
   onNotice?: (msg: string) => void;
+}
+
+function buildSafeDefaultBody(
+  prospect: Prospect,
+  hypothesisStatement: string,
+  resolvedAudience?: string
+): string {
+  const buyerGreeting =
+    prospect.contacts?.[0]?.name?.trim() ||
+    (prospect.suggestedBuyer && !isGenericAudience(prospect.suggestedBuyer)
+      ? prospect.suggestedBuyer.trim()
+      : "there");
+  const rawIndustry = prospect.industry?.trim();
+  const teamLabel =
+    rawIndustry && !isGenericAudience(rawIndustry) && rawIndustry.toLowerCase() !== "general"
+      ? `${rawIndustry} teams`
+      : resolvedAudience && !isGenericAudience(resolvedAudience)
+      ? resolvedAudience.trim()
+      : "your team";
+  const companyLabel = prospect.company?.trim() || "your organization";
+  return `Hi ${buyerGreeting},\n\nWe are currently validating a solution for ${teamLabel} focused on: "${hypothesisStatement}".\n\nWould you be open to a brief 10-minute feedback conversation on how ${companyLabel} handles this today?`;
 }
 
 export function OutreachMessageDrawer({
   isOpen,
   prospect,
   message,
+  defaultCampaignId,
+  resolvedAudience,
   projectName,
   hypothesisStatement,
   isWorking = false,
   canEdit = true,
   onClose,
   onSave,
+  onDraftWithAi,
   onNotice,
 }: OutreachMessageDrawerProps) {
   const [subject, setSubject] = useState(
     message?.subject || `Exploring ${projectName} validation for ${prospect.company}`
   );
   const [body, setBody] = useState(
-    message?.body ||
-      `Hi ${prospect.suggestedBuyer || "Finance Operations"},\n\nWe are currently validating an operational solution for ${prospect.industry} teams focused on: "${hypothesisStatement}".\n\nWould you be open to a brief 10-minute feedback conversation on how ${prospect.company} handles this today?`
+    message?.body || buildSafeDefaultBody(prospect, hypothesisStatement, resolvedAudience)
   );
+  const [tone, setTone] = useState<OutreachTone>("consultative");
+  const [isDraftingAi, setIsDraftingAi] = useState(false);
   const [reviewState, setReviewState] = useState<OutreachMessageReviewState>(
     message?.reviewState && message.reviewState !== "draft" ? message.reviewState : "approved"
   );
@@ -43,6 +77,25 @@ export function OutreachMessageDrawer({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  async function handleGenerateWithAi() {
+    if (!canEdit || !onDraftWithAi) return;
+    setSaveError(null);
+    setIsDraftingAi(true);
+    try {
+      const draft = await onDraftWithAi({
+        tone,
+        campaignId: message?.campaignId || defaultCampaignId || undefined,
+      });
+      if (draft.subject) setSubject(draft.subject);
+      if (draft.body) setBody(draft.body);
+      onNotice?.("Generated AI outreach draft.");
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not generate AI outreach draft.");
+    } finally {
+      setIsDraftingAi(false);
+    }
+  }
 
   async function handleSaveDraft(e: React.FormEvent) {
     e.preventDefault();
@@ -56,6 +109,7 @@ export function OutreachMessageDrawer({
       await onSave({
         id: message?.id,
         prospectId: prospect.id,
+        campaignId: message?.campaignId || defaultCampaignId || undefined,
         subject: subject.trim(),
         body: body.trim(),
         reviewState: effectiveReviewState,
@@ -78,6 +132,51 @@ export function OutreachMessageDrawer({
     >
       <form onSubmit={handleSaveDraft} className="form-grid">
         {saveError && <p role="alert">{saveError}</p>}
+        {onDraftWithAi && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "8px",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 12px",
+              borderRadius: "10px",
+              background: "var(--surface-subtle)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", margin: 0 }}>
+              <span>AI Tone</span>
+              <select
+                aria-label="AI Tone"
+                disabled={!canEdit || isWorking || isDraftingAi}
+                value={tone}
+                onChange={(e) => setTone(e.target.value as OutreachTone)}
+              >
+                <option value="consultative">Consultative</option>
+                <option value="direct">Direct</option>
+                <option value="curious">Curious</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => void handleGenerateWithAi()}
+              disabled={!canEdit || isWorking || isDraftingAi}
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+            >
+              {isDraftingAi ? (
+                <>
+                  <Loader2 className="spin" size={14} /> Generating...
+                </>
+              ) : (
+                <>
+                  <Sparkles size={14} /> Generate with AI
+                </>
+              )}
+            </button>
+          </div>
+        )}
         {/* Risk Reason Banner if any */}
         {(riskReason || prospect.verificationState === "needs_review") && (
           <div

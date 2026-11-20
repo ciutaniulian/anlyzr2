@@ -20,10 +20,13 @@ import type {
   BulkUpdateProspectsPayload,
   CheckoutSessionPayload,
   CreateBranchPayload,
+  CreateCampaignPayload,
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
   CreateProspectPayload,
+  DraftOutreachMessagePayload,
+  DraftOutreachMessageResponse,
   LandingMetricsPayload,
   PromoteBranchPayload,
   PublicCtaSubmissionPayload,
@@ -1181,6 +1184,109 @@ export async function promoteBranch(projectId: string, branchId: string, payload
 // 6. PROSPECT & OUTREACH WORKFLOWS
 // ==========================================
 
+export async function createCampaign(
+  projectId: string,
+  payload?: CreateCampaignPayload
+): Promise<BusinessProject> {
+  await mockDelay(180);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+
+  const resolvedAudience = resolveAudienceLabel(project) || "relevant buyers";
+  const newCampaign: Campaign = {
+    id: `camp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    projectId,
+    name: payload?.name?.trim() || `${project.name} · Initial Outreach`,
+    target: payload?.target?.trim() || resolvedAudience,
+    painHypothesis:
+      payload?.painHypothesis?.trim() ||
+      project.icp?.likelyPain ||
+      project.currentHypothesis.statement,
+    valueProposition:
+      payload?.valueProp?.trim() ||
+      project.currentHypothesis.statement ||
+      project.originalIdea,
+    ask:
+      payload?.ask?.trim() ||
+      "10-minute feedback conversation on your current workflow",
+    tone: payload?.tone === "direct" || payload?.tone === "curious" ? payload.tone : "operator",
+    batchSize: 10,
+    exclusions: [],
+    status: "draft",
+    readyProspectIds: [],
+    needsReviewProspectIds: [],
+    rejectedProspectIds: [],
+  };
+
+  const updated = updateProjectWithVerdict({
+    ...project,
+    campaigns: [newCampaign, ...project.campaigns],
+    timeline: [
+      {
+        id: `tl-camp-${Date.now()}`,
+        projectId,
+        timestamp: new Date().toISOString(),
+        label: "Outreach campaign created",
+        detail: `Created campaign "${newCampaign.name}".`,
+        type: "outreach",
+      },
+      ...project.timeline,
+    ],
+  });
+
+  projects = projects.map((item) => (item.id === projectId ? updated : item));
+  return clone(updated);
+}
+
+export async function draftOutreachMessage(
+  projectId: string,
+  prospectId: string,
+  payload?: DraftOutreachMessagePayload
+): Promise<DraftOutreachMessageResponse> {
+  await mockDelay(160);
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) throw new Error("Project not found.");
+  const prospect = project.prospects.find((item) => item.id === prospectId);
+  if (!prospect) throw new Error("Prospect not found.");
+
+  const campaign = payload?.campaignId
+    ? project.campaigns.find((item) => item.id === payload.campaignId)
+    : project.campaigns[0];
+  const tone = payload?.tone || (campaign?.tone as "direct" | "consultative" | "curious" | undefined) || "consultative";
+  const buyerLabel =
+    prospect.contacts?.[0]?.name ||
+    (prospect.suggestedBuyer && !isGenericAudience(prospect.suggestedBuyer) ? prospect.suggestedBuyer : null) ||
+    "there";
+  const industrySegment =
+    prospect.industry && !isGenericAudience(prospect.industry) && prospect.industry.toLowerCase() !== "general"
+      ? `${prospect.industry} teams`
+      : resolveAudienceLabel(project) || "your team";
+  const painFocus =
+    prospect.probablePain ||
+    campaign?.painHypothesis ||
+    project.icp?.likelyPain ||
+    project.currentHypothesis.statement;
+  const askLine =
+    campaign?.ask || "a brief 10-minute feedback conversation on how you handle this today";
+
+  if (tone === "direct") {
+    return {
+      subject: `${project.name} for ${prospect.company}`,
+      body: `Hi ${buyerLabel},\n\nWe're helping ${industrySegment} address ${painFocus}.\n\nOpen to ${askLine}?`,
+    };
+  }
+  if (tone === "curious") {
+    return {
+      subject: `Quick question about ${prospect.company}`,
+      body: `Hi ${buyerLabel},\n\nI noticed ${prospect.company} is navigating ${painFocus}. How are you approaching this right now?\n\nWould you be up for ${askLine}?`,
+    };
+  }
+  return {
+    subject: `Exploring ${project.name} with ${prospect.company}`,
+    body: `Hi ${buyerLabel},\n\nWe are working with ${industrySegment} to solve ${painFocus}.\n\nWould you be open to ${askLine} at ${prospect.company}?`,
+  };
+}
+
 export async function createProspect(
   projectId: string,
   payload: CreateProspectPayload
@@ -1220,8 +1326,9 @@ export async function createProspect(
         confidence: "high",
       },
     ],
-    state: normalizedEmail ? "approved" : "qualified",
-    verificationState: normalizedEmail ? "verified" : "needs_review",
+    state: normalizedEmail && payload.markEmailVerified !== false ? "approved" : "qualified",
+    verificationState:
+      normalizedEmail && payload.markEmailVerified !== false ? "verified" : "needs_review",
   };
 
   const updated = updateProjectWithVerdict({
@@ -1483,12 +1590,40 @@ export async function saveOutreachMessage(
   const project = projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Project not found.");
 
+  let campaigns = project.campaigns;
+  let resolvedCampaignId = payload.campaignId?.trim() || undefined;
+  if (!resolvedCampaignId) {
+    const active = campaigns.find((c) => ["draft", "ready", "paused"].includes(c.status));
+    if (active) {
+      resolvedCampaignId = active.id;
+    } else {
+      const createdCampaign: Campaign = {
+        id: `camp-${Date.now().toString(36)}`,
+        projectId,
+        name: `${project.name} · Initial Outreach`,
+        target: resolveAudienceLabel(project) || "relevant buyers",
+        painHypothesis: project.icp?.likelyPain || project.currentHypothesis.statement,
+        valueProposition: project.currentHypothesis.statement || project.originalIdea,
+        ask: "10-minute feedback conversation",
+        tone: "operator",
+        batchSize: 10,
+        exclusions: [],
+        status: "draft",
+        readyProspectIds: [],
+        needsReviewProspectIds: [],
+        rejectedProspectIds: [],
+      };
+      campaigns = [createdCampaign, ...campaigns];
+      resolvedCampaignId = createdCampaign.id;
+    }
+  }
+
   const messageId = payload.id || `msg-${Date.now()}`;
   const newMessage: OutreachMessage = {
     id: messageId,
     projectId,
     prospectId: payload.prospectId,
-    campaignId: payload.campaignId,
+    campaignId: resolvedCampaignId,
     subject: payload.subject.trim(),
     body: payload.body.trim(),
     reviewState: payload.reviewState,
@@ -1503,7 +1638,7 @@ export async function saveOutreachMessage(
     outreachMessages.push(newMessage);
   }
 
-  const synchronizedCampaigns = syncCampaignsForMessages(project.campaigns, outreachMessages);
+  const synchronizedCampaigns = syncCampaignsForMessages(campaigns, outreachMessages);
 
   const updated = updateProjectWithVerdict({
     ...project,

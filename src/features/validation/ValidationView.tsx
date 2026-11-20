@@ -28,6 +28,7 @@ import { classifyExperimentResult, type Experiment, type ExperimentStatus, type 
 import { EVIDENCE_DIMENSION_LABELS, type EvidenceKind } from "../../domain/evidence";
 import { DESK_RESEARCH_CERTAINTY_CAP, isRealObservedEvidence } from "../../domain/certainty";
 import { getValidationStrategy } from "../../domain/validationStrategy";
+import { resolveAudienceLabel } from "../../domain/audience";
 import type { SubscriptionTier } from "../../domain/subscription";
 import type { FeatureKey } from "../../domain/entitlements";
 import { useSubscription } from "../../hooks/useSubscription";
@@ -35,8 +36,11 @@ import { FeatureGateModal } from "../../components/ui/FeatureGate";
 import { DataProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import type {
   BulkUpdateProspectsPayload,
+  CreateCampaignPayload,
   CreateExperimentPayload,
   CreateProspectPayload,
+  DraftOutreachMessagePayload,
+  DraftOutreachMessageResponse,
   LandingMetricsPayload,
   RecordExperimentPayload,
   ReplyPayload,
@@ -46,7 +50,7 @@ import type {
 import { Modal } from "../../components/ui/Modal";
 import { Button } from "../../components/ui/Button";
 import { OutreachTrackingPanel } from "./components/OutreachTrackingPanel";
-import { usesMockServices } from "../../services/serviceFactory";
+import { activeProjectService, usesMockServices } from "../../services/serviceFactory";
 import { FilterBar } from "../../components/ui/FilterBar";
 import { DropdownSelect } from "../../components/ui/DropdownSelect";
 import { LandingPagePreviewFrame } from "./components/LandingPagePreviewFrame";
@@ -88,6 +92,12 @@ interface ValidationViewProps {
   onUpdateExperimentStatus?: (projectId: string, experimentId: string, status: ExperimentStatus) => Promise<BusinessProject>;
   onDuplicateExperiment?: (projectId: string, experimentId: string) => Promise<BusinessProject>;
   onCreateProspect?: (projectId: string, payload: CreateProspectPayload) => Promise<BusinessProject>;
+  onCreateCampaign?: (projectId: string, payload?: CreateCampaignPayload) => Promise<BusinessProject>;
+  onDraftOutreachMessage?: (
+    projectId: string,
+    prospectId: string,
+    payload?: DraftOutreachMessagePayload
+  ) => Promise<DraftOutreachMessageResponse>;
   onDiscoverProspects?: (projectId: string) => Promise<BusinessProject>;
   onUpdateProspectState?: (
     projectId: string,
@@ -143,6 +153,8 @@ export function ValidationView({
   onUpdateExperimentStatus,
   onDuplicateExperiment,
   onCreateProspect,
+  onCreateCampaign,
+  onDraftOutreachMessage,
   onDiscoverProspects,
   onUpdateProspectState,
   onBulkUpdateProspects,
@@ -171,6 +183,9 @@ export function ValidationView({
   const [newProspectCompany, setNewProspectCompany] = useState("");
   const [newProspectRole, setNewProspectRole] = useState("");
   const [newProspectEmail, setNewProspectEmail] = useState("");
+  const [newProspectMarkVerified, setNewProspectMarkVerified] = useState(true);
+  const [isCreatingCampaign, setIsCreatingCampaign] = useState(false);
+  const [confirmApproveAndDispatch, setConfirmApproveAndDispatch] = useState(false);
   const [isDiscoveringProspects, setIsDiscoveringProspects] = useState(false);
   const [prospectDiscoveryError, setProspectDiscoveryError] = useState<string | null>(null);
 
@@ -1026,16 +1041,26 @@ export function ValidationView({
                     return;
                   }
                   try {
-                    await onCreateProspect(project.id, {
+                    const previousIds = new Set(project.prospects.map((p) => p.id));
+                    const updatedProject = await onCreateProspect(project.id, {
                       name,
                       company,
                       role,
                       ...(email ? { email } : {}),
                     });
+                    if (email && newProspectMarkVerified && onUpdateProspectState && updatedProject?.prospects) {
+                      const createdProspect = updatedProject.prospects.find(
+                        (p) => !previousIds.has(p.id) && p.recipientEmail?.toLowerCase() === email.toLowerCase()
+                      );
+                      if (createdProspect && createdProspect.verificationState !== "verified") {
+                        await onUpdateProspectState(updatedProject.id, createdProspect.id, "approved", "verified", email);
+                      }
+                    }
                     setNewProspectName("");
                     setNewProspectCompany("");
                     setNewProspectRole("");
                     setNewProspectEmail("");
+                    setNewProspectMarkVerified(true);
                     onNotice(`Added ${name} (${company}) to prospects.`);
                   } catch (error: unknown) {
                     onNotice(error instanceof Error ? error.message : "Could not add prospect.");
@@ -1096,6 +1121,18 @@ export function ValidationView({
                     disabled={!canEdit || isWorking}
                   />
                 </label>
+                {newProspectEmail.trim().length > 0 && (
+                  <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", gridColumn: "1 / -1" }}>
+                    <input
+                      type="checkbox"
+                      aria-label="Mark email as manually verified"
+                      checked={newProspectMarkVerified}
+                      onChange={(e) => setNewProspectMarkVerified(e.target.checked)}
+                      disabled={!canEdit || isWorking}
+                    />
+                    <span>Mark email as manually verified</span>
+                  </label>
+                )}
                 <Button
                   type="submit"
                   variant="secondary"
@@ -1525,7 +1562,130 @@ export function ValidationView({
       {/* 3. OUTREACH WORKFLOW */}
       {activeTab === "outreach" && (
         <div className="workspace-stack">
-          {project.campaigns.map((campaign) => (
+          {/* 3-Step Outreach Progression */}
+          <section className="panel" aria-label="Outreach workflow progression">
+            <div
+              className="panel-body"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: "12px",
+                padding: "14px 18px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab("prospects")}
+                style={{
+                  textAlign: "left",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "var(--surface-subtle)",
+                  cursor: "pointer",
+                }}
+              >
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+                  Step 1
+                </div>
+                <div style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--ink)" }}>1) Prospects</div>
+                <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  {project.prospects.filter((p) => p.recipientEmail && p.verificationState === "verified").length} verified emails
+                </div>
+              </button>
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "var(--surface-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+                  Step 2
+                </div>
+                <div style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--ink)" }}>2) Messages</div>
+                <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  {project.outreachMessages.filter((m) => m.reviewState === "approved" || m.reviewState === "ready").length} approved drafts
+                </div>
+              </div>
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--line)",
+                  background: "var(--surface-subtle)",
+                }}
+              >
+                <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+                  Step 3
+                </div>
+                <div style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--ink)" }}>3) Send &amp; Track</div>
+                <div style={{ fontSize: "12px", color: "var(--muted)" }}>
+                  {project.campaigns.length} {project.campaigns.length === 1 ? "campaign" : "campaigns"}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {project.campaigns.length === 0 && (
+            <section className="panel" aria-label="Empty outreach campaigns">
+              <div
+                className="panel-body"
+                style={{
+                  padding: "24px",
+                  textAlign: "center",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "10px",
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: "16px" }}>No Outreach Campaigns Yet</h2>
+                <p style={{ margin: 0, fontSize: "13px", color: "var(--muted)", maxWidth: "460px" }}>
+                  Create an outreach campaign to group approved prospect messages, run pre-flight checks, and dispatch emails.
+                </p>
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<Plus size={14} />}
+                  disabled={!canEdit || isWorking || isCreatingCampaign}
+                  onClick={async () => {
+                    setIsCreatingCampaign(true);
+                    try {
+                      if (onCreateCampaign) {
+                        await onCreateCampaign(project.id);
+                      } else {
+                        await activeProjectService.createCampaign(project.id);
+                        await onRefreshProject?.();
+                      }
+                      onNotice("Outreach campaign created.");
+                    } catch (err: unknown) {
+                      onNotice(err instanceof Error ? err.message : "Could not create outreach campaign.");
+                    } finally {
+                      setIsCreatingCampaign(false);
+                    }
+                  }}
+                >
+                  {isCreatingCampaign ? "Creating Campaign..." : "Create Outreach Campaign"}
+                </Button>
+              </div>
+            </section>
+          )}
+
+          {project.campaigns.map((campaign) => {
+            const verifiedEmailsCount = campaign.readyProspectIds.filter((id) => {
+              const prospect = project.prospects.find((item) => item.id === id);
+              return Boolean(prospect?.recipientEmail && prospect.verificationState === "verified");
+            }).length;
+            const approvedMessagesCount = project.outreachMessages.filter(
+              (m) =>
+                (m.campaignId === campaign.id || !m.campaignId) &&
+                (m.reviewState === "approved" || m.reviewState === "ready")
+            ).length;
+            const isProPlus = !isFreeTier && currentTier !== "builder";
+
+            return (
             <section className="panel" key={campaign.id}>
               <header className="panel-header">
                 <div>
@@ -1559,6 +1719,31 @@ export function ValidationView({
                   </div>
                 </div>
               </div>
+              <div
+                aria-label="Campaign pre-flight checklist"
+                style={{
+                  margin: "0 20px 12px 20px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "var(--surface-subtle)",
+                  border: "1px solid var(--line)",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "14px",
+                  fontSize: "12px",
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>Pre-flight:</span>
+                <span>
+                  Verified emails: <strong>{verifiedEmailsCount}/{campaign.readyProspectIds.length}</strong>
+                </span>
+                <span>
+                  Approved messages: <strong>{approvedMessagesCount}</strong>
+                </span>
+                <span>
+                  Plan: <strong>{isProPlus ? "Pro+ active" : "Pro+ required"}</strong>
+                </span>
+              </div>
               <footer className="campaign-footer" style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
                 {["draft", "ready", "paused", "approved"].includes(campaign.status) && (
                 <Button
@@ -1571,6 +1756,7 @@ export function ValidationView({
                       setGateFeature("outreach_campaign_approval");
                       return;
                     }
+                    setConfirmApproveAndDispatch(false);
                     setConfirmApproveBatchId(campaign.id);
                   }}
                 >
@@ -1581,6 +1767,30 @@ export function ValidationView({
                     : `Approve ready batch (${campaign.readyProspectIds.length})`}
                 </Button>
                 )}
+
+                {isProPlus &&
+                  onApproveCampaign &&
+                  onDispatchCampaign &&
+                  ["draft", "ready", "paused"].includes(campaign.status) && (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      icon={<Send size={15} />}
+                      disabled={
+                        !canSend ||
+                        isWorking ||
+                        isDispatching[campaign.id] ||
+                        campaign.readyProspectIds.length === 0 ||
+                        hasUnverifiedRecipients(campaign)
+                      }
+                      onClick={() => {
+                        setConfirmApproveAndDispatch(true);
+                        setConfirmApproveBatchId(campaign.id);
+                      }}
+                    >
+                      Approve &amp; Dispatch
+                    </Button>
+                  )}
 
                 {!isFreeTier && onDispatchCampaign && (campaign.status === "approved" || campaign.status === "ready") && (
                   <Button
@@ -1631,7 +1841,8 @@ export function ValidationView({
                 onRefresh={() => void handleFetchDelivery(campaign.id, true)}
               />
             </section>
-          ))}
+            );
+          })}
 
           {/* Outreach Messages Workflow Table */}
           <section className="panel">
@@ -2560,10 +2771,21 @@ export function ValidationView({
           isOpen={Boolean(activeDrawerProspect)}
           prospect={activeDrawerProspect}
           message={matchedDrawerMessage}
+          defaultCampaignId={
+            matchedDrawerMessage?.campaignId ||
+            project.campaigns.find((c) => ["draft", "ready", "paused"].includes(c.status))?.id
+          }
+          resolvedAudience={resolveAudienceLabel(project) ?? undefined}
           projectName={project.name}
           hypothesisStatement={project.currentHypothesis.statement}
           isWorking={isWorking}
           onClose={() => setActiveDrawerProspect(null)}
+          onDraftWithAi={async (payload) => {
+            if (onDraftOutreachMessage) {
+              return onDraftOutreachMessage(project.id, activeDrawerProspect.id, payload);
+            }
+            return activeProjectService.draftOutreachMessage(project.id, activeDrawerProspect.id, payload);
+          }}
           onSave={async (payload) => {
             if (onSaveOutreachMessage) {
               await onSaveOutreachMessage(project.id, payload);
@@ -2827,7 +3049,14 @@ export function ValidationView({
               This will transition all <strong>approved & ready prospects</strong> in this batch to the <strong>contacted</strong> state and begin tracking response sentiment.
             </p>
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-              <Button type="button" variant="secondary" onClick={() => setConfirmApproveBatchId(null)}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setConfirmApproveBatchId(null);
+                  setConfirmApproveAndDispatch(false);
+                }}
+              >
                 Cancel
               </Button>
               <Button
@@ -2837,15 +3066,21 @@ export function ValidationView({
                 onClick={async () => {
                   if (!canSend || !onApproveCampaign) return;
                   const targetId = confirmApproveBatchId;
+                  const shouldDispatch = confirmApproveAndDispatch;
                   setConfirmApproveBatchId(null);
+                  setConfirmApproveAndDispatch(false);
                   if (targetId) {
-                    await onApproveCampaign?.(project.id, targetId);
+                    await onApproveCampaign(project.id, targetId);
                     void refreshSubscription();
-                    onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
+                    if (shouldDispatch && onDispatchCampaign) {
+                      await handleDispatch(targetId);
+                    } else {
+                      onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
+                    }
                   }
                 }}
               >
-                Confirm & Dispatch Batch
+                {confirmApproveAndDispatch ? "Confirm Approve & Dispatch" : "Confirm & Dispatch Batch"}
               </Button>
             </div>
           </div>

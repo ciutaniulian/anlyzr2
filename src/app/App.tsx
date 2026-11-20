@@ -549,6 +549,8 @@ export function App() {
               onSelectBranch={projectsApi.selectBranch}
               onPromoteBranch={projectsApi.promoteBranch}
               onCreateProspect={projectsApi.createProspect}
+              onCreateCampaign={projectsApi.createCampaign}
+              onDraftOutreachMessage={projectsApi.draftOutreachMessage}
               onDiscoverProspects={projectsApi.discoverProspects}
               onUpdateProspectState={projectsApi.updateProspectState}
               onBulkUpdateProspects={projectsApi.bulkUpdateProspects}

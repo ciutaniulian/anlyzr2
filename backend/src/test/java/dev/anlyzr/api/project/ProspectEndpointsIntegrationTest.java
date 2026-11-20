@@ -216,6 +216,65 @@ class ProspectEndpointsIntegrationTest {
                 .containsExactlyInAnyOrder("AlphaOps", "BravoData", "CharlieSec", "DeltaFlow", "EchoScale");
     }
 
+    @Test
+    void createCampaign_derivesIcpDefaultsAndRejectsForeignAccess() throws Exception {
+        Fixture own = fixture();
+        Fixture foreign = fixture();
+
+        String response = mvc.perform(post("/api/projects/" + own.project().getId() + "/campaigns")
+                        .header("Authorization", bearer(own))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.campaigns[0].name").value("Prospect Test Project · Initial Outreach"))
+                .andExpect(jsonPath("$.campaigns[0].status").value("draft"))
+                .andExpect(jsonPath("$.campaigns[0].target").value("B2B SaaS engineering teams"))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode root = json.readTree(response);
+        assertThat(root.get("campaigns")).hasSize(1);
+
+        mvc.perform(post("/api/projects/" + foreign.project().getId() + "/campaigns")
+                        .header("Authorization", bearer(own))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void draftOutreachMessage_fallsBackDeterministicallyWithoutGenericStrings() throws Exception {
+        Fixture own = fixture();
+        Prospect prospect = new Prospect();
+        prospect.setProjectId(own.project().getId());
+        prospect.setCompany("Acme Cloud");
+        prospect.setSuggestedBuyer("Jane Doe (VP Engineering)");
+        prospect.setIndustry("Finance Operations");
+        prospect.setReasonForFit("Scaling CI/CD release verification");
+        prospect.setVerificationState("needs_review");
+        prospect = prospects.saveAndFlush(prospect);
+
+        String response = mvc.perform(post("/api/projects/" + own.project().getId() + "/prospects/" + prospect.getId() + "/draft-message")
+                        .header("Authorization", bearer(own))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("tone", "consultative"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subject").isNotEmpty())
+                .andExpect(jsonPath("$.body").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode root = json.readTree(response);
+        String subject = root.get("subject").asText();
+        String body = root.get("body").asText();
+        assertThat(subject).doesNotContainIgnoringCase("Finance Operations")
+                .doesNotContainIgnoringCase("undefined")
+                .doesNotContainIgnoringCase("Target audience");
+        assertThat(body).doesNotContainIgnoringCase("Finance Operations")
+                .doesNotContainIgnoringCase("undefined")
+                .doesNotContainIgnoringCase("Target audience");
+        assertThat(body).contains("10-minute");
+        assertThat(body.trim().split("\\s+").length).isLessThanOrEqualTo(120);
+    }
+
     private Fixture fixture() {
         User user = new User();
         user.setEmail("prospect-" + UUID.randomUUID() + "@anlyzr.test");

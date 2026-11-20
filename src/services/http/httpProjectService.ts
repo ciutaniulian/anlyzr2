@@ -6,10 +6,13 @@ import type {
   AddEvidencePayload,
   BulkUpdateProspectsPayload,
   CreateBranchPayload,
+  CreateCampaignPayload,
   CreateExperimentPayload,
   CreateHypothesisPayload,
   CreateMarketingIterationPayload,
   CreateProspectPayload,
+  DraftOutreachMessagePayload,
+  DraftOutreachMessageResponse,
   IProjectService,
   LandingMetricsPayload,
   RecordDecisionPayload,
@@ -187,6 +190,13 @@ export class HttpProjectService implements IProjectService {
   }
 
   // Prospects & Outreach
+  async createCampaign(projectId: string, payload?: CreateCampaignPayload): Promise<BusinessProject> {
+    return fetchProject(`/api/projects/${projectId}/campaigns`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    });
+  }
+
   async createProspect(projectId: string, payload: CreateProspectPayload): Promise<BusinessProject> {
     return fetchProject(`/api/projects/${projectId}/prospects`, {
       method: "POST",
@@ -218,6 +228,20 @@ export class HttpProjectService implements IProjectService {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  async draftOutreachMessage(
+    projectId: string,
+    prospectId: string,
+    payload?: DraftOutreachMessagePayload
+  ): Promise<DraftOutreachMessageResponse> {
+    return httpFetch<DraftOutreachMessageResponse>(
+      `/api/projects/${projectId}/prospects/${prospectId}/draft-message`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload ?? {}),
+      }
+    );
   }
 
   async saveOutreachMessage(projectId: string, payload: SaveOutreachMessagePayload): Promise<BusinessProject> {

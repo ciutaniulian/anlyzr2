@@ -49,6 +49,7 @@ public class ProjectOutreachService {
             "approved", "contacted", "replied", "interested", "interview", "pilot", "waitlist", "not_interested");
     public static final Set<String> PROSPECT_VERIFICATION_STATES = Set.of("synthetic", "needs_review", "verified", "failed");
     public static final Set<String> MESSAGE_REVIEW_STATES = Set.of("draft", "needs_review", "approved", "rejected", "ready");
+    private static final Set<String> OPEN_CAMPAIGN_STATUSES = Set.of("draft", "ready", "paused");
     public static final Set<String> REPLY_LABELS = Set.of(
             "positive", "negative", "objection", "interview_accepted",
             "pilot_interest", "wrong_person", "price_concern", "timing_concern");
@@ -324,6 +325,64 @@ public class ProjectOutreachService {
         return project;
     }
 
+    public Project createCampaign(String userId, String projectId, ProjectController.CreateCampaignReq req) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Campaign campaign = createDefaultCampaign(project, req);
+        addTimelineEvent(projectId, "Outreach campaign created",
+                "Created campaign " + campaign.getName() + " targeting " + campaign.getTarget() + ".", "outreach");
+        recordAudit(userId, projectId, "CAMPAIGN_CREATED");
+        return projectRepository.save(project);
+    }
+
+    public Campaign ensureActiveCampaign(Project project) {
+        List<Campaign> existing = safeList(campaignRepository.findByProjectIdOrderByCreatedAtDesc(project.getId()));
+        for (Campaign c : existing) {
+            if (c.getStatus() != null && OPEN_CAMPAIGN_STATUSES.contains(c.getStatus().toLowerCase(Locale.ROOT))) {
+                return c;
+            }
+        }
+        return createDefaultCampaign(project, null);
+    }
+
+    private Campaign createDefaultCampaign(Project project, ProjectController.CreateCampaignReq req) {
+        Hypothesis activeHyp = resolveActiveHypothesis(project.getId());
+        String projectName = !isBlank(project.getName()) ? project.getName().trim() : "Outreach";
+        String defaultName = projectName + " · Initial Outreach";
+        String defaultTarget = ProjectService.resolveAudienceFromProject(project);
+        String defaultPain = firstNonBlank(
+                project.getIcpLikelyPain(),
+                activeHyp != null ? activeHyp.getUnresolvedQuestion() : null,
+                "Manual workflow friction slowing down the team"
+        );
+        String defaultValueProp = firstNonBlank(
+                activeHyp != null ? activeHyp.getStatement() : null,
+                project.getOriginalIdea(),
+                project.getSubjectDescription(),
+                projectName
+        );
+        String defaultAsk = "10-minute feedback call or early pilot";
+        String defaultTone = "direct";
+
+        Campaign campaign = new Campaign();
+        campaign.setProjectId(project.getId());
+        campaign.setName(req != null && !isBlank(req.name()) ? req.name().trim() : defaultName);
+        campaign.setTarget(req != null && !isBlank(req.target()) ? req.target().trim() : defaultTarget);
+        campaign.setPainHypothesis(req != null && !isBlank(req.painHypothesis()) ? req.painHypothesis().trim() : defaultPain);
+        campaign.setValueProp(req != null && !isBlank(req.valueProp()) ? req.valueProp().trim() : defaultValueProp);
+        campaign.setAsk(req != null && !isBlank(req.ask()) ? req.ask().trim() : defaultAsk);
+        campaign.setTone(req != null && !isBlank(req.tone()) ? req.tone().trim().toLowerCase(Locale.ROOT) : defaultTone);
+        campaign.setStatus("draft");
+        return campaignRepository.save(campaign);
+    }
+
+    private Hypothesis resolveActiveHypothesis(String projectId) {
+        return hypothesisRepository.findCurrentByProjectId(projectId)
+                .orElseGet(() -> {
+                    List<Hypothesis> hypotheses = safeList(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc(projectId));
+                    return hypotheses.isEmpty() ? null : hypotheses.get(0);
+                });
+    }
+
     public Project saveOutreachMessage(String userId, String projectId, SaveOutreachMessageReq req) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         if (outreachQueueIntegrity != null) {
@@ -331,6 +390,7 @@ public class ProjectOutreachService {
             if (req.id() != null && !req.id().isBlank()) outreachQueueIntegrity.requireMessageEditable(req.id());
         }
         requireMessageReviewState(req.reviewState());
+        String normalizedReviewState = normalizeReviewState(req.reviewState());
         if (req.prospectId() == null || req.prospectId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A prospect is required");
         }
@@ -346,12 +406,21 @@ public class ProjectOutreachService {
         }
 
         String previousCampaignId = msg.getCampaignId();
+        String targetCampaignId;
+        if (req.campaignId() != null && !req.campaignId().isBlank()) {
+            targetCampaignId = req.campaignId();
+        } else if (previousCampaignId != null && !previousCampaignId.isBlank()) {
+            targetCampaignId = previousCampaignId;
+        } else {
+            targetCampaignId = ensureActiveCampaign(project).getId();
+        }
+
         msg.setProjectId(projectId);
         msg.setProspectId(req.prospectId());
-        msg.setCampaignId(req.campaignId() == null || req.campaignId().isBlank() ? null : req.campaignId());
+        msg.setCampaignId(targetCampaignId);
         msg.setSubject(req.subject());
         msg.setBody(req.body());
-        msg.setReviewState(req.reviewState());
+        msg.setReviewState(normalizedReviewState);
         msg.setRiskReason(req.riskReason());
         outreachMessageRepository.save(msg);
 
@@ -371,10 +440,11 @@ public class ProjectOutreachService {
         OutreachMessage msg = outreachMessageRepository.findByIdAndProjectId(msgId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Outreach message not found"));
         requireMessageReviewState(reviewState);
+        String normalizedReviewState = normalizeReviewState(reviewState);
         prospectRepository.findByIdAndProjectId(msg.getProspectId(), projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
         requireCampaignReference(projectId, msg.getCampaignId());
-        msg.setReviewState(reviewState);
+        msg.setReviewState(normalizedReviewState);
         outreachMessageRepository.save(msg);
 
         syncCampaignMessageStates(projectId, msg.getCampaignId());
@@ -685,6 +755,17 @@ public class ProjectOutreachService {
         } catch (IllegalArgumentException e) {
             return false;
         }
+    }
+
+    private String normalizeReviewState(String state) {
+        return "ready".equals(state) ? "approved" : state;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return "";
     }
 
     private boolean isBlank(String value) {
