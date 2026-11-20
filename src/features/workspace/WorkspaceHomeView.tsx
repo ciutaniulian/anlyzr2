@@ -61,7 +61,8 @@ export function WorkspaceHomeView({
 
     const destinationPath = "";
 
-    const combinedTarget = [targetAudience.trim(), marketGeography.trim()].filter(Boolean).join(" · ") || "Target audience";
+    const trimmedTarget = targetAudience.trim();
+    const trimmedGeography = marketGeography.trim();
 
     const unsubscribe = subscribeInitialPipelineProgress((_projectId, stageIndex, detailMessage) => {
       setPipelineStageIndex(stageIndex);
@@ -71,7 +72,11 @@ export function WorkspaceHomeView({
     try {
       if (onCreateProject) {
         const created = await onCreateProject(
-          { idea: ideaToSubmit, targetCustomer: combinedTarget },
+          {
+            idea: ideaToSubmit,
+            targetCustomer: trimmedTarget,
+            ...(trimmedGeography ? { geography: trimmedGeography } : {}),
+          },
           destinationPath
         );
         if (created && typeof created === "object" && "id" in created && !wasPipelineExecuted(created.id)) {

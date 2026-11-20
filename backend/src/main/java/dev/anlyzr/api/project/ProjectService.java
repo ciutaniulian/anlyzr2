@@ -270,9 +270,6 @@ public class ProjectService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idea or business name is required");
         }
         String subjectType = normalizeSubjectType(draft.subjectType());
-        if ("IDEA".equals(subjectType) && (draft.targetCustomer() == null || draft.targetCustomer().isBlank())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Target customer is required");
-        }
         String website = normalizeWebsite(draft.website());
         String description = optionalText(draft.description());
         if ("EXISTING_BUSINESS".equals(subjectType) && description == null && website == null) {
@@ -286,7 +283,7 @@ public class ProjectService {
         String businessName = optionalText(draft.businessName());
         project.setName("EXISTING_BUSINESS".equals(subjectType) && businessName != null ? businessName : deriveName(draft.idea()));
         project.setOriginalIdea(description != null ? description : draft.idea().trim());
-        project.setTargetCustomer(optionalText(draft.targetCustomer()) != null ? draft.targetCustomer().trim() : "Current customers");
+        project.setTargetCustomer(optionalText(draft.targetCustomer()));
         project.setSubjectType(subjectType);
         project.setAnalysisGoal(analysisGoal);
         project.setWebsite(website);
@@ -348,7 +345,7 @@ public class ProjectService {
             project.setOriginalIdea(req.originalIdea().trim());
             project.setReplySynthesis(null);
         }
-        if (req.targetCustomer() != null && !req.targetCustomer().isBlank() && !req.targetCustomer().trim().equals(project.getTargetCustomer())) {
+        if (!isGenericOrBlankAudience(req.targetCustomer(), project.getGeography()) && !req.targetCustomer().trim().equals(project.getTargetCustomer())) {
             project.setTargetCustomer(req.targetCustomer().trim());
             project.setReplySynthesis(null);
         }
@@ -420,7 +417,8 @@ public class ProjectService {
         h.setProjectId(projectId);
         h.setCategory(req.category() != null ? req.category() : "demand");
         h.setStatement(req.statement());
-        h.setTargetCustomer(req.targetCustomer() != null ? req.targetCustomer() : project.getTargetCustomer());
+        h.setTargetCustomer(!isGenericOrBlankAudience(req.targetCustomer(), project.getGeography())
+                ? req.targetCustomer().trim() : resolveAudience(project));
         h.setUnresolvedQuestion(req.unresolvedQuestion() != null ? req.unresolvedQuestion() : "");
         h.setStatus(req.initialStatus() != null ? req.initialStatus() : "untested");
         h.setConfidence(30);
@@ -443,7 +441,9 @@ public class ProjectService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hypothesis not found"));
         if (req.category() != null) h.setCategory(req.category());
         if (req.statement() != null) h.setStatement(req.statement());
-        if (req.targetCustomer() != null) h.setTargetCustomer(req.targetCustomer());
+        if (req.targetCustomer() != null && !isGenericOrBlankAudience(req.targetCustomer(), project.getGeography())) {
+            h.setTargetCustomer(req.targetCustomer().trim());
+        }
         if (req.unresolvedQuestion() != null) h.setUnresolvedQuestion(req.unresolvedQuestion());
         if (req.status() != null) h.setStatus(req.status());
         hypothesisRepository.save(h);
@@ -1145,7 +1145,7 @@ public class ProjectService {
                 .findFirst()
                 .orElse(baseline.getId());
 
-        String currentTarget = firstNonBlank(project.getTargetCustomer(), "Target buyers");
+        String currentTarget = resolveAudience(project);
         String currentIdea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "the solution");
         List<ReplyInsight> replies = safeList(replyInsightRepository.findByProjectId(project.getId()));
         ReplyInsight topObjection = replies.stream()
@@ -1382,8 +1382,11 @@ public class ProjectService {
         if (updates.hypothesis() != null) page.setHypothesis(updates.hypothesis());
         else if (page.getHypothesis() == null) page.setHypothesis(project.getOriginalIdea() != null ? project.getOriginalIdea() : "Validation Hypothesis");
 
-        if (updates.audience() != null) page.setAudience(updates.audience());
-        else if (page.getAudience() == null) page.setAudience(project.getTargetCustomer() != null ? project.getTargetCustomer() : "Target Audience");
+        if (updates.audience() != null && !isGenericOrBlankAudience(updates.audience(), project.getGeography())) {
+            page.setAudience(updates.audience().trim());
+        } else if (isGenericOrBlankAudience(page.getAudience(), project.getGeography())) {
+            page.setAudience(resolveAudience(project));
+        }
 
         if (updates.headline() != null) page.setHeadline(updates.headline());
         else if (page.getHeadline() == null) page.setHeadline("Validation Landing Page");
@@ -1521,10 +1524,11 @@ public class ProjectService {
         Project project = projectRepository.findById(page.getProjectId()).orElse(null);
         if (project == null) return null;
 
+        String resolvedAudience = resolveAudience(project);
         return new PublicValidationPageDto(
-                toLandingPageDto(page),
+                toLandingPageDto(page, resolvedAudience),
                 project.getName(),
-                project.getTargetCustomer(),
+                resolvedAudience,
                 project.getBusinessCategory(),
                 project.isSynthetic()
         );
@@ -1624,6 +1628,7 @@ public class ProjectService {
         return toDto(projectRepository.save(project));
     }
 
+    @Transactional
     public BusinessProjectDto updateIcp(String userId, String projectId, IcpProfileDto updates) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         if (updates == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ICP updates are required");
@@ -1635,6 +1640,35 @@ public class ProjectService {
         if (updates.triggerSignals() != null) project.setIcpTriggerSignals(cleanIcpList(updates.triggerSignals()));
         if (updates.likelyPain() != null) project.setIcpLikelyPain(optionalText(updates.likelyPain()));
         if (updates.buyerRole() != null) project.setIcpBuyerRole(optionalText(updates.buyerRole()));
+
+        String resolvedAudience = formatIcpAudience(resolveIcpProfile(project));
+        if (isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())
+                || !isGenericOrBlankAudience(updates.buyerRole())
+                || updates.industries() != null) {
+            project.setTargetCustomer(resolvedAudience);
+        }
+
+        for (Hypothesis h : safeList(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc(projectId))) {
+            if (isGenericOrBlankAudience(h.getTargetCustomer(), project.getGeography())) {
+                h.setTargetCustomer(resolvedAudience);
+                hypothesisRepository.save(h);
+            }
+        }
+        for (Experiment exp : safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(projectId))) {
+            if (!"complete".equalsIgnoreCase(exp.getStatus())
+                    && isGenericOrBlankAudience(exp.getAudience(), project.getGeography())) {
+                exp.setAudience(resolvedAudience);
+                experimentRepository.save(exp);
+            }
+        }
+        for (LandingPage page : safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(projectId))) {
+            if (!"archived".equalsIgnoreCase(page.getState())
+                    && isGenericOrBlankAudience(page.getAudience(), project.getGeography())) {
+                page.setAudience(resolvedAudience);
+                landingPageRepository.save(page);
+            }
+        }
+
         addTimelineEvent(projectId, "ICP profile updated", "Founder updated target-customer criteria.", "project");
         recordAudit(userId, projectId, "ICP_UPDATED");
         return toDto(projectRepository.save(project));
@@ -1675,44 +1709,47 @@ public class ProjectService {
 
     private void autoPopulateIcp(Project project, boolean allowBedrock) {
         if (project == null) return;
-        if (!needsIcpAutoPopulate(project)) return;
+        if (needsIcpAutoPopulate(project)) {
+            IcpProfileDto extracted = allowBedrock ? extractIcpWithBedrock(project) : null;
+            IcpProfileDto fallback = extractIcpDeterministically(project);
 
-        IcpProfileDto extracted = allowBedrock ? extractIcpWithBedrock(project) : null;
-        IcpProfileDto fallback = extractIcpDeterministically(project);
-
-        if (isBlankList(project.getIcpIndustries())) {
-            List<String> industries = extracted != null && !isBlankList(extracted.industries())
-                    ? extracted.industries() : fallback.industries();
-            project.setIcpIndustries(cleanIcpList(industries));
+            if (isBlankList(project.getIcpIndustries())) {
+                List<String> industries = extracted != null && !isBlankList(extracted.industries())
+                        ? extracted.industries() : fallback.industries();
+                project.setIcpIndustries(cleanIcpList(industries));
+            }
+            if (isBlankText(project.getIcpCompanySize())) {
+                project.setIcpCompanySize(firstNonBlank(extracted != null ? extracted.companySize() : null, fallback.companySize()));
+            }
+            if (isBlankText(project.getIcpGeography())) {
+                String geo = firstNonBlank(project.getGeography(), extracted != null ? extracted.geography() : null, fallback.geography());
+                project.setIcpGeography(geo);
+            }
+            if (isBlankText(project.getIcpRevenueRange())) {
+                project.setIcpRevenueRange(firstNonBlank(extracted != null ? extracted.revenueRange() : null, fallback.revenueRange()));
+            }
+            if (isBlankList(project.getIcpTechnologySignals())) {
+                List<String> tech = extracted != null && !isBlankList(extracted.technologySignals())
+                        ? extracted.technologySignals() : fallback.technologySignals();
+                project.setIcpTechnologySignals(cleanIcpList(tech));
+            }
+            if (isBlankList(project.getIcpTriggerSignals())) {
+                List<String> triggers = extracted != null && !isBlankList(extracted.triggerSignals())
+                        ? extracted.triggerSignals() : fallback.triggerSignals();
+                project.setIcpTriggerSignals(cleanIcpList(triggers));
+            }
+            if (isBlankText(project.getIcpLikelyPain())) {
+                project.setIcpLikelyPain(firstNonBlank(extracted != null ? extracted.likelyPain() : null, fallback.likelyPain()));
+            }
+            if (isGenericOrBlankAudience(project.getIcpBuyerRole(), project.getGeography())) {
+                String role = !isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())
+                        ? project.getTargetCustomer().trim()
+                        : firstNonBlank(extracted != null && !isGenericOrBlankAudience(extracted.buyerRole(), project.getGeography()) ? extracted.buyerRole() : null, fallback.buyerRole());
+                project.setIcpBuyerRole(role);
+            }
         }
-        if (isBlankText(project.getIcpCompanySize())) {
-            project.setIcpCompanySize(firstNonBlank(extracted != null ? extracted.companySize() : null, fallback.companySize()));
-        }
-        if (isBlankText(project.getIcpGeography())) {
-            String geo = firstNonBlank(project.getGeography(), extracted != null ? extracted.geography() : null, fallback.geography());
-            project.setIcpGeography(geo);
-        }
-        if (isBlankText(project.getIcpRevenueRange())) {
-            project.setIcpRevenueRange(firstNonBlank(extracted != null ? extracted.revenueRange() : null, fallback.revenueRange()));
-        }
-        if (isBlankList(project.getIcpTechnologySignals())) {
-            List<String> tech = extracted != null && !isBlankList(extracted.technologySignals())
-                    ? extracted.technologySignals() : fallback.technologySignals();
-            project.setIcpTechnologySignals(cleanIcpList(tech));
-        }
-        if (isBlankList(project.getIcpTriggerSignals())) {
-            List<String> triggers = extracted != null && !isBlankList(extracted.triggerSignals())
-                    ? extracted.triggerSignals() : fallback.triggerSignals();
-            project.setIcpTriggerSignals(cleanIcpList(triggers));
-        }
-        if (isBlankText(project.getIcpLikelyPain())) {
-            project.setIcpLikelyPain(firstNonBlank(extracted != null ? extracted.likelyPain() : null, fallback.likelyPain()));
-        }
-        if (isGenericOrBlankBuyerRole(project.getIcpBuyerRole())) {
-            String role = !isGenericOrBlankBuyerRole(project.getTargetCustomer())
-                    ? project.getTargetCustomer().trim()
-                    : firstNonBlank(extracted != null && !isGenericOrBlankBuyerRole(extracted.buyerRole()) ? extracted.buyerRole() : null, fallback.buyerRole());
-            project.setIcpBuyerRole(role);
+        if (isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())) {
+            project.setTargetCustomer(formatIcpAudience(resolveIcpProfile(project)));
         }
     }
 
@@ -1742,12 +1779,12 @@ public class ProjectService {
                 ? p.getIcpLikelyPain()
                 : (fallback != null ? fallback.likelyPain() : "");
         String buyerRole;
-        if (!isGenericOrBlankBuyerRole(p.getIcpBuyerRole())) {
+        if (!isGenericOrBlankAudience(p.getIcpBuyerRole(), p.getGeography())) {
             buyerRole = p.getIcpBuyerRole();
-        } else if (!isGenericOrBlankBuyerRole(p.getTargetCustomer())) {
+        } else if (!isGenericOrBlankAudience(p.getTargetCustomer(), p.getGeography())) {
             buyerRole = p.getTargetCustomer().trim();
         } else {
-            buyerRole = fallback != null ? fallback.buyerRole() : "Primary Decision Maker";
+            buyerRole = fallback != null ? fallback.buyerRole() : "Operations & Product Lead";
         }
 
         return new IcpProfileDto(industries, companySize, geo, revenueRange, techSignals, triggerSignals, likelyPain, buyerRole);
@@ -1769,13 +1806,16 @@ public class ProjectService {
         boolean accounted = false;
         try {
             String idea = firstNonBlank(project.getOriginalIdea(), project.getSubjectDescription(), project.getName(), "New business idea");
-            String target = firstNonBlank(project.getTargetCustomer(), "Target buyers");
+            String rawTarget = project.getTargetCustomer();
+            String targetLine = isGenericOrBlankAudience(rawTarget, project.getGeography())
+                    ? ""
+                    : "\nTarget customer: " + rawTarget.trim();
             String prompt = "Extract a structured B2B/B2C Ideal Customer Profile (ICP) as strict JSON with keys: "
                     + "industries (array of 1-3 short strings), companySize (string), geography (string), "
                     + "revenueRange (string), technologySignals (array of 1-3 short strings), "
                     + "triggerSignals (array of 1-3 short strings), likelyPain (concise 1-sentence string), "
                     + "buyerRole (specific job title or buyer persona, never 'Target audience').\n"
-                    + "Idea: " + idea + "\nTarget customer: " + target
+                    + "Idea: " + idea + targetLine
                     + (isBlankText(project.getGeography()) ? "" : "\nGeography hint: " + project.getGeography());
 
             if (aiCallBudgetService != null) {
@@ -1988,10 +2028,101 @@ public class ProjectService {
         return values == null || values.isEmpty() || values.stream().allMatch(this::isBlankText);
     }
 
-    private boolean isGenericOrBlankBuyerRole(String value) {
+    private static final Set<String> GENERIC_AUDIENCE_LABELS = Set.of(
+            "target audience",
+            "target customers",
+            "target customer",
+            "current customers",
+            "current customer",
+            "target buyers",
+            "target buyer",
+            "primary decision maker",
+            "decision maker",
+            "audience",
+            "customers"
+    );
+
+    public static boolean isGenericOrBlankAudience(String value) {
+        return isGenericOrBlankAudience(value, null);
+    }
+
+    public static boolean isGenericOrBlankAudience(String value, String geography) {
         if (value == null || value.isBlank()) return true;
         String norm = value.trim().toLowerCase(Locale.ROOT);
-        return "target audience".equals(norm) || "target customers".equals(norm) || "current customers".equals(norm);
+        if (GENERIC_AUDIENCE_LABELS.contains(norm)) return true;
+        String geoNorm = geography == null ? null : geography.trim().toLowerCase(Locale.ROOT);
+        if (geoNorm != null && !geoNorm.isBlank() && norm.equals(geoNorm)) return true;
+        if (value.contains("·") || value.contains("|")) {
+            String[] parts = value.split("[·|]");
+            boolean hasAnyNonBlank = false;
+            boolean hasGenericPart = false;
+            boolean allGenericOrGeo = true;
+            for (String part : parts) {
+                String partNorm = part.trim().toLowerCase(Locale.ROOT);
+                if (partNorm.isBlank()) continue;
+                hasAnyNonBlank = true;
+                boolean partGeneric = GENERIC_AUDIENCE_LABELS.contains(partNorm);
+                boolean partGeo = geoNorm != null && !geoNorm.isBlank() && partNorm.equals(geoNorm);
+                if (partGeneric) hasGenericPart = true;
+                if (!partGeneric && !partGeo) {
+                    allGenericOrGeo = false;
+                }
+            }
+            if (!hasAnyNonBlank || hasGenericPart || allGenericOrGeo) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String formatIcpAudience(IcpProfileDto icp) {
+        if (icp == null) return "Operations & Product Lead";
+        String role = !isGenericOrBlankAudience(icp.buyerRole(), icp.geography())
+                ? icp.buyerRole().trim()
+                : "Operations & Product Lead";
+        String primaryIndustry = icp.industries() == null ? null : icp.industries().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isBlank() && !"general".equalsIgnoreCase(s))
+                .findFirst()
+                .orElse(null);
+        if (primaryIndustry != null && !role.toLowerCase(Locale.ROOT).contains(primaryIndustry.toLowerCase(Locale.ROOT))) {
+            return role + " in " + primaryIndustry;
+        }
+        return role;
+    }
+
+    private String resolveAudience(Project project) {
+        if (project == null) return "Operations & Product Lead";
+        if (!isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())) {
+            return project.getTargetCustomer().trim();
+        }
+        return formatIcpAudience(resolveIcpProfile(project));
+    }
+
+    public static String resolveAudienceFromProject(Project project) {
+        if (project == null) return "Operations & Product Lead";
+        if (!isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())) {
+            return project.getTargetCustomer().trim();
+        }
+        if (!isGenericOrBlankAudience(project.getIcpBuyerRole(), project.getGeography())) {
+            String primaryIndustry = project.getIcpIndustries() == null ? null : project.getIcpIndustries().stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isBlank() && !"general".equalsIgnoreCase(s))
+                    .findFirst()
+                    .orElse(null);
+            String role = project.getIcpBuyerRole().trim();
+            if (primaryIndustry != null && !role.toLowerCase(Locale.ROOT).contains(primaryIndustry.toLowerCase(Locale.ROOT))) {
+                return role + " in " + primaryIndustry;
+            }
+            return role;
+        }
+        return "Operations & Product Lead";
+    }
+
+    private boolean isGenericOrBlankBuyerRole(String value) {
+        return isGenericOrBlankAudience(value);
     }
 
     private String firstNonBlank(String... values) {
@@ -2058,8 +2189,9 @@ public class ProjectService {
         exp.setType("pilot");
         exp.setStatus("recommended");
         exp.setHypothesis(hypothesis.getStatement());
-        exp.setMethod("Ask 10 target buyers for a concrete pilot commitment before building.");
-        exp.setAudience(project.getTargetCustomer());
+        String audience = resolveAudience(project);
+        exp.setMethod("Ask 10 " + audience + " for a concrete pilot commitment before building.");
+        exp.setAudience(audience);
         exp.setExpectedOutcome("At least 3 of 10 buyers commit to a pilot; 0 commitments is a failure signal.");
         exp.setTargetMetricLabel("Pilot commitments");
         exp.setTargetMetricValue("3 of 10");
@@ -2269,17 +2401,18 @@ public class ProjectService {
     }
 
     private String initialHypothesis(Project project) {
+        String audience = resolveAudience(project);
         if ("EXISTING_BUSINESS".equals(project.getSubjectType())) {
             return switch (project.getAnalysisGoal()) {
                 case "ENTER_NEW_MARKET" -> project.getName() + " can find sufficient demand in " + geography(project) + " at a viable price point.";
                 case "LAUNCH_NEW_PRODUCT" -> project.getName() + " can launch a new offer that solves a validated customer problem.";
-                case "ANALYZE_POSITIONING" -> project.getName() + " can improve positioning for " + project.getTargetCustomer() + " versus current alternatives.";
+                case "ANALYZE_POSITIONING" -> project.getName() + " can improve positioning for " + audience + " versus current alternatives.";
                 case "ANALYZE_COMPETITION" -> project.getName() + " has a testable differentiation opportunity against current competitors.";
-                case "VALIDATE_DEMAND" -> project.getName() + " has unmet demand among " + project.getTargetCustomer() + ".";
-                default -> project.getName() + " has a testable growth opportunity for " + project.getTargetCustomer() + ".";
+                case "VALIDATE_DEMAND" -> project.getName() + " has unmet demand among " + audience + ".";
+                default -> project.getName() + " has a testable growth opportunity for " + audience + ".";
             };
         }
-        return "Target customers (" + project.getTargetCustomer() + ") experience high friction with current solutions and will pay for a streamlined alternative.";
+        return audience + " experience high friction with current solutions and will pay for a streamlined alternative.";
     }
 
     private String initialQuestion(Project project) {
@@ -2326,12 +2459,19 @@ public class ProjectService {
         Map<String, List<HypothesisEvidenceLink>> linksByHypothesis = allLinks.stream()
                 .collect(Collectors.groupingBy(HypothesisEvidenceLink::getHypothesisId));
 
+        IcpProfileDto resolvedIcp = resolveIcpProfile(p);
+        String resolvedTargetCustomer = !isGenericOrBlankAudience(p.getTargetCustomer(), p.getGeography())
+                ? p.getTargetCustomer().trim()
+                : formatIcpAudience(resolvedIcp);
+
         Map<String, HypothesisDto> hypDtoMap = hypList.stream()
                 .collect(Collectors.toMap(Hypothesis::getId,
                         h -> toHypothesisDto(h,
                                 linksByHypothesis.getOrDefault(h.getId(), List.of()),
                                 experimentsByHypothesis.getOrDefault(h.getId(), List.of())
-                                        .stream().map(Experiment::getId).toList()),
+                                        .stream().map(Experiment::getId).toList(),
+                                resolvedTargetCustomer,
+                                p.getGeography()),
                         (a, b) -> a, LinkedHashMap::new));
         List<HypothesisDto> hypothesisDtos = new ArrayList<>(hypDtoMap.values());
         HypothesisDto currentHypDto = currentHyp != null ? hypDtoMap.get(currentHyp.getId()) : null;
@@ -2366,7 +2506,7 @@ public class ProjectService {
         ValidationRouteDto route = new ValidationRouteDto(
                 p.getBusinessCategory() != null ? p.getBusinessCategory() : "b2b_saas",
                 "Next buyer test",
-                "Ask target buyers for a concrete pilot commitment before building.",
+                "Ask " + resolvedTargetCustomer + " for a concrete pilot commitment before building.",
                 experiments.stream().filter(ex -> currentHyp != null && currentHyp.getId().equals(ex.getHypothesisId()) &&
                         !"complete".equals(ex.getStatus())).findFirst().map(ex -> List.of(ex.getMethod())).orElse(List.of())
         );
@@ -2378,7 +2518,7 @@ public class ProjectService {
                 subscriptionRepository.findByUserId(p.getUserId()).map(Subscription::getTier).orElse("free"),
                 p.getName(),
                 p.getOriginalIdea(),
-                p.getTargetCustomer(),
+                resolvedTargetCustomer,
                 p.getSubjectType(),
                 p.getAnalysisGoal(),
                 p.getWebsite(),
@@ -2398,15 +2538,15 @@ public class ProjectService {
                         (int) evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).count(),
                         evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).map(Evidence::getId).toList(),
                         currentHyp != null ? currentHyp.getUnresolvedQuestion() : "Which buyer will commit before a product exists?")),
-                validationRisks(hypothesisDtos, experimentsByHypothesis),
+                validationRisks(hypothesisDtos, experimentsByHypothesis, resolvedTargetCustomer),
                 p.getHealth(),
                 route,
                 claims.stream().map(this::toClaimDto).toList(),
                 evidenceList.stream().map(this::toEvidenceDto).toList(),
                 sources.stream().map(this::toSourceDto).toList(),
-                experiments.stream().map(this::toExperimentDto).toList(),
-                landingPages.stream().map(this::toLandingPageDto).toList(),
-                resolveIcpProfile(p),
+                experiments.stream().map(ex -> toExperimentDto(ex, resolvedTargetCustomer, p.getGeography())).toList(),
+                landingPages.stream().map(lp -> toLandingPageDto(lp, resolvedTargetCustomer, p.getGeography())).toList(),
+                resolvedIcp,
                 prospects.stream().map(this::toProspectDto).toList(),
                 messages.stream().map(this::toOutreachMessageDto).toList(),
                 campaigns.stream().map(this::toCampaignDto).toList(),
@@ -2435,7 +2575,8 @@ public class ProjectService {
     }
 
     private List<RiskDto> validationRisks(List<HypothesisDto> hypotheses,
-                                          Map<String, List<Experiment>> experimentsByHypothesis) {
+                                          Map<String, List<Experiment>> experimentsByHypothesis,
+                                          String resolvedAudience) {
         List<RiskDto> risks = new ArrayList<>();
         for (HypothesisDto hypothesis : hypotheses) {
             List<Experiment> tests = experimentsByHypothesis.getOrDefault(hypothesis.id(), List.of());
@@ -2458,11 +2599,11 @@ public class ProjectService {
                     .map(Experiment::getMethod).map(this::optionalText).filter(Objects::nonNull)
                     .findFirst().orElse(null);
             String mitigation = testMethod != null ? testMethod : switch (hypothesis.category()) {
-                case "problem" -> "Ask target customers to walk through the last time they faced this problem and how they solved it.";
-                case "willingness_to_pay" -> "Offer a priced pilot and record how many target buyers commit.";
+                case "problem" -> "Ask " + resolvedAudience + " to walk through the last time they faced this problem and how they solved it.";
+                case "willingness_to_pay" -> "Offer a priced pilot and record how many " + resolvedAudience + " commit.";
                 case "acquisition" -> "Test one acquisition channel and measure qualified responses against a predefined threshold.";
-                case "positioning" -> "Show target buyers the offer and a current alternative, then record which they choose and why.";
-                default -> "Offer a small pilot to target buyers and measure commitments against a predefined threshold.";
+                case "positioning" -> "Show " + resolvedAudience + " the offer and a current alternative, then record which they choose and why.";
+                default -> "Offer a small pilot to " + resolvedAudience + " and measure commitments against a predefined threshold.";
             };
             if (contradicted && testMethod == null) {
                 mitigation = "Review the contradictory signal and revise the hypothesis before retesting. " + mitigation;
@@ -2492,15 +2633,23 @@ public class ProjectService {
     }
 
     private HypothesisDto toHypothesisDto(Hypothesis h, List<HypothesisEvidenceLink> links, List<String> experimentIds) {
+        return toHypothesisDto(h, links, experimentIds, null, null);
+    }
+
+    private HypothesisDto toHypothesisDto(Hypothesis h, List<HypothesisEvidenceLink> links, List<String> experimentIds,
+                                          String fallbackAudience, String projectGeography) {
         List<String> supporting = links.stream().filter(l -> "supports".equals(l.getRelationship())).map(HypothesisEvidenceLink::getEvidenceId).toList();
         List<String> contradicting = links.stream().filter(l -> "contradicts".equals(l.getRelationship())).map(HypothesisEvidenceLink::getEvidenceId).toList();
+        String targetCustomer = !isGenericOrBlankAudience(h.getTargetCustomer(), projectGeography)
+                ? h.getTargetCustomer().trim()
+                : firstNonBlank(fallbackAudience, "Operations & Product Lead");
 
         return new HypothesisDto(
                 h.getId(),
                 h.getProjectId(),
                 h.getCategory(),
                 h.getStatement(),
-                h.getTargetCustomer(),
+                targetCustomer,
                 h.getStatus(),
                 h.getConfidence(),
                 supporting,
@@ -2536,6 +2685,13 @@ public class ProjectService {
     }
 
     private ExperimentDto toExperimentDto(Experiment ex) {
+        return toExperimentDto(ex, null, null);
+    }
+
+    private ExperimentDto toExperimentDto(Experiment ex, String fallbackAudience, String projectGeography) {
+        String audience = !isGenericOrBlankAudience(ex.getAudience(), projectGeography)
+                ? ex.getAudience().trim()
+                : firstNonBlank(fallbackAudience, "Operations & Product Lead");
         return new ExperimentDto(
                 ex.getId(),
                 ex.getProjectId(),
@@ -2543,7 +2699,7 @@ public class ProjectService {
                 ex.getStatus(),
                 ex.getHypothesis(),
                 ex.getMethod(),
-                ex.getAudience(),
+                audience,
                 ex.getExpectedOutcome(),
                 ex.getActualOutcome(),
                 ex.getStartDate() != null ? ex.getStartDate().toString() : null,
@@ -2570,13 +2726,24 @@ public class ProjectService {
     }
 
     private LandingPageDto toLandingPageDto(LandingPage lp) {
+        return toLandingPageDto(lp, null, null);
+    }
+
+    private LandingPageDto toLandingPageDto(LandingPage lp, String fallbackAudience) {
+        return toLandingPageDto(lp, fallbackAudience, null);
+    }
+
+    private LandingPageDto toLandingPageDto(LandingPage lp, String fallbackAudience, String projectGeography) {
+        String audience = !isGenericOrBlankAudience(lp.getAudience(), projectGeography)
+                ? lp.getAudience().trim()
+                : firstNonBlank(fallbackAudience, "Operations & Product Lead");
         return new LandingPageDto(
                 lp.getId(),
                 lp.getProjectId(),
                 lp.getSlug(),
                 lp.getHypothesisId(),
                 lp.getHypothesis(),
-                lp.getAudience(),
+                audience,
                 lp.getHeadline(),
                 lp.getSubheadline(),
                 lp.getValueProposition(),

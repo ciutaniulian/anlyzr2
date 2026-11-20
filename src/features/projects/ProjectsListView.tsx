@@ -481,8 +481,14 @@ function NewProjectForm({
     if (!canSubmit) return;
     setIsSubmitting(true);
     try {
-      const combinedTarget = [targetCustomer.trim(), geographyContext.trim()].filter(Boolean).join(" · ") || "Target audience";
-      await onCreate({ idea, targetCustomer: combinedTarget, ...(workspaceOwnerId ? { workspaceOwnerId } : {}) });
+      const trimmedTarget = targetCustomer.trim();
+      const trimmedGeography = geographyContext.trim();
+      await onCreate({
+        idea,
+        targetCustomer: trimmedTarget,
+        ...(trimmedGeography ? { geography: trimmedGeography } : {}),
+        ...(workspaceOwnerId ? { workspaceOwnerId } : {}),
+      });
     } finally {
       setIsSubmitting(false);
     }

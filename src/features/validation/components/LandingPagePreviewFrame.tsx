@@ -2,6 +2,7 @@ import { Check, Laptop, Smartphone, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "../../../components/ui/Modal";
 import type { ValidationLandingPage } from "../../../domain/experiment";
+import { resolveAudienceLabel } from "../../../domain/audience";
 import "../../public/components/landingCinematic.css";
 import { ARCHETYPES, type CampaignVariant } from "../landingPageContextEngine";
 
@@ -38,7 +39,7 @@ export function LandingPagePreviewFrame({
   const [showCtaModal, setShowCtaModal] = useState(false);
   const headline = propHeadline ?? page?.headline ?? "Enter a specific outcome headline";
   const subheadline = propSubheadline ?? page?.subheadline ?? "Explain what changes and who it is for.";
-  const audience = propAudience ?? page?.audience ?? targetCustomer ?? "Target audience";
+  const audience = resolveAudienceLabel({ audience: propAudience ?? page?.audience, targetCustomer });
   const valueProposition = propValueProposition ?? page?.valueProposition ?? "Describe the proposed value in concrete terms.";
   const cta = propCta ?? page?.cta ?? "Join waitlist";
   const pricingSignal = propPricing ?? page?.pricingSignal;

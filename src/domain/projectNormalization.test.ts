@@ -35,7 +35,7 @@ describe("normalizeProject", () => {
     expect(normalized.metrics).toEqual([]);
     expect(normalized.timeline).toEqual([]);
     expect(normalized.market).toBeDefined();
-    expect(normalized.market.unresolvedQuestions).toEqual(["Will target customers pay for this solution?"]);
+    expect(normalized.market.unresolvedQuestions).toEqual(["Will VP of Sales pay for this solution?"]);
     expect(normalized.customer).toBeDefined();
     expect(normalized.customer.icp).toBe("VP of Sales");
     expect(normalized.risks).toEqual([]);
@@ -47,8 +47,39 @@ describe("normalizeProject", () => {
     const normalized = normalizeProject(null);
     expect(normalized).toBeDefined();
     expect(normalized.name).toBe("Untitled Project");
+    expect(normalized.targetCustomer).toBe("Operations & Product Lead");
     expect(normalized.currentHypothesis).toBeDefined();
     expect(normalized.evidence).toEqual([]);
     expect(normalized.experiments).toEqual([]);
+  });
+
+  it("replaces generic targetCustomer with structured ICP audience when normalizing legacy DTOs", () => {
+    const normalized = normalizeProject({
+      id: "proj-legacy-1",
+      name: "Legacy SaaS",
+      targetCustomer: "Target audience · Europe",
+      analysisContext: {
+        subjectType: "IDEA",
+        subjectDescription: "Automated compliance checks",
+        primaryGoal: "VALIDATE_DEMAND",
+        geography: "Europe",
+      },
+      icp: {
+        industries: ["FinTech"],
+        companySize: "50-200 employees",
+        geography: "Europe",
+        revenueRange: "$5M-$20M",
+        technologySignals: [],
+        triggerSignals: [],
+        likelyPain: "Manual audits",
+        buyerRole: "VP of Compliance",
+      },
+    });
+
+    expect(normalized.targetCustomer).toBe("VP of Compliance in FinTech");
+    expect(normalized.customer.icp).toBe("VP of Compliance in FinTech");
+    expect(normalized.market.unresolvedQuestions).toEqual([
+      "Will VP of Compliance in FinTech pay for this solution?",
+    ]);
   });
 });

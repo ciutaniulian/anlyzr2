@@ -7,6 +7,7 @@ import type {
   PublicValidationPageDto,
 } from "../../services/contracts";
 import { activePublicValidationService } from "../../services/serviceFactory";
+import { resolveAudienceLabel } from "../../domain/audience";
 import { AnlyzrSignatureBadge } from "./components/AnlyzrSignatureBadge";
 import { CampaignOutcomeFilm } from "./components/CampaignOutcomeFilm";
 import { HowItHelpsSection } from "./components/HowItHelpsSection";
@@ -258,7 +259,7 @@ export function PublicValidationPage({
         <section className="campaign-hero" aria-labelledby="campaign-heading">
           <div className="campaign-shell campaign-hero-grid">
             <div className="campaign-hero-copy">
-              <div className="campaign-audience">For {page.audience || data.targetCustomer}</div>
+              <div className="campaign-audience">For {resolveAudienceLabel({ audience: page.audience, targetCustomer: data.targetCustomer })}</div>
               <h1 id="campaign-heading">{page.headline}</h1>
               <p>{page.subheadline}</p>
               <div className="campaign-hero-actions">
@@ -300,7 +301,7 @@ export function PublicValidationPage({
           <HowItHelpsSection
             valueProposition={page.valueProposition}
             bullets={page.valuePropBullets}
-            audience={page.audience || data.targetCustomer}
+            audience={resolveAudienceLabel({ audience: page.audience, targetCustomer: data.targetCustomer })}
             variant={variant}
           />
 
@@ -311,7 +312,7 @@ export function PublicValidationPage({
             </div>
             <div>
               <span>What counts as a signal</span>
-              <strong>{page.successCriteria || "A qualified response from someone in the target audience."}</strong>
+              <strong>{page.successCriteria || `A qualified response from ${resolveAudienceLabel({ audience: page.audience, targetCustomer: data.targetCustomer })}.`}</strong>
               {page.trustDisclaimerText && <p>{page.trustDisclaimerText}</p>}
             </div>
           </section>

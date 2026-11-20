@@ -1,4 +1,5 @@
 import type { BusinessProject } from "../domain/project";
+import { resolveAudienceLabel } from "../domain/audience";
 import { httpFetch } from "./http/httpClient";
 import { activeAuthService, activeProjectService, usesMockServices } from "./serviceFactory";
 
@@ -60,7 +61,7 @@ export function swotMarkdown(name: string, entries: SwotEntry[]): string {
 }
 
 export function buildInitialSwotDrafts(project: BusinessProject): SwotDraft[] {
-  const target = project.targetCustomer || "target customers";
+  const target = resolveAudienceLabel(project);
   const topSignal = project.market?.signals?.[0] || `Focused value proposition tailored for ${target}`;
   const topRisk = project.risks?.[0]?.title || "Buyer willingness to pay remains unverified by behavioral proof";
   const topPain = project.customer?.pains?.[0] || `Clear workflow bottleneck among ${target}`;

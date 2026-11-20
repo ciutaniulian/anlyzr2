@@ -1,4 +1,5 @@
 import type { ValidationLandingPage } from "../../domain/experiment";
+import { resolveAudienceLabel } from "../../domain/audience";
 
 export type CampaignVariant = "b2b" | "consumer" | "marketplace" | "service";
 export type ContextTone = "executive" | "technical" | "lifestyle" | "urgent";
@@ -129,7 +130,7 @@ export function synthesizeLandingPageFromContext(options: SynthesisOptions): Syn
   const promptLower = (contextPrompt || "").toLowerCase();
 
   // 1. Audience synthesis
-  let audience = (targetCustomer || "").trim() || "Target Audience";
+  let audience = resolveAudienceLabel(targetCustomer);
   if (/cfo|finance|controller|accounting/i.test(promptLower)) {
     audience = "Finance Leaders & Controllers";
   } else if (/agency|agencies|studio|consultant/i.test(promptLower)) {

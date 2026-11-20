@@ -251,4 +251,35 @@ describe("Data Provenance & Certainty Engine (Feature 4.4)", () => {
     const verdict = evaluateProjectVerdict(deskOnlyProject);
     expect(verdict.confidence).toBeLessThanOrEqual(70);
   });
+
+  it("handles unknown or missing evidence dimensions without throwing", () => {
+    const projectWithUnknownDims = {
+      evidenceStrength: [
+        {
+          dimension: "custom_dimension" as Evidence["dimension"],
+          score: 40,
+          evidenceIds: [],
+          unresolvedQuestion: "",
+        },
+      ],
+      evidence: [
+        {
+          id: "ev-unknown",
+          projectId: "proj-1",
+          claimId: "cl-1",
+          summary: "Unmapped backend dimension",
+          sourceId: "src-1",
+          status: "retrieved",
+          strength: "medium",
+          dimension: undefined as unknown as Evidence["dimension"],
+          capturedAt: "2026-10-01T00:00:00Z",
+        },
+      ],
+      sources: [],
+    };
+
+    const dimScores = computeProjectDimensionScores(projectWithUnknownDims);
+    expect(dimScores).toHaveLength(1);
+    expect(dimScores[0].unresolvedQuestion).toContain("custom dimension");
+  });
 });

@@ -1123,4 +1123,131 @@ class ProjectServiceTest {
         verify(experimentRepository).save(argThat(e -> "recommended".equals(e.getStatus())));
         verify(landingPageRepository).save(argThat(p -> "Clinic Practice Managers".equals(p.getAudience())));
     }
+
+    @Test
+    void createProjectWithBlankOrGenericTargetCustomerPopulatesIcpAudienceEverywhereAndOmitsGenericPromptTarget() {
+        var bedrockClient = mock(software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient.class);
+        var converseResponse = software.amazon.awssdk.services.bedrockruntime.model.ConverseResponse.builder()
+                .output(software.amazon.awssdk.services.bedrockruntime.model.ConverseOutput.builder()
+                        .message(software.amazon.awssdk.services.bedrockruntime.model.Message.builder()
+                                .role(software.amazon.awssdk.services.bedrockruntime.model.ConversationRole.ASSISTANT)
+                                .content(software.amazon.awssdk.services.bedrockruntime.model.ContentBlock.fromText("""
+                                        {
+                                          "industries": ["Construction", "Commercial Real Estate"],
+                                          "companySize": "20-100 employees",
+                                          "geography": "US regional firms",
+                                          "revenueRange": "$5M - $20M",
+                                          "technologySignals": ["Procore", "QuickBooks"],
+                                          "triggerSignals": ["Monthly lien waiver delays"],
+                                          "likelyPain": "Controllers spend days chasing subcontractor lien waivers.",
+                                          "buyerRole": "Construction Controllers"
+                                        }
+                                        """))
+                                .build())
+                        .build())
+                .build();
+        when(bedrockClient.converse(any(software.amazon.awssdk.services.bedrockruntime.model.ConverseRequest.class)))
+                .thenReturn(converseResponse);
+        projectService.setBedrockClient(bedrockClient);
+
+        ProjectDraftReq draft = new ProjectDraftReq(
+                "Automated lien waiver reconciliation for subcontractors",
+                "",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "US regional firms"
+        );
+
+        BusinessProjectDto dto = projectService.createProject("user-456", draft);
+
+        assertThat(dto.targetCustomer()).isEqualTo("Construction Controllers");
+        assertThat(dto.icp().buyerRole()).isEqualTo("Construction Controllers");
+        verify(hypothesisRepository).save(argThat(h ->
+                "Construction Controllers".equals(h.getTargetCustomer())
+                        && h.getStatement().contains("Construction Controllers")
+                        && !h.getStatement().contains("Target customers")));
+        verify(experimentRepository).save(argThat(e ->
+                "Construction Controllers".equals(e.getAudience())
+                        && e.getMethod().contains("Construction Controllers")));
+        verify(bedrockClient).converse(argThat((software.amazon.awssdk.services.bedrockruntime.model.ConverseRequest req) -> {
+            String promptText = req.messages().get(0).content().get(0).text();
+            return !promptText.contains("Target customer:") && promptText.contains("Geography hint: US regional firms");
+        }));
+    }
+
+    @Test
+    void updateIcpPropagatesResolvedAudienceToGenericProjectHypothesisExperimentAndLandingPage() {
+        sampleProject.setTargetCustomer("Target audience");
+        sampleProject.setGeography("Europe");
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+
+        Hypothesis genericHyp = new Hypothesis();
+        genericHyp.setId("hyp-generic");
+        genericHyp.setProjectId("proj-123");
+        genericHyp.setCategory("demand");
+        genericHyp.setTargetCustomer("Target customers");
+        genericHyp.setCurrent(true);
+        when(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc("proj-123")).thenReturn(List.of(genericHyp));
+
+        Experiment activeExp = new Experiment();
+        activeExp.setId("exp-generic");
+        activeExp.setProjectId("proj-123");
+        activeExp.setStatus("running");
+        activeExp.setAudience("Target audience · Europe");
+        when(experimentRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenReturn(List.of(activeExp));
+
+        dev.anlyzr.domain.landingpage.LandingPage activePage = new dev.anlyzr.domain.landingpage.LandingPage();
+        activePage.setId("lp-generic");
+        activePage.setProjectId("proj-123");
+        activePage.setState("draft");
+        activePage.setAudience("Target buyers");
+        when(landingPageRepository.findByProjectIdOrderByCreatedAtDesc("proj-123")).thenReturn(List.of(activePage));
+
+        BusinessProjectDto updated = projectService.updateIcp("user-456", "proj-123", new IcpProfileDto(
+                List.of("FinTech"),
+                "50-200 employees",
+                "Europe",
+                "$10M - $50M",
+                List.of("Stripe"),
+                List.of("PSD2 audit"),
+                "Manual compliance reporting",
+                "VP of Compliance"
+        ));
+
+        assertThat(updated.targetCustomer()).isEqualTo("VP of Compliance in FinTech");
+        assertThat(sampleProject.getTargetCustomer()).isEqualTo("VP of Compliance in FinTech");
+        assertThat(genericHyp.getTargetCustomer()).isEqualTo("VP of Compliance in FinTech");
+        assertThat(activeExp.getAudience()).isEqualTo("VP of Compliance in FinTech");
+        assertThat(activePage.getAudience()).isEqualTo("VP of Compliance in FinTech");
+        verify(hypothesisRepository).save(genericHyp);
+        verify(experimentRepository).save(activeExp);
+        verify(landingPageRepository).save(activePage);
+    }
+
+    @Test
+    void toDtoResolvesLegacyGenericAndGeographyOnlyTargetCustomerFromIcp() {
+        sampleProject.setTargetCustomer("Target audience · Europe");
+        sampleProject.setGeography("Europe");
+        sampleProject.setIcpBuyerRole("Head of Finance / CFO");
+        sampleProject.setIcpIndustries(List.of("B2B SaaS"));
+        sampleProject.setIcpCompanySize("50-200 employees");
+        sampleProject.setIcpGeography("Europe");
+        sampleProject.setIcpRevenueRange("$5M - $20M");
+        sampleProject.setIcpLikelyPain("Slow month-end close.");
+
+        when(projectRepository.findByIdAndUserId("proj-123", "user-456")).thenReturn(Optional.of(sampleProject));
+
+        BusinessProjectDto dto = projectService.getProject("user-456", "proj-123");
+
+        assertThat(dto.targetCustomer()).isEqualTo("Head of Finance / CFO in B2B SaaS");
+
+        sampleProject.setTargetCustomer("Europe");
+        BusinessProjectDto geoOnlyDto = projectService.getProject("user-456", "proj-123");
+        assertThat(geoOnlyDto.targetCustomer()).isEqualTo("Head of Finance / CFO in B2B SaaS");
+    }
 }

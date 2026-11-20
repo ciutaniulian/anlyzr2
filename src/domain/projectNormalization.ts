@@ -8,12 +8,17 @@ import type {
   Risk,
 } from "./project";
 import type { BusinessCategory, ValidationRoute } from "./demand";
+import { resolveAudienceLabel } from "./audience";
 
 export function normalizeProject(raw: Partial<BusinessProject> | null | undefined): BusinessProject {
   const id = raw?.id || `proj-${Date.now()}`;
   const name = raw?.name || "Untitled Project";
   const originalIdea = raw?.originalIdea || "";
-  const targetCustomer = raw?.targetCustomer || "Target Customers";
+  const targetCustomer = resolveAudienceLabel({
+    targetCustomer: raw?.targetCustomer,
+    icp: raw?.icp,
+    geography: raw?.analysisContext?.geography,
+  });
   const confidence = typeof raw?.confidence === "number" ? raw.confidence : 35;
   const stage = raw?.stage || "idea";
   const decision = raw?.decision || "research_more";
@@ -54,7 +59,7 @@ export function normalizeProject(raw: Partial<BusinessProject> | null | undefine
     signals: [],
     risks: [],
     segmentAttractiveness: 50,
-    unresolvedQuestions: ["Will target customers pay for this solution?"],
+    unresolvedQuestions: [`Will ${targetCustomer} pay for this solution?`],
   };
 
   const defaultCustomer: CustomerAnalysis = {

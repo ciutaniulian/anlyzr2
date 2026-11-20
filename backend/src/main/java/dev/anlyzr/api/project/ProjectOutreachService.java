@@ -183,8 +183,9 @@ public class ProjectOutreachService {
             if (!isBlank(p.getWebsite())) existingKeys.add(MarketResearchEngine.extractPublisherDomain(p.getWebsite()));
         }
 
-        String buyerRole = !isBlank(project.getIcpBuyerRole()) ? project.getIcpBuyerRole().trim()
-                : (!isBlank(project.getTargetCustomer()) ? project.getTargetCustomer().trim() : "Decision Maker");
+        String buyerRole = !ProjectService.isGenericOrBlankAudience(project.getIcpBuyerRole(), project.getGeography())
+                ? project.getIcpBuyerRole().trim()
+                : ProjectService.resolveAudienceFromProject(project);
         String industry = (project.getIcpIndustries() != null && !project.getIcpIndustries().isEmpty()
                 && !isBlank(project.getIcpIndustries().get(0)))
                 ? project.getIcpIndustries().get(0).trim() : null;
@@ -634,10 +635,10 @@ public class ProjectOutreachService {
                     .map(String::trim)
                     .forEach(parts::add);
         }
-        if (!isBlank(project.getTargetCustomer())) {
+        if (!ProjectService.isGenericOrBlankAudience(project.getTargetCustomer(), project.getGeography())) {
             parts.add(project.getTargetCustomer().trim());
         }
-        if (!isBlank(project.getIcpBuyerRole()) && !"Target audience".equalsIgnoreCase(project.getIcpBuyerRole().trim())) {
+        if (!ProjectService.isGenericOrBlankAudience(project.getIcpBuyerRole(), project.getGeography())) {
             parts.add(project.getIcpBuyerRole().trim());
         }
         String geo = !isBlank(project.getIcpGeography()) ? project.getIcpGeography() : project.getGeography();

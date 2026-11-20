@@ -2,6 +2,7 @@ import { AlertTriangle, Beaker, Plus, RefreshCw, ShieldAlert, Trash2 } from "luc
 import { useState } from "react";
 import { DataProvenanceBadge } from "../../components/ui/ProvenanceBadge";
 import { buildEightDimensionCertaintyBaseline } from "../../domain/certainty";
+import { resolveAudienceLabel } from "../../domain/audience";
 import type { BusinessMetric, BusinessProject } from "../../domain/project";
 import { getValidationStrategy } from "../../domain/validationStrategy";
 import type { CreateMarketingIterationPayload } from "../../services/contracts";
@@ -55,7 +56,7 @@ export function DiagnosisView({
   const [posCta, setPosCta] = useState("Request pilot");
 
   const allMetrics = project.metrics;
-  const targetCustomerText = project.targetCustomer || "target audience";
+  const targetCustomerText = resolveAudienceLabel(project);
   const strategyProfile = getValidationStrategy(project.validationRoute.category);
   const recommendationText = strategyProfile.diagnosisRecommendation(targetCustomerText);
 

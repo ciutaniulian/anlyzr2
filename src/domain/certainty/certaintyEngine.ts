@@ -106,6 +106,13 @@ export function calculateDimensionCertainty(
   return Math.min(maxAllowed, Math.max(5, Math.round(score)));
 }
 
+function formatDimensionLabel(dim?: string | null): string {
+  if (!dim) return "this dimension";
+  const mapped = EVIDENCE_DIMENSION_LABELS[dim as EvidenceDimension];
+  if (mapped) return mapped.toLowerCase();
+  return String(dim).replace(/_/g, " ").toLowerCase();
+}
+
 /**
  * Recomputes dimension certainty scores across a project while preserving existing
  * unresolved questions and enforcing the 70% Desk Research cap.
@@ -115,12 +122,16 @@ export function computeProjectDimensionScores(
 ): EvidenceScore[] {
   const existingByDim = new Map<EvidenceDimension, EvidenceScore>();
   for (const item of project.evidenceStrength ?? []) {
-    existingByDim.set(item.dimension, item);
+    if (item?.dimension) {
+      existingByDim.set(item.dimension, item);
+    }
   }
 
   const dimensions = new Set<EvidenceDimension>(existingByDim.keys());
   for (const ev of project.evidence ?? []) {
-    dimensions.add(ev.dimension);
+    if (ev?.dimension) {
+      dimensions.add(ev.dimension);
+    }
   }
 
   const results: EvidenceScore[] = [];
@@ -138,7 +149,7 @@ export function computeProjectDimensionScores(
       evidenceIds: dimEvidence.length > 0 ? dimEvidence.map((e) => e.id) : existing?.evidenceIds ?? [],
       unresolvedQuestion:
         existing?.unresolvedQuestion ||
-        `Validate ${EVIDENCE_DIMENSION_LABELS[dim].toLowerCase()} with real observed customer behavior.`,
+        `Validate ${formatDimensionLabel(dim)} with real observed customer behavior.`,
     });
   }
 
@@ -240,7 +251,7 @@ export function buildEightDimensionCertaintyBaseline(
       evidenceCount: dimEvidence.length,
       rationale:
         existing?.unresolvedQuestion ||
-        `Validate ${EVIDENCE_DIMENSION_LABELS[key].toLowerCase()} with real observed customer behavior.`,
+        `Validate ${formatDimensionLabel(key)} with real observed customer behavior.`,
     };
   });
 }

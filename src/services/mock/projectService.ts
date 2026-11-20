@@ -13,6 +13,7 @@ import type { BusinessCategory, Campaign, IcpProfile, OutreachMessage, OutreachM
 import type { Claim, Evidence, Source } from "../../domain/evidence";
 import { classifyExperimentResult, type Experiment, type ExperimentStatus, type ValidationLandingPage, isValidExperimentTransition } from "../../domain/experiment";
 import { buildValidationRoute } from "../../domain/validationStrategy";
+import { formatIcpAudience, isGenericAudience, resolveAudienceLabel } from "../../domain/audience";
 import type { Subscription, SubscriptionTier } from "../../domain/subscription";
 import type {
   AddEvidencePayload,
@@ -449,7 +450,7 @@ export async function runResearch(
     .filter((source) => source.status === "verified" || source.status === "retrieved")
     .map((source) => `Externally retrieved: ${source.title}`);
 
-  const target = project.targetCustomer || "Target audience";
+  const target = resolveAudienceLabel(project);
   const populatedMarket = !result.requiresUserSources
     ? {
         ...project.market,
@@ -2163,6 +2164,7 @@ export async function updateLandingPage(
     }
     deductCredits(1);
   }
+  const target = resolveAudienceLabel(project);
   const updatedLandingPages = exists
     ? project.landingPages.map((lp) => (lp.id === pageId ? { ...lp, ...updates } : lp))
     : [
@@ -2172,9 +2174,9 @@ export async function updateLandingPage(
           projectId,
           slug: `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}-test`,
           hypothesis: project.currentHypothesis.statement,
-          audience: project.targetCustomer,
-          headline: `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`,
-          subheadline: `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`,
+          audience: target,
+          headline: `Validate ${project.name}: Painless workflow for ${target}`,
+          subheadline: `Designed for ${target}. ${project.currentHypothesis.statement}`,
           valueProposition: "Eliminate manual overhead. Fast setup. Proven ROI for early adopters.",
           valuePropBullets: [
             "Instant setup without code",
@@ -2886,9 +2888,33 @@ export async function updateIcp(projectId: string, updates: Partial<IcpProfile>)
     buyerRole: updates.buyerRole || project.icp?.buyerRole || "Decision Maker",
   };
 
+  const resolvedAudience = formatIcpAudience(updatedIcp) || resolveAudienceLabel({ ...project, icp: updatedIcp });
+  const nextTargetCustomer =
+    isGenericAudience(project.targetCustomer, project.analysisContext?.geography) ||
+    !isGenericAudience(updates.buyerRole) ||
+    Boolean(updates.industries?.length)
+      ? resolvedAudience
+      : project.targetCustomer;
+
   const updated = {
     ...project,
+    targetCustomer: nextTargetCustomer,
     icp: updatedIcp,
+    hypotheses: project.hypotheses.map((h) =>
+      isGenericAudience(h.targetCustomer, project.analysisContext?.geography)
+        ? { ...h, targetCustomer: resolvedAudience }
+        : h,
+    ),
+    experiments: project.experiments.map((exp) =>
+      exp.status !== "complete" && isGenericAudience(exp.audience, project.analysisContext?.geography)
+        ? { ...exp, audience: resolvedAudience }
+        : exp,
+    ),
+    landingPages: project.landingPages.map((lp) =>
+      lp.state !== "complete" && isGenericAudience(lp.audience, project.analysisContext?.geography)
+        ? { ...lp, audience: resolvedAudience }
+        : lp,
+    ),
     updatedAt: new Date().toISOString(),
   };
 
@@ -2999,7 +3025,7 @@ export async function launchMarketingExperiment(
     status: "running",
     hypothesis: iteration.newHypothesis,
     method: `Test positioning on ${iteration.channel} with headline: "${iteration.headline}"`,
-    audience: project.targetCustomer,
+    audience: resolveAudienceLabel(project),
     expectedOutcome: iteration.expectedEffect,
     startDate: new Date().toISOString().slice(0, 10),
     metrics: [{ label: "Qualified conversations", target: "2", current: "0", state: "unknown" }],
