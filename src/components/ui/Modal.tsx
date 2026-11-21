@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { getFocusableElements } from "./focusable";
 import { useScrollLock } from "../../hooks/useScrollLock";
 
 export interface ModalProps {
@@ -202,13 +203,4 @@ export function Modal({
   );
 
   return createPortal(modalNode, document.body);
-}
-
-export function getFocusableElements(root: HTMLElement | null) {
-  if (!root) return [];
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter((element) => !element.hasAttribute("aria-hidden"));
 }

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type PointerEvent as React
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
-import { getFocusableElements } from "./Modal";
+import { getFocusableElements } from "./focusable";
 
 interface DrawerProps {
   isOpen: boolean;
