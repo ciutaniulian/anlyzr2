@@ -26,7 +26,7 @@ import type {
 } from "../../domain/project";
 import type { Evidence, EvidenceDimension, Source } from "../../domain/evidence";
 import { ProvenanceBadge } from "../../components/ui/ProvenanceBadge";
-import { decisionLabel } from "./projectCopy";
+import { computePreservationMetrics, decisionLabel } from "./projectCopy";
 import { Button } from "../../components/ui/Button";
 import { ConfidenceExplainer } from "../../components/ui/ConfidenceExplainer";
 import { EvidenceSourceDrawer } from "../../components/ui/EvidenceSourceDrawer";
@@ -172,7 +172,9 @@ export function ProjectOverviewView({
   }
 
   function resolvePrimaryCta(p: BusinessProject) {
-    const linkedTest = p.experiments.find((experiment) => experiment.hypothesisId === p.currentHypothesis.id && experiment.status !== "complete");
+    const linkedTest = (p.experiments ?? []).find(
+      (experiment) => Boolean(p.currentHypothesis?.id) && experiment.hypothesisId === p.currentHypothesis?.id && experiment.status !== "complete"
+    );
     if (linkedTest) {
       return {
         label: "Run the smallest test",
@@ -186,7 +188,12 @@ export function ProjectOverviewView({
       return {
         label: "Explore sourced context",
         headline: "Research can refine the assumption; buyer action tests it.",
-        action: () => void onRunResearch?.(p.id).then(() => onNotice("Market research run completed.")),
+        action: () =>
+          void onRunResearch?.(p.id)
+            .then(() => onNotice("Market research run completed."))
+            .catch((error: unknown) =>
+              onNotice(error instanceof Error ? error.message : "Could not run market research.")
+            ),
         icon: Sparkles,
         isAsync: true,
       };
@@ -194,7 +201,7 @@ export function ProjectOverviewView({
     if (p.decision === "test_demand") {
       return {
         label: "Launch validation test",
-        headline: `Validate ${p.currentHypothesis.category.replaceAll("_", " ")} assumption`,
+        headline: `Validate ${(p.currentHypothesis?.category ?? "demand").replaceAll("_", " ")} assumption`,
         action: () => onNavigate?.(`/projects/${p.id}/validate`),
         icon: Beaker,
         isAsync: false,
@@ -391,13 +398,7 @@ export function ProjectOverviewView({
   }
 
   // Grounded founder preservation metrics (empirically derived from project state, never fabricated hardcoded dollars)
-  const contradictedEvidenceCount = project.evidence.filter(
-    (e) => e.status === "contradictory" || e.status === "failed"
-  ).length;
-  const invalidatedAssumptionsCount = project.hypotheses
-    ? project.hypotheses.filter((h) => h.status === "contradicted" || h.status === "invalidated").length || Math.max(1, contradictedEvidenceCount)
-    : Math.max(1, contradictedEvidenceCount);
-  const sprintsPreserved = Math.max(1, Math.round((project.experiments.length || 1) * 1.5 + (invalidatedAssumptionsCount * 0.5)));
+  const { invalidatedAssumptionsCount, sprintsPreserved } = computePreservationMetrics(project);
 
   return (
     <div className="workspace-stack" style={{ gap: "20px" }}>
@@ -696,10 +697,10 @@ export function ProjectOverviewView({
               1 · Assumption
             </span>
             <p style={{ fontWeight: 650, fontSize: "12.5px", margin: "4px 0", color: "var(--ink)" }}>
-              {riskiestHypothesis.statement}
+              {riskiestHypothesis?.statement ?? "No active hypothesis"}
             </p>
             <small style={{ color: "var(--muted)", fontSize: "11.5px", display: "block" }}>
-              {riskiestHypothesis.riskRationale || riskiestHypothesis.unresolvedQuestion || "Riskiest customer assumption."}
+              {riskiestHypothesis?.riskRationale || riskiestHypothesis?.unresolvedQuestion || "Riskiest customer assumption."}
             </small>
           </div>
 
@@ -1233,7 +1234,7 @@ export function ProjectOverviewView({
               >
                 <div className="row-between" style={{ marginBottom: "6px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span className="chip" style={{ fontSize: "11px" }}>{hyp.category.replaceAll("_", " ")}</span>
+                    <span className="chip" style={{ fontSize: "11px" }}>{(hyp.category ?? "problem").replaceAll("_", " ")}</span>
                     {isCurrent && (
                       <span className="chip" style={{ background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 700, fontSize: "11px" }}>
                         <Star size={10} style={{ fill: "currentColor" }} /> CURRENT
@@ -1244,8 +1245,13 @@ export function ProjectOverviewView({
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     {onUpdateHypothesisStatus ? (
                       <select
-                        value={hyp.status}
-                        onChange={(e) => void onUpdateHypothesisStatus(project.id, hyp.id, e.target.value as HypothesisStatus)}
+                        value={hyp.status ?? "untested"}
+                        onChange={(e) =>
+                          void onUpdateHypothesisStatus(project.id, hyp.id, e.target.value as HypothesisStatus).catch(
+                            (error: unknown) =>
+                              onNotice(error instanceof Error ? error.message : "Could not update hypothesis status.")
+                          )
+                        }
                         className="select-sm"
                         style={{
                           fontSize: "11px",
@@ -1264,7 +1270,7 @@ export function ProjectOverviewView({
                           hyp.status === "supported" ? "strong" : hyp.status === "contradicted" || hyp.status === "invalidated" ? "weak" : "unknown"
                         }`}
                       >
-                        {hyp.status.replaceAll("_", " ")}
+                        {(hyp.status ?? "untested").replaceAll("_", " ")}
                       </span>
                     )}
 
@@ -1291,15 +1297,21 @@ export function ProjectOverviewView({
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", flexWrap: "wrap", gap: "10px" }}>
                   <div style={{ display: "flex", gap: "14px", fontSize: "11.5px", color: "var(--muted)" }}>
-                    <span>Supports: <strong className="tabular">{hyp.supportingEvidenceIds.length}</strong></span>
-                    <span>Contradicts: <strong className="tabular">{hyp.contradictingEvidenceIds.length}</strong></span>
-                    <span>Experiments: <strong className="tabular">{hyp.relatedExperimentIds.length}</strong></span>
+                    <span>Supports: <strong className="tabular">{(hyp.supportingEvidenceIds ?? []).length}</strong></span>
+                    <span>Contradicts: <strong className="tabular">{(hyp.contradictingEvidenceIds ?? []).length}</strong></span>
+                    <span>Experiments: <strong className="tabular">{(hyp.relatedExperimentIds ?? []).length}</strong></span>
                   </div>
 
                   {!isCurrent && onSetCurrentHypothesis && (
                     <button
                       type="button"
-                      onClick={() => void onSetCurrentHypothesis(project.id, hyp.id).then(() => onNotice("Active hypothesis updated."))}
+                      onClick={() =>
+                        void onSetCurrentHypothesis(project.id, hyp.id)
+                          .then(() => onNotice("Active hypothesis updated."))
+                          .catch((error: unknown) =>
+                            onNotice(error instanceof Error ? error.message : "Could not update active hypothesis.")
+                          )
+                      }
                       style={{
                         background: "none",
                         border: "1px solid var(--line)",
@@ -1378,7 +1390,7 @@ export function ProjectOverviewView({
             }}
           >
             <span>
-              <strong style={{ color: "var(--ink)" }}>Smart defaults:</strong> Riskiest hypothesis (&ldquo;{riskiestHypothesis.statement}&rdquo;) · <strong className="tabular">{maxIterations}</strong> iterations ({goalLabels[autonomousGoal]})
+              <strong style={{ color: "var(--ink)" }}>Smart defaults:</strong> Riskiest hypothesis (&ldquo;{riskiestHypothesis?.statement ?? "No active hypothesis"}&rdquo;) · <strong className="tabular">{maxIterations}</strong> iterations ({goalLabels[autonomousGoal]})
             </span>
           </div>
 
@@ -1462,7 +1474,7 @@ export function ProjectOverviewView({
                     rows={2}
                     value={constraints}
                     onChange={(e) => setConstraints(e.target.value)}
-                    placeholder={`Default focus: ${riskiestHypothesis.statement}`}
+                    placeholder={`Default focus: ${riskiestHypothesis?.statement ?? ""}`}
                   />
                 </label>
 

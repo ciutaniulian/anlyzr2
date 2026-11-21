@@ -305,7 +305,13 @@ export function DiagnosisView({
                   <Button
                     variant="ghost"
                     icon={<Trash2 size={12} />}
-                    onClick={() => void onDeleteMetric(project.id, metric.label).then(() => onNotice(`Deleted metric: ${metric.label}`))}
+                    onClick={() =>
+                      void onDeleteMetric(project.id, metric.label)
+                        .then(() => onNotice(`Deleted metric: ${metric.label}`))
+                        .catch((error: unknown) =>
+                          onNotice(error instanceof Error ? error.message : "Could not delete metric.")
+                        )
+                    }
                     title="Delete metric"
                     style={{ padding: "2px", minHeight: "auto" }}
                   />

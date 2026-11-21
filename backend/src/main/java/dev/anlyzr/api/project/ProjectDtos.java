@@ -1,23 +1,31 @@
 package dev.anlyzr.api.project;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
 
 public class ProjectDtos {
 
     public record ProjectDraftReq(
-            String idea,
-            String targetCustomer,
-            String categoryHint,
-            String subjectType,
-            String analysisGoal,
-            String primaryGoal,
-            String businessName,
-            String website,
-            String description,
-            String geography,
-            String workspaceOwnerId
+            @NotBlank(message = "Idea is required") @Size(max = 5000, message = "Idea must be 5000 characters or fewer") String idea,
+            @Size(max = 500) String targetCustomer,
+            @Size(max = 100) String categoryHint,
+            @Size(max = 50) String subjectType,
+            @Size(max = 100) String analysisGoal,
+            @Size(max = 100) String primaryGoal,
+            @Size(max = 500) String businessName,
+            @Size(max = 2000) String website,
+            @Size(max = 5000) String description,
+            @Size(max = 255) String geography,
+            @Size(max = 64) String workspaceOwnerId
     ) {
         public ProjectDraftReq(String idea, String targetCustomer, String categoryHint) {
             this(idea, targetCustomer, categoryHint, null, null, null, null, null, null, null, null);
@@ -37,16 +45,16 @@ public class ProjectDtos {
     }
 
     public record UpdateProjectReq(
-            String name,
-            String originalIdea,
-            String targetCustomer,
-            String stage,
-            String subjectType,
-            String analysisGoal,
-            String website,
-            String description,
-            String geography,
-            AnalysisContextDto analysisContext
+            @Size(max = 500) String name,
+            @Size(max = 5000) String originalIdea,
+            @Size(max = 500) String targetCustomer,
+            @Size(max = 50) String stage,
+            @Size(max = 50) String subjectType,
+            @Size(max = 100) String analysisGoal,
+            @Size(max = 2000) String website,
+            @Size(max = 5000) String description,
+            @Size(max = 255) String geography,
+            @Valid AnalysisContextDto analysisContext
     ) {
         public UpdateProjectReq(String name, String originalIdea, String targetCustomer, String stage) {
             this(name, originalIdea, targetCustomer, stage, null, null, null, null, null, null);
@@ -54,24 +62,24 @@ public class ProjectDtos {
     }
 
     public record AnalysisContextDto(
-            String subjectType,
-            String subjectDescription,
-            String primaryGoal,
-            String businessName,
-            String website,
-            String geography,
-            List<String> userProvidedEvidence,
-            List<String> externallyDiscoveredEvidence
+            @Size(max = 50) String subjectType,
+            @Size(max = 5000) String subjectDescription,
+            @Size(max = 100) String primaryGoal,
+            @Size(max = 500) String businessName,
+            @Size(max = 2000) String website,
+            @Size(max = 255) String geography,
+            @Size(max = 100) List<@Size(max = 2000) String> userProvidedEvidence,
+            @Size(max = 100) List<@Size(max = 2000) String> externallyDiscoveredEvidence
     ) {}
 
     public record CreateHypothesisReq(
-            String category,
-            String statement,
-            String targetCustomer,
-            String unresolvedQuestion,
-            String initialStatus,
+            @Size(max = 50) String category,
+            @NotBlank(message = "Statement is required") @Size(max = 5000) String statement,
+            @Size(max = 500) String targetCustomer,
+            @Size(max = 2000) String unresolvedQuestion,
+            @Size(max = 50) String initialStatus,
             Boolean riskiest,
-            String riskRationale
+            @Size(max = 2000) String riskRationale
     ) {
         /** Preserves the public constructor used by existing Java clients. */
         public CreateHypothesisReq(String category, String statement, String targetCustomer,
@@ -81,35 +89,39 @@ public class ProjectDtos {
     }
 
     public record UpdateHypothesisReq(
-            String category,
-            String statement,
-            String targetCustomer,
-            String unresolvedQuestion,
-            String status
+            @Size(max = 50) String category,
+            @Size(max = 5000) String statement,
+            @Size(max = 500) String targetCustomer,
+            @Size(max = 2000) String unresolvedQuestion,
+            @Size(max = 50) String status
+    ) {}
+
+    public record UpdateStatusReq(
+            @NotBlank(message = "Status is required") @Size(max = 50) String status
     ) {}
 
     public record RecordDecisionReq(
-            String decision,
-            String reason,
-            String strongestSupport,
-            String strongestContradiction,
-            String biggestUnknown,
-            String nextRecommendedAction
+            @NotBlank(message = "Decision is required") @Size(max = 50) String decision,
+            @NotBlank(message = "Reason is required") @Size(max = 5000) String reason,
+            @Size(max = 5000) String strongestSupport,
+            @Size(max = 5000) String strongestContradiction,
+            @Size(max = 5000) String biggestUnknown,
+            @Size(max = 5000) String nextRecommendedAction
     ) {}
 
     public record AddEvidenceReq(
-            String claimText,
-            String dimension,
-            String summary,
-            String sourceTitle,
-            String sourceType,
-            String sourcePublisher,
-            String sourceUrl,
-            String status,
-            String strength,
-            String hypothesisId,
-            String relationship,
-            String evidenceKind
+            @NotBlank(message = "Claim text is required") @Size(max = 5000) String claimText,
+            @NotBlank(message = "Dimension is required") @Size(max = 100) String dimension,
+            @NotBlank(message = "Summary is required") @Size(max = 5000) String summary,
+            @NotBlank(message = "Source title is required") @Size(max = 500) String sourceTitle,
+            @NotBlank(message = "Source type is required") @Size(max = 100) String sourceType,
+            @Size(max = 500) String sourcePublisher,
+            @Size(max = 2000) String sourceUrl,
+            @Size(max = 50) String status,
+            @NotBlank(message = "Strength is required") @Size(max = 20) String strength,
+            @Size(max = 64) String hypothesisId,
+            @Size(max = 20) String relationship,
+            @Size(max = 50) String evidenceKind
     ) {
         public AddEvidenceReq(String claimText, String dimension, String summary, String sourceTitle,
                               String sourceType, String sourcePublisher, String sourceUrl, String status,
@@ -119,22 +131,27 @@ public class ProjectDtos {
         }
     }
 
+    public record AttachEvidenceReq(
+            @NotBlank(message = "Hypothesis ID is required") @Size(max = 64) String hypothesisId,
+            @Size(max = 20) String relationship
+    ) {}
+
     public record CreateExperimentReq(
-            String hypothesisId,
-            String type,
-            String hypothesis,
-            String method,
-            String audience,
-            String expectedOutcome,
-            String targetMetricLabel,
-            String targetMetricValue,
-            String status,
-            String thresholdOperator,
-            BigDecimal thresholdValue,
-            BigDecimal successThreshold,
-            BigDecimal failureThreshold,
-            Integer minimumSampleSize,
-            String metricUnit
+            @Size(max = 64) String hypothesisId,
+            @NotBlank(message = "Type is required") @Size(max = 100) String type,
+            @NotBlank(message = "Hypothesis is required") @Size(max = 5000) String hypothesis,
+            @NotBlank(message = "Method is required") @Size(max = 5000) String method,
+            @NotBlank(message = "Audience is required") @Size(max = 2000) String audience,
+            @NotBlank(message = "Expected outcome is required") @Size(max = 5000) String expectedOutcome,
+            @Size(max = 500) String targetMetricLabel,
+            @Size(max = 500) String targetMetricValue,
+            @Size(max = 50) String status,
+            @Size(max = 50) String thresholdOperator,
+            @DecimalMin("0") BigDecimal thresholdValue,
+            @DecimalMin("0") BigDecimal successThreshold,
+            @DecimalMin("0") BigDecimal failureThreshold,
+            @Min(1) Integer minimumSampleSize,
+            @Size(max = 50) String metricUnit
     ) {
         /** Legacy text target remains accepted while callers adopt structured thresholds. */
         public CreateExperimentReq(String hypothesisId, String type, String hypothesis, String method,
@@ -146,16 +163,16 @@ public class ProjectDtos {
     }
 
     public record UpdateExperimentReq(
-            String hypothesis,
-            String method,
-            String audience,
-            String expectedOutcome,
-            String targetMetricLabel,
-            String targetMetricValue,
-            BigDecimal successThreshold,
-            BigDecimal failureThreshold,
-            Integer minimumSampleSize,
-            String metricUnit
+            @Size(max = 5000) String hypothesis,
+            @Size(max = 5000) String method,
+            @Size(max = 2000) String audience,
+            @Size(max = 5000) String expectedOutcome,
+            @Size(max = 500) String targetMetricLabel,
+            @Size(max = 500) String targetMetricValue,
+            @DecimalMin("0") BigDecimal successThreshold,
+            @DecimalMin("0") BigDecimal failureThreshold,
+            @Min(1) Integer minimumSampleSize,
+            @Size(max = 50) String metricUnit
     ) {
         public UpdateExperimentReq(String hypothesis, String method, String audience,
                                    String expectedOutcome, String targetMetricLabel, String targetMetricValue) {
@@ -165,22 +182,22 @@ public class ProjectDtos {
     }
 
     public record RecordExperimentReq(
-            String actualOutcome,
-            String status,
-            String interpretation,
-            String generatedClaimText,
-            String dimension,
-            String evidenceStrength,
+            @NotBlank(message = "Actual outcome is required") @Size(max = 5000) String actualOutcome,
+            @Size(max = 50) String status,
+            @Size(max = 5000) String interpretation,
+            @Size(max = 5000) String generatedClaimText,
+            @Size(max = 100) String dimension,
+            @Size(max = 20) String evidenceStrength,
             BigDecimal actualValue,
-            String resultOutcome,
-            String decision,
-            String rationale,
-            String evidenceKind,
-            Integer observedSampleSize,
-            BigDecimal observedValue,
-            String decisionReason,
-            String resultEvidenceKind,
-            String sourceUrl
+            @Size(max = 50) String resultOutcome,
+            @Size(max = 50) String decision,
+            @Size(max = 5000) String rationale,
+            @Size(max = 50) String evidenceKind,
+            @Min(0) Integer observedSampleSize,
+            @DecimalMin("0") BigDecimal observedValue,
+            @Size(max = 5000) String decisionReason,
+            @Size(max = 50) String resultEvidenceKind,
+            @Size(max = 2000) String sourceUrl
     ) {
         public RecordExperimentReq(String actualOutcome, String status, String interpretation,
                                    String generatedClaimText, String dimension, String evidenceStrength) {
@@ -190,16 +207,16 @@ public class ProjectDtos {
     }
 
     public record CreateBranchReq(
-            String name,
-            String parentBranchId,
-            String reason,
-            List<String> assumptionsChanged,
-            String changedTargetCustomer,
-            String changedValueProposition,
-            String unresolvedQuestion,
-            String intendedExperiment,
+            @NotBlank(message = "Branch name is required") @Size(max = 500) String name,
+            @Size(max = 64) String parentBranchId,
+            @NotBlank(message = "Branch reason is required") @Size(max = 5000) String reason,
+            @Size(max = 50) List<@Size(max = 1000) String> assumptionsChanged,
+            @Size(max = 500) String changedTargetCustomer,
+            @Size(max = 5000) String changedValueProposition,
+            @Size(max = 2000) String unresolvedQuestion,
+            @Size(max = 2000) String intendedExperiment,
             Boolean activateImmediately,
-            String pivotType
+            @Size(max = 50) String pivotType
     ) {
         public CreateBranchReq(
                 String name,
@@ -217,80 +234,105 @@ public class ProjectDtos {
     }
 
     public record UpdateBranchReq(
-            String name,
-            String reason,
-            List<String> assumptionsChanged,
-            String changedTargetCustomer,
-            String changedValueProposition,
-            String unresolvedQuestion,
-            String intendedExperiment
+            @Size(max = 500) String name,
+            @Size(max = 5000) String reason,
+            @Size(max = 50) List<@Size(max = 1000) String> assumptionsChanged,
+            @Size(max = 500) String changedTargetCustomer,
+            @Size(max = 5000) String changedValueProposition,
+            @Size(max = 2000) String unresolvedQuestion,
+            @Size(max = 2000) String intendedExperiment
     ) {}
 
-    public record PromoteBranchReq(String experimentId, String evidenceId) {}
+    public record PromoteBranchReq(
+            @NotBlank(message = "Experiment ID is required") @Size(max = 64) String experimentId,
+            @NotBlank(message = "Evidence ID is required") @Size(max = 64) String evidenceId
+    ) {}
 
     public record CreateProspectReq(
-            String name,
-            String company,
-            String role,
-            String email
+            @NotBlank(message = "Name is required") @Size(max = 200) String name,
+            @NotBlank(message = "Company is required") @Size(max = 500) String company,
+            @NotBlank(message = "Role is required") @Size(max = 200) String role,
+            @Size(max = 255) String email
+    ) {}
+
+    public record UpdateProspectReq(
+            @Size(max = 50) String state,
+            @Size(max = 50) String verificationState,
+            @Size(max = 255) String recipientEmail
     ) {}
 
     public record BulkUpdateProspectsReq(
-            List<String> prospectIds,
-            String action,
-            String campaignId
+            @NotEmpty(message = "Prospect IDs are required") @Size(max = 500) List<@NotBlank @Size(max = 64) String> prospectIds,
+            @NotBlank(message = "Action is required") @Size(max = 50) String action,
+            @Size(max = 64) String campaignId
     ) {}
 
     public record SaveOutreachMessageReq(
-            String id,
-            String prospectId,
-            String campaignId,
-            String subject,
-            String body,
-            String reviewState,
-            String riskReason
+            @Size(max = 64) String id,
+            @NotBlank(message = "Prospect ID is required") @Size(max = 64) String prospectId,
+            @Size(max = 64) String campaignId,
+            @NotBlank(message = "Subject is required") @Size(max = 500) String subject,
+            @NotBlank(message = "Body is required") @Size(max = 20000) String body,
+            @NotBlank(message = "Review state is required") @Size(max = 50) String reviewState,
+            @Size(max = 2000) String riskReason
+    ) {}
+
+    public record UpdateOutreachMessageStateReq(
+            @NotBlank(message = "Review state is required") @Size(max = 50) String reviewState
     ) {}
 
     public record ReplyReq(
-            String label,
-            String quote,
-            String prospectId
-    ) {}
+            @NotBlank(message = "Reply label is required") @Size(max = 100) String label,
+            @Size(max = 5000) String quote,
+            @Size(max = 64) String prospectId,
+            @Min(0) @Max(100) Integer sentimentScore,
+            @Size(max = 20) List<@Size(max = 100) String> objectionTags,
+            @Size(max = 50) String provenance,
+            Boolean simulated
+    ) {
+        public ReplyReq(String label, String quote, String prospectId) {
+            this(label, quote, prospectId, null, null, null, null);
+        }
+    }
 
     public record RecordRepliesReq(
-            List<ReplyReq> replies
+            @NotEmpty(message = "At least one reply is required") @Size(max = 200) List<@NotNull @Valid ReplyReq> replies
     ) {}
 
     public record LandingMetricsReq(
-            int visitors,
-            int signups,
-            String claimText,
-            String status,
-            String dimension,
-            String notes
+            @Min(value = 0, message = "Visitors must be 0 or greater") int visitors,
+            @Min(value = 0, message = "Signups must be 0 or greater") int signups,
+            @Size(max = 5000) String claimText,
+            @Size(max = 50) String status,
+            @Size(max = 100) String dimension,
+            @Size(max = 4000) String notes
     ) {}
 
     public record RecordMetricReq(
-            String label,
-            String value,
-            String state
+            @NotBlank(message = "Metric label is required") @Size(max = 500) String label,
+            @NotBlank(message = "Metric value is required") @Size(max = 500) String value,
+            @Size(max = 50) String state
+    ) {}
+
+    public record UpdateCategoryReq(
+            @NotBlank(message = "Category is required") @Size(max = 100) String category
     ) {}
 
     public record StartAutonomousReq(
-            String goal,
-            int maxIterations,
-            String constraints
+            @NotBlank(message = "Goal is required") @Size(max = 100) String goal,
+            @Min(value = 1, message = "maxIterations must be between 1 and 5") @Max(value = 5, message = "maxIterations must be between 1 and 5") int maxIterations,
+            @Size(max = 4000) String constraints
     ) {}
 
     public record CreateMarketingIterationReq(
-            String headline,
-            String newHypothesis,
-            String newPositioning,
-            String previousMessage,
-            String valueProposition,
-            String cta,
-            String channel,
-            String expectedEffect,
+            @NotBlank(message = "Headline is required") @Size(max = 500) String headline,
+            @NotBlank(message = "New hypothesis is required") @Size(max = 2000) String newHypothesis,
+            @Size(max = 2000) String newPositioning,
+            @Size(max = 2000) String previousMessage,
+            @Size(max = 2000) String valueProposition,
+            @Size(max = 500) String cta,
+            @Size(max = 255) String channel,
+            @Size(max = 2000) String expectedEffect,
             Boolean createExperiment
     ) {}
 
@@ -332,6 +374,7 @@ public class ProjectDtos {
             List<SourceDto> sources,
             List<ExperimentDto> experiments,
             List<LandingPageDto> landingPages,
+            List<dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto> customDomains,
             IcpProfileDto icp,
             List<ProspectDto> prospects,
             List<OutreachMessageDto> outreachMessages,
@@ -348,7 +391,64 @@ public class ProjectDtos {
             String archivedAt,
             boolean synthetic,
             AnalysisContextDto analysisContext
-    ) {}
+    ) {
+        public BusinessProjectDto(
+                String id,
+                String workspaceOwnerId,
+                String effectiveTier,
+                String name,
+                String originalIdea,
+                String targetCustomer,
+                String subjectType,
+                String analysisGoal,
+                String website,
+                String description,
+                String geography,
+                HypothesisDto currentHypothesis,
+                List<HypothesisDto> hypotheses,
+                String stage,
+                String decision,
+                DecisionProvenanceDto decisionProvenance,
+                String recommendedDecision,
+                DecisionProvenanceDto recommendedProvenance,
+                String userDecision,
+                DecisionProvenanceDto userDecisionProvenance,
+                int confidence,
+                List<EvidenceScoreDto> evidenceStrength,
+                List<RiskDto> risks,
+                String health,
+                ValidationRouteDto validationRoute,
+                List<ClaimDto> claims,
+                List<EvidenceDto> evidence,
+                List<SourceDto> sources,
+                List<ExperimentDto> experiments,
+                List<LandingPageDto> landingPages,
+                IcpProfileDto icp,
+                List<ProspectDto> prospects,
+                List<OutreachMessageDto> outreachMessages,
+                List<CampaignDto> campaigns,
+                List<ReplyInsightDto> replyInsights,
+                ReplySynthesisDto replySynthesis,
+                List<BranchDto> branches,
+                List<AutonomousRunDto> autonomousRuns,
+                List<MarketingIterationDto> marketingIterations,
+                List<MetricDto> metrics,
+                List<TimelineEventDto> timeline,
+                String updatedAt,
+                Boolean isArchived,
+                String archivedAt,
+                boolean synthetic,
+                AnalysisContextDto analysisContext
+        ) {
+            this(id, workspaceOwnerId, effectiveTier, name, originalIdea, targetCustomer, subjectType, analysisGoal,
+                    website, description, geography, currentHypothesis, hypotheses, stage, decision, decisionProvenance,
+                    recommendedDecision, recommendedProvenance, userDecision, userDecisionProvenance, confidence,
+                    evidenceStrength, risks, health, validationRoute, claims, evidence, sources, experiments,
+                    landingPages, null, icp, prospects, outreachMessages, campaigns, replyInsights, replySynthesis,
+                    branches, autonomousRuns, marketingIterations, metrics, timeline, updatedAt, isArchived, archivedAt,
+                    synthetic, analysisContext);
+        }
+    }
 
     public record ReplySynthesisDto(String summary, String ideaAdjustment, int replyCount) {}
 
@@ -425,8 +525,27 @@ public class ProjectDtos {
             String dimension,
             String capturedAt,
             String evidenceKind,
-            String kind
-    ) {}
+            String kind,
+            String provenance,
+            Integer sentimentScore,
+            List<String> objectionTags
+    ) {
+        public EvidenceDto(
+                String id,
+                String projectId,
+                String claimId,
+                String summary,
+                String sourceId,
+                String status,
+                String strength,
+                String dimension,
+                String capturedAt,
+                String evidenceKind,
+                String kind
+        ) {
+            this(id, projectId, claimId, summary, sourceId, status, strength, dimension, capturedAt, evidenceKind, kind, null, null, null);
+        }
+    }
 
     public record SourceDto(
             String id,
@@ -437,8 +556,26 @@ public class ProjectDtos {
             String url,
             String status,
             String note,
-            String capturedAt
-    ) {}
+            String capturedAt,
+            String kind,
+            String provenance,
+            Integer sentimentScore,
+            List<String> objectionTags
+    ) {
+        public SourceDto(
+                String id,
+                String projectId,
+                String title,
+                String type,
+                String publisher,
+                String url,
+                String status,
+                String note,
+                String capturedAt
+        ) {
+            this(id, projectId, title, type, publisher, url, status, note, capturedAt, null, null, null, null);
+        }
+    }
 
     public record ExperimentDto(
             String id,
@@ -480,37 +617,65 @@ public class ProjectDtos {
     ) {}
 
     public record LandingPageDto(
-            String id,
-            String projectId,
-            String slug,
-            String hypothesisId,
-            String hypothesis,
-            String audience,
-            String headline,
-            String subheadline,
-            String valueProposition,
-            List<String> valuePropBullets,
-            String cta,
-            List<String> trustElements,
-            String trustDisclaimerText,
-            String pricingSignal,
-            String successCriteria,
-            String state,
-            int visitorCount,
-            int ctaClickCount,
-            int signupCount,
-            String publishedAt
-    ) {}
+            @Size(max = 64) String id,
+            @Size(max = 64) String projectId,
+            @Size(max = 255) String slug,
+            @Size(max = 64) String hypothesisId,
+            @Size(max = 5000) String hypothesis,
+            @Size(max = 2000) String audience,
+            @Size(max = 500) String headline,
+            @Size(max = 1000) String subheadline,
+            @Size(max = 5000) String valueProposition,
+            @Size(max = 20) List<@Size(max = 500) String> valuePropBullets,
+            @Size(max = 500) String cta,
+            @Size(max = 20) List<@Size(max = 500) String> trustElements,
+            @Size(max = 1000) String trustDisclaimerText,
+            @Size(max = 500) String pricingSignal,
+            @Size(max = 1000) String successCriteria,
+            @Size(max = 50) String state,
+            @Min(0) int visitorCount,
+            @Min(0) int ctaClickCount,
+            @Min(0) int signupCount,
+            @Size(max = 64) String publishedAt,
+            dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto customDomain
+    ) {
+        public LandingPageDto(
+                String id,
+                String projectId,
+                String slug,
+                String hypothesisId,
+                String hypothesis,
+                String audience,
+                String headline,
+                String subheadline,
+                String valueProposition,
+                List<String> valuePropBullets,
+                String cta,
+                List<String> trustElements,
+                String trustDisclaimerText,
+                String pricingSignal,
+                String successCriteria,
+                String state,
+                int visitorCount,
+                int ctaClickCount,
+                int signupCount,
+                String publishedAt
+        ) {
+            this(id, projectId, slug, hypothesisId, hypothesis, audience, headline, subheadline, valueProposition,
+                    valuePropBullets, cta, trustElements, trustDisclaimerText, pricingSignal, successCriteria, state,
+                    visitorCount, ctaClickCount, signupCount, publishedAt, null);
+        }
+    }
 
     public record IcpProfileDto(
-            List<String> industries,
-            String companySize,
-            String geography,
-            String revenueRange,
-            List<String> technologySignals,
-            List<String> triggerSignals,
-            String likelyPain,
-            String buyerRole
+            @Size(max = 30) List<@Size(max = 200) String> industries,
+            @Size(max = 255) String companySize,
+            @Size(max = 255) String geography,
+            @Size(max = 255) String revenueRange,
+            @Size(max = 30) List<@Size(max = 200) String> technologySignals,
+            @Size(max = 30) List<@Size(max = 200) String> triggerSignals,
+            @Size(max = 2000) String likelyPain,
+            @Size(max = 255) String buyerRole
     ) {}
 
     public record ProspectDto(
@@ -528,8 +693,30 @@ public class ProjectDtos {
             String recipientEmail,
             List<ContactDto> contacts,
             String state,
-            String verificationState
-    ) {}
+            String verificationState,
+            String channel
+    ) {
+        public ProspectDto(
+                String id,
+                String projectId,
+                String company,
+                String website,
+                String industry,
+                String location,
+                String employeeCount,
+                int fitScore,
+                String reasonForFit,
+                String probablePain,
+                String suggestedBuyer,
+                String recipientEmail,
+                List<ContactDto> contacts,
+                String state,
+                String verificationState
+        ) {
+            this(id, projectId, company, website, industry, location, employeeCount, fitScore, reasonForFit,
+                    probablePain, suggestedBuyer, recipientEmail, contacts, state, verificationState, null);
+        }
+    }
 
     public record ContactDto(
             String id,
@@ -656,8 +843,18 @@ public class ProjectDtos {
     public record MetricDto(
             String label,
             String value,
-            String state
-    ) {}
+            String state,
+            String target,
+            String current
+    ) {
+        public MetricDto(String label, String value, String state) {
+            this(label, value, state, null, null);
+        }
+
+        public MetricDto(String label, String target, String current, String state) {
+            this(label, null, state, target, current);
+        }
+    }
 
     public record TimelineEventDto(
             String id,

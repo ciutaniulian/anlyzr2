@@ -2,6 +2,7 @@ package dev.anlyzr.api.auth;
 
 import dev.anlyzr.common.IdGenerator;
 import dev.anlyzr.api.audit.OperationalAuditService;
+import dev.anlyzr.config.SharedRateLimiter;
 import dev.anlyzr.domain.subscription.Subscription;
 import dev.anlyzr.domain.subscription.SubscriptionRepository;
 import dev.anlyzr.domain.user.User;
@@ -12,7 +13,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -22,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -30,6 +34,10 @@ public class AuthController {
     private boolean registrationEnabled = true;
     @org.springframework.beans.factory.annotation.Value("${anlyzr.auth.email-flows-enabled:true}")
     private boolean emailFlowsEnabled = true;
+    @org.springframework.beans.factory.annotation.Value("${anlyzr.auth.rate-limit.per-account-login-max-requests:${ANLYZR_AUTH_LOGIN_RATE_LIMIT_PER_ACCOUNT:5}}")
+    private int maxLoginRequestsPerAccount = 5;
+    @org.springframework.beans.factory.annotation.Value("${anlyzr.auth.rate-limit.per-account-forgot-password-max-requests:${ANLYZR_AUTH_FORGOT_PASSWORD_RATE_LIMIT_PER_ACCOUNT:3}}")
+    private int maxForgotPasswordRequestsPerAccount = 3;
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AuthController.class);
 
@@ -42,6 +50,7 @@ public class AuthController {
     private final dev.anlyzr.config.EmailProperties emailProperties;
     private final McpApiTokenService mcpApiTokens;
     private final OperationalAuditService audit;
+    private final SharedRateLimiter rateLimiter;
 
     public AuthController(UserRepository userRepository, SubscriptionRepository subscriptionRepository,
                           PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
@@ -49,6 +58,18 @@ public class AuthController {
                           EmailService emailService,
                           dev.anlyzr.config.EmailProperties emailProperties,
                           McpApiTokenService mcpApiTokens, OperationalAuditService audit) {
+        this(userRepository, subscriptionRepository, passwordEncoder, jwtUtil, passwordResetTokenService,
+                emailService, emailProperties, mcpApiTokens, audit, null);
+    }
+
+    @Autowired
+    public AuthController(UserRepository userRepository, SubscriptionRepository subscriptionRepository,
+                          PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
+                          PasswordResetTokenService passwordResetTokenService,
+                          EmailService emailService,
+                          dev.anlyzr.config.EmailProperties emailProperties,
+                          McpApiTokenService mcpApiTokens, OperationalAuditService audit,
+                          @Autowired(required = false) SharedRateLimiter rateLimiter) {
         this.userRepository = userRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.passwordEncoder = passwordEncoder;
@@ -58,6 +79,7 @@ public class AuthController {
         this.emailProperties = emailProperties;
         this.mcpApiTokens = mcpApiTokens;
         this.audit = audit;
+        this.rateLimiter = rateLimiter;
     }
 
     // Request/Response DTOs as records
@@ -152,7 +174,9 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@RequestBody @Valid LoginRequest req) {
-        String normalizedEmail = req.email().trim().toLowerCase();
+        String normalizedEmail = req.email().trim().toLowerCase(Locale.ROOT);
+        enforcePerAccountLimit("auth-login:" + normalizedEmail, maxLoginRequestsPerAccount,
+                "Too many login attempts for this account. Please try again later.");
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElse(null);
 
@@ -197,7 +221,9 @@ public class AuthController {
     @PostMapping("/forgot-password")
     public ResponseEntity<MessageResponse> forgotPassword(@RequestBody @Valid ForgotPasswordRequest req) {
         requireEmailFlowsEnabled();
-        String normalizedEmail = req.email().trim().toLowerCase();
+        String normalizedEmail = req.email().trim().toLowerCase(Locale.ROOT);
+        enforcePerAccountLimit("auth-forgot:" + normalizedEmail, maxForgotPasswordRequestsPerAccount,
+                "Too many password reset requests for this account. Please try again later.");
         userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
             try {
                 String token = passwordResetTokenService.createToken(user);
@@ -233,6 +259,23 @@ public class AuthController {
                 "Password has been reset successfully. You can now log in with your new password.",
                 true
         ));
+    }
+
+    private void enforcePerAccountLimit(String key, int capacity, String message) {
+        if (rateLimiter == null) {
+            return;
+        }
+        SharedRateLimiter.Decision decision = rateLimiter.consume(key, capacity);
+        if (!decision.allowed()) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, message) {
+                @Override
+                public HttpHeaders getHeaders() {
+                    return headers;
+                }
+            };
+        }
     }
 
     private void requireEmailFlowsEnabled() {

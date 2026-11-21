@@ -1,5 +1,8 @@
 package dev.anlyzr.api.customdomain;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
 public final class CustomDomainDtos {
     private CustomDomainDtos() {}
 
@@ -19,8 +22,8 @@ public final class CustomDomainDtos {
     ) {}
 
     public record CreateCustomDomainRequest(
-            String domain,
-            String landingPageId
+            @NotBlank(message = "Domain is required") @Size(max = 255, message = "Domain must be 255 characters or fewer") String domain,
+            @Size(max = 64, message = "Landing page ID must be 64 characters or fewer") String landingPageId
     ) {}
 
     public record VerifyDomainResponse(
@@ -33,11 +36,15 @@ public final class CustomDomainDtos {
             String errorMessage
     ) {}
 
+    public record CustomDomainViewReq(
+            @Size(max = 255, message = "Domain must be 255 characters or fewer") String domain
+    ) {}
+
     public record CustomDomainConversionReq(
-            String domain,
-            String email,
-            String name,
-            String action,
-            String notes
+            @Size(max = 255, message = "Domain must be 255 characters or fewer") String domain,
+            @Size(max = 254, message = "Email must be 254 characters or fewer") String email,
+            @Size(max = 255, message = "Name must be 255 characters or fewer") String name,
+            @NotBlank(message = "Action is required") @Size(max = 200, message = "Action must be 200 characters or fewer") String action,
+            @Size(max = 4000, message = "Notes must be 4000 characters or fewer") String notes
     ) {}
 }

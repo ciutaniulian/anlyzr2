@@ -8,6 +8,8 @@ import dev.anlyzr.domain.campaign.CampaignRepository;
 import dev.anlyzr.domain.outreach.DeliveryLog;
 import dev.anlyzr.domain.outreach.DeliveryLog.Status;
 import dev.anlyzr.domain.outreach.DeliveryLogRepository;
+import dev.anlyzr.domain.outreach.EmailSuppression;
+import dev.anlyzr.domain.outreach.EmailSuppressionRepository;
 import dev.anlyzr.domain.outreach.OutreachMessage;
 import dev.anlyzr.domain.outreach.OutreachMessageRepository;
 import dev.anlyzr.domain.prospect.Prospect;
@@ -20,6 +22,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -27,6 +30,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.HashSet;
 import java.util.Set;
@@ -59,12 +63,20 @@ public class CampaignDispatcherService {
     private final OutreachDeliveryAttemptService attempts;
     private final OperationalAuditService audit;
     private String retryCursor;
-    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private OutreachQueueIntegrityService queueIntegrity;
-    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private OutreachTrackingService tracking;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EmailSuppressionRepository emailSuppressionRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TransactionTemplate transactions;
     @org.springframework.beans.factory.annotation.Value("${anlyzr.outreach.enabled:${OUTREACH_ENABLED:true}}")
     private boolean outreachEnabled = true;
+
+    public void setEmailSuppressionRepository(EmailSuppressionRepository emailSuppressionRepository) {
+        this.emailSuppressionRepository = emailSuppressionRepository;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public CampaignDispatcherService(
@@ -161,6 +173,11 @@ public class CampaignDispatcherService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Every outreach recipient needs an explicit verified email address");
             }
+            if (isSuppressedOrOptedOut(prospect, toEmail)) {
+                log.info("[Dispatcher] Skipping suppressed or opted-out prospect {} ({}) in campaign {}",
+                        prospect.getId(), toEmail, campaignId);
+                continue;
+            }
 
             DeliveryLog log = new DeliveryLog();
             log.setOutreachMessageId(msg.getId());
@@ -195,15 +212,27 @@ public class CampaignDispatcherService {
     }
 
     /**
-     * Returns delivery status for all logs in a campaign.
+     * Returns delivery status for logs in a campaign, bounded by a page limit.
      */
     @Transactional(readOnly = true)
     public List<DeliveryLog> getDeliveryStatus(String projectId, String campaignId) {
+        return getDeliveryStatus(projectId, campaignId, 500);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DeliveryLog> getDeliveryStatus(String projectId, String campaignId, int limit) {
         // Verify campaign ownership
         campaignRepository.findById(campaignId)
                 .filter(c -> c.getProjectId().equals(projectId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
-        return deliveryLogRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId);
+        int boundedLimit = Math.max(1, Math.min(limit, 1000));
+        List<DeliveryLog> paged = deliveryLogRepository.findPageByCampaignIdOrderByCreatedAtDesc(
+                campaignId, PageRequest.of(0, boundedLimit));
+        if (paged != null && !paged.isEmpty()) {
+            return paged;
+        }
+        List<DeliveryLog> all = deliveryLogRepository.findByCampaignIdOrderByCreatedAtDesc(campaignId);
+        return all == null ? List.of() : all.stream().limit(boundedLimit).toList();
     }
 
     // -------------------------------------------------------------------------
@@ -211,17 +240,26 @@ public class CampaignDispatcherService {
     // -------------------------------------------------------------------------
 
     /**
-     * Asynchronously delivers all queued DeliveryLog records for a campaign,
+     * Asynchronously delivers queued DeliveryLog records for a campaign in a bounded batch,
      * respecting the per-project rate limit.
      */
     public void sendBatch(String projectId, String campaignId) {
         List<String> queued = deliveryLogRepository.findQueuedIdsByCampaignId(campaignId);
+        if (queued == null) {
+            queued = List.of();
+        }
 
         log.info("[Dispatcher:Async] Starting batch for campaign {} — {} messages", campaignId, queued.size());
 
         for (String deliveryId : queued) {
             DeliveryLog dl = deliveryLogRepository.findById(deliveryId).orElse(null);
             if (dl == null || dl.getStatus() != Status.queued) continue;
+
+            if (isEmailSuppressed(dl.getToEmail())) {
+                log.info("[Dispatcher:Async] Skipping suppressed recipient {} for delivery {}", dl.getToEmail(), deliveryId);
+                attempts.failSuppressed(deliveryId);
+                continue;
+            }
 
             int attemptCount = attempts.claim(projectId, deliveryId, emailProperties.getOutreachRateLimitPerHour());
             if (attemptCount < 0) continue;
@@ -274,7 +312,14 @@ public class CampaignDispatcherService {
         }
         retryCursor = due.size() < 500 ? null : due.get(due.size() - 1).getId();
         Set<DispatchRequested> campaigns = new HashSet<>();
-        for (DeliveryLog delivery : due) campaigns.add(new DispatchRequested(delivery.getProjectId(), delivery.getCampaignId()));
+        for (DeliveryLog delivery : due) {
+            if (isEmailSuppressed(delivery.getToEmail())) {
+                attempts.failSuppressed(delivery.getId());
+                updateCampaignStatus(delivery.getCampaignId());
+                continue;
+            }
+            campaigns.add(new DispatchRequested(delivery.getProjectId(), delivery.getCampaignId()));
+        }
         campaigns.forEach(events::publishEvent);
     }
 
@@ -325,15 +370,26 @@ public class CampaignDispatcherService {
     /**
      * After batch completes, update the campaign status based on delivery outcomes.
      */
-    private void updateCampaignStatus(String campaignId) {
+    @Transactional
+    public void updateCampaignStatus(String campaignId) {
+        if (transactions != null) {
+            transactions.executeWithoutResult(status -> doUpdateCampaignStatus(campaignId));
+        } else {
+            doUpdateCampaignStatus(campaignId);
+        }
+    }
+
+    private void doUpdateCampaignStatus(String campaignId) {
+        Campaign campaign = campaignRepository.findByIdForUpdate(campaignId)
+                .or(() -> campaignRepository.findById(campaignId))
+                .orElse(null);
+        if (campaign == null) return;
+
         long failed = deliveryLogRepository.countByCampaignIdAndStatus(campaignId, Status.failed);
         long bounced = deliveryLogRepository.countByCampaignIdAndStatus(campaignId, Status.bounced);
         long uncertain = deliveryLogRepository.countByCampaignIdAndStatus(campaignId, Status.uncertain);
         long sending = deliveryLogRepository.countByCampaignIdAndStatus(campaignId, Status.sending);
         long queued = deliveryLogRepository.countByCampaignIdAndStatus(campaignId, Status.queued);
-
-        Campaign campaign = campaignRepository.findById(campaignId).orElse(null);
-        if (campaign == null) return;
 
         if (uncertain > 0) {
             campaign.setStatus("needs_review");
@@ -347,6 +403,22 @@ public class CampaignDispatcherService {
         campaignRepository.save(campaign);
         log.info("[Dispatcher] Campaign {} status → {} (failed={}, bounced={}, uncertain={}, sending={}, queued={})",
                  campaignId, campaign.getStatus(), failed, bounced, uncertain, sending, queued);
+    }
+
+    private boolean isSuppressedOrOptedOut(Prospect prospect, String toEmail) {
+        if (prospect != null && prospect.getState() != null) {
+            String state = prospect.getState().trim().toLowerCase(Locale.ROOT);
+            if ("not_interested".equals(state) || "bounced".equals(state) || "unsubscribed".equals(state)) {
+                return true;
+            }
+        }
+        return isEmailSuppressed(toEmail);
+    }
+
+    private boolean isEmailSuppressed(String rawEmail) {
+        if (emailSuppressionRepository == null || rawEmail == null) return false;
+        String normalized = EmailSuppression.normalizeEmail(rawEmail);
+        return normalized != null && emailSuppressionRepository.existsByEmail(normalized);
     }
 
     private String truncate(String s, int maxLen) {

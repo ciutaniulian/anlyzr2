@@ -2,7 +2,6 @@ import { Lock, Sparkles } from "lucide-react";
 import type { SubscriptionTier } from "../../domain/subscription";
 import { FEATURE_ENTITLEMENTS, FeatureKey, getTierName } from "../../domain/entitlements";
 import { Modal } from "./Modal";
-import { Button } from "./Button";
 
 interface FeatureGateModalProps {
   isOpen: boolean;
@@ -91,86 +90,5 @@ export function FeatureGateModal({
         </div>
       </div>
     </Modal>
-  );
-}
-
-interface LockedFeatureCardProps {
-  title: string;
-  description: string;
-  requiredTier?: SubscriptionTier;
-  onUpgrade?: (tier: SubscriptionTier) => void;
-}
-
-export function LockedFeatureCard({
-  title,
-  description,
-  requiredTier = "pro",
-  onUpgrade,
-}: LockedFeatureCardProps) {
-  const tierName = getTierName(requiredTier);
-
-  return (
-    <div
-      style={{
-        padding: "24px",
-        borderRadius: "14px",
-        background: "var(--surface)",
-        border: "1px solid var(--line)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-        maxWidth: "460px",
-        margin: "16px auto",
-      }}
-    >
-      <div
-        style={{
-          width: "40px",
-          height: "40px",
-          borderRadius: "10px",
-          background: "var(--surface-subtle)",
-          color: "var(--muted)",
-          display: "grid",
-          placeItems: "center",
-          marginBottom: "12px",
-        }}
-      >
-        <Lock size={20} />
-      </div>
-
-      <h4 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 6px 0", color: "var(--ink)" }}>
-        {title}
-      </h4>
-
-      <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 16px 0", lineHeight: 1.5 }}>
-        {description}
-      </p>
-
-      <span
-        style={{
-          fontSize: "11px",
-          fontWeight: 700,
-          color: "var(--accent)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px",
-          marginBottom: "16px",
-        }}
-      >
-        Available on {tierName}
-      </span>
-
-      {onUpgrade && (
-        <Button
-          type="button"
-          variant="primary"
-          icon={<Sparkles size={14} />}
-          onClick={() => onUpgrade(requiredTier)}
-          style={{ fontSize: "13px", padding: "8px 18px" }}
-        >
-          Upgrade to {tierName}
-        </Button>
-      )}
-    </div>
   );
 }

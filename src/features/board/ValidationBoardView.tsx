@@ -66,8 +66,9 @@ function normalizeArgumentKind(kind?: string | null): CanonicalArgumentKind {
   return "unknown";
 }
 
-function formatRole(role: string): string {
-  switch (role.toLowerCase()) {
+function formatRole(role?: string | null): string {
+  const safeRole = role ?? "agent";
+  switch (safeRole.toLowerCase()) {
     case "prosecutor":
       return "Prosecutor";
     case "defender":
@@ -90,12 +91,12 @@ function formatRole(role: string): string {
     case "experiment_designer":
       return "Experiment Designer";
     default:
-      return role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      return safeRole.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
 }
 
 function getStatusBadge(task: BoardTask) {
-  const status = task.status.toLowerCase();
+  const status = (task.status ?? "queued").toLowerCase();
   if (status === "completed") {
     return {
       label: "Completed",
@@ -182,9 +183,10 @@ export function ValidationBoardView({
 
   // Determine if active tasks exist to trigger automatic polling
   const hasActiveTasks = useMemo(() => {
-    if (!board || board.tasks.length === 0) return false;
-    return board.tasks.some(
-      (t) => t.status.toLowerCase() === "queued" || t.status.toLowerCase() === "running"
+    const tasks = board?.tasks ?? [];
+    if (tasks.length === 0) return false;
+    return tasks.some(
+      (t) => (t.status ?? "").toLowerCase() === "queued" || (t.status ?? "").toLowerCase() === "running"
     );
   }, [board]);
 
@@ -197,13 +199,14 @@ export function ValidationBoardView({
   }, [hasActiveTasks, refresh]);
 
   useEffect(() => {
-    if (!board?.tasks.length) return;
-    if (board.tasks.some((task) => ["queued", "running"].includes(task.status.toLowerCase()))) {
+    const tasks = board?.tasks ?? [];
+    if (!tasks.length) return;
+    if (tasks.some((task) => ["queued", "running"].includes((task.status ?? "").toLowerCase()))) {
       hasBeenActive.current = true;
       return;
     }
-    if (!board.tasks.every((task) => ["completed", "failed"].includes(task.status.toLowerCase()))) return;
-    const signature = board.tasks.map((task) => `${task.id}:${task.status}`).join("|");
+    if (!tasks.every((task) => ["completed", "failed"].includes((task.status ?? "").toLowerCase()))) return;
+    const signature = tasks.map((task) => `${task.id}:${task.status}`).join("|");
     if (settledSignature.current === signature) return;
     settledSignature.current = signature;
     if (hasBeenActive.current) {
@@ -232,15 +235,17 @@ export function ValidationBoardView({
   }
 
   // Task metrics calculation
-  const totalTasks = board?.tasks.length ?? 0;
+  const tasksList = board?.tasks ?? [];
+  const argumentsList = useMemo(() => board?.arguments ?? [], [board]);
+  const totalTasks = tasksList.length;
   const queuedCount =
-    board?.tasks.filter((t) => t.status.toLowerCase() === "queued").length ?? 0;
+    tasksList.filter((t) => (t.status ?? "").toLowerCase() === "queued").length;
   const runningCount =
-    board?.tasks.filter((t) => t.status.toLowerCase() === "running").length ?? 0;
+    tasksList.filter((t) => (t.status ?? "").toLowerCase() === "running").length;
   const completedCount =
-    board?.tasks.filter((t) => t.status.toLowerCase() === "completed").length ?? 0;
+    tasksList.filter((t) => (t.status ?? "").toLowerCase() === "completed").length;
   const failedCount =
-    board?.tasks.filter((t) => t.status.toLowerCase() === "failed").length ?? 0;
+    tasksList.filter((t) => (t.status ?? "").toLowerCase() === "failed").length;
 
   const progressPercent =
     totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
@@ -248,23 +253,23 @@ export function ValidationBoardView({
 
   // Filtered debates
   const prosecutorAttacks = useMemo(
-    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "attack") ?? [],
-    [board]
+    () => argumentsList.filter((a) => normalizeArgumentKind(a.kind) === "attack"),
+    [argumentsList]
   );
 
   const defenderDefenses = useMemo(
-    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "defense") ?? [],
-    [board]
+    () => argumentsList.filter((a) => normalizeArgumentKind(a.kind) === "defense"),
+    [argumentsList]
   );
 
   const customerUnknowns = useMemo(
-    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "unknown") ?? [],
-    [board]
+    () => argumentsList.filter((a) => normalizeArgumentKind(a.kind) === "unknown"),
+    [argumentsList]
   );
 
   const judicialVerdicts = useMemo(
-    () => board?.arguments.filter((a) => normalizeArgumentKind(a.kind) === "verdict") ?? [],
-    [board]
+    () => argumentsList.filter((a) => normalizeArgumentKind(a.kind) === "verdict"),
+    [argumentsList]
   );
 
   return (

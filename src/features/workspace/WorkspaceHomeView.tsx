@@ -251,7 +251,7 @@ export function WorkspaceHomeView({
                 >
                   <div className="workspace-scenario-name">
                     <h3>{project.name}</h3>
-                    <p>{project.currentHypothesis.statement}</p>
+                    <p>{project.currentHypothesis?.statement ?? "No active hypothesis"}</p>
                   </div>
                   <span className={`status status-${project.health}`}>
                     {project.stage.replaceAll("_", " ")}

@@ -66,4 +66,30 @@ class ResendInboundWebhookControllerTest {
         assertThat(ResendInboundWebhookController.validSignature(body, id,
                 Long.toString(Instant.now().minusSeconds(3600).getEpochSecond()), signature, secret)).isFalse();
     }
+
+    @Test void bounceAndComplaintEventsRecordSuppressionsWithoutFetchingReceivingApi() throws Exception {
+        var config = mock(dev.anlyzr.config.EmailProperties.class);
+        var inbound = mock(InboundEmailWebhookController.class);
+        byte[] key = "fixture-signing-secret".getBytes(StandardCharsets.UTF_8);
+        String secret = "whsec_" + Base64.getEncoder().encodeToString(key);
+        when(config.isOutreachInboundWebhookEnabled()).thenReturn(true);
+        when(config.getResendWebhookSecret()).thenReturn(secret);
+        when(config.getResendApiKey()).thenReturn("local-resend-key");
+
+        var controller = new ResendInboundWebhookController(config, inbound, new com.fasterxml.jackson.databind.ObjectMapper(),
+                java.net.http.HttpClient.newHttpClient(), java.net.URI.create("http://127.0.0.1:9"));
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key, "HmacSHA256"));
+
+        String bounceBody = "{\"type\":\"email.bounced\",\"data\":{\"email_id\":\"email-b1\",\"to\":[\"HardBounce@Example.test\"]}}";
+        String bounceSig = "v1," + Base64.getEncoder().encodeToString(mac.doFinal(("evt-b1." + timestamp + "." + bounceBody).getBytes(StandardCharsets.UTF_8)));
+        assertThat(controller.receive(bounceBody, "evt-b1", timestamp, bounceSig).getStatusCode().value()).isEqualTo(200);
+        verify(inbound).recordSuppression("HardBounce@Example.test", "bounced", "resend_webhook", "bounced");
+
+        String complaintBody = "{\"type\":\"email.complained\",\"data\":{\"email_id\":\"email-c1\",\"to\":[\"Complainer@Example.test\"]}}";
+        String complaintSig = "v1," + Base64.getEncoder().encodeToString(mac.doFinal(("evt-c1." + timestamp + "." + complaintBody).getBytes(StandardCharsets.UTF_8)));
+        assertThat(controller.receive(complaintBody, "evt-c1", timestamp, complaintSig).getStatusCode().value()).isEqualTo(200);
+        verify(inbound).recordSuppression("Complainer@Example.test", "complained", "resend_webhook", "not_interested");
+    }
 }

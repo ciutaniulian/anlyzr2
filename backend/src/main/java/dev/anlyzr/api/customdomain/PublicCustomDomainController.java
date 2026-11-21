@@ -1,7 +1,9 @@
 package dev.anlyzr.api.customdomain;
 
 import dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainConversionReq;
+import dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainViewReq;
 import dev.anlyzr.api.project.ProjectDtos.PublicValidationPageDto;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,13 +33,13 @@ public class PublicCustomDomainController {
     public ResponseEntity<Map<String, Boolean>> recordPageView(
             @RequestHeader(value = "Host", required = false) String hostHeader,
             @RequestParam(value = "domain", required = false) String domainParam,
-            @RequestBody(required = false) Map<String, String> body
+            @Valid @RequestBody(required = false) CustomDomainViewReq body
     ) {
         String effectiveHost = hostHeader;
         if (domainParam != null && !domainParam.isBlank()) {
             effectiveHost = domainParam;
-        } else if (body != null && body.containsKey("domain") && !body.get("domain").isBlank()) {
-            effectiveHost = body.get("domain");
+        } else if (body != null && body.domain() != null && !body.domain().isBlank()) {
+            effectiveHost = body.domain();
         }
         customDomainService.recordPageView(effectiveHost);
         return ResponseEntity.ok(Map.of("success", true));
@@ -46,7 +48,7 @@ public class PublicCustomDomainController {
     @PostMapping("/conversion")
     public ResponseEntity<Map<String, Boolean>> recordConversion(
             @RequestHeader(value = "Host", required = false) String hostHeader,
-            @RequestBody CustomDomainConversionReq req
+            @Valid @RequestBody CustomDomainConversionReq req
     ) {
         String effectiveHost = hostHeader;
         if ((effectiveHost == null || effectiveHost.isBlank() || customDomainService.isSystemHost(effectiveHost))
@@ -60,7 +62,7 @@ public class PublicCustomDomainController {
     @PostMapping("/cta")
     public ResponseEntity<Map<String, Boolean>> submitPublicCta(
             @RequestHeader(value = "Host", required = false) String hostHeader,
-            @RequestBody CustomDomainConversionReq req
+            @Valid @RequestBody CustomDomainConversionReq req
     ) {
         return recordConversion(hostHeader, req);
     }
@@ -78,7 +80,7 @@ class PublicCtaController {
     @PostMapping("/cta")
     public ResponseEntity<Map<String, Boolean>> submitPublicCta(
             @RequestHeader(value = "Host", required = false) String hostHeader,
-            @RequestBody CustomDomainConversionReq req
+            @Valid @RequestBody CustomDomainConversionReq req
     ) {
         return delegate.recordConversion(hostHeader, req);
     }

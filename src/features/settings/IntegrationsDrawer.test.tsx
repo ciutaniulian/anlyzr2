@@ -8,8 +8,6 @@ import {
   INTEGRATIONS_STORAGE_KEY,
   loadIntegrationsConfig,
   sanitizeProjectForDossier,
-  saveIntegrationsConfig,
-  type WorkspaceIntegrationsConfig,
 } from "./integrationsStore";
 
 describe("MCP & Managed Platform Runtime Drawer and Secret Isolation", () => {
@@ -48,7 +46,7 @@ describe("MCP & Managed Platform Runtime Drawer and Secret Isolation", () => {
     expect(screen.queryByLabelText(/Stripe Webhook Signing Secret/i)).toBeNull();
   });
 
-  it("locks integrationsStore to aws_bedrock and aws_ses regardless of persisted or saved overrides", () => {
+  it("locks integrationsStore to aws_bedrock and aws_ses regardless of persisted overrides", () => {
     localStorage.setItem(
       INTEGRATIONS_STORAGE_KEY,
       JSON.stringify({ aiProvider: "openai", emailProvider: "sendgrid", awsRegion: "eu-central-1" })
@@ -56,13 +54,6 @@ describe("MCP & Managed Platform Runtime Drawer and Secret Isolation", () => {
     const loaded = loadIntegrationsConfig();
     expect(loaded.aiProvider).toBe("aws_bedrock");
     expect(loaded.emailProvider).toBe("aws_ses");
-
-    const saved = saveIntegrationsConfig({
-      aiProvider: "anthropic",
-      emailProvider: "resend",
-    } as unknown as Partial<WorkspaceIntegrationsConfig>);
-    expect(saved.aiProvider).toBe("aws_bedrock");
-    expect(saved.emailProvider).toBe("aws_ses");
   });
 
   it("strips API keys and webhook secrets from public dossier exports", () => {

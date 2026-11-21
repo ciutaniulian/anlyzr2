@@ -626,15 +626,15 @@ class ProjectServiceTest {
 
         projectService.recordCampaignReplies("user-456", "proj-123", "camp-1", java.util.List.of(reply));
 
-        assertThat(prospectA.getState()).isEqualTo("contacted");
-        verify(prospectRepository, never()).save(any());
+        assertThat(prospectA.getState()).isEqualTo("interested");
+        verify(prospectRepository).save(prospectA);
         verify(sourceRepository).save(argThat(source -> "user_supplied".equals(source.getStatus())
                 && source.getNote().contains("not independently verified")));
         verify(claimRepository).save(argThat(claim -> "user_supplied".equals(claim.getStatus())
                 && claim.getConfidence() == 0));
         verify(evidenceRepository).save(argThat(evidence -> "user_supplied".equals(evidence.getStatus())
                 && "weak".equals(evidence.getStrength())));
-        verify(replyInsightRepository, never()).save(any());
+        verify(replyInsightRepository).save(any());
     }
 
     @Test
@@ -652,7 +652,7 @@ class ProjectServiceTest {
         projectService.recordInboundReply("proj-123", "camp-1",
                 new ReplyReq("positive", "Let's schedule a call", "p-A"));
 
-        assertThat(prospect.getState()).isEqualTo("replied");
+        assertThat(prospect.getState()).isEqualTo("interested");
         verify(sourceRepository).save(argThat(source -> "verified".equals(source.getStatus())));
         verify(evidenceRepository).save(argThat(evidence -> "verified".equals(evidence.getStatus())));
         verify(replyInsightRepository).save(any());
@@ -836,7 +836,7 @@ class ProjectServiceTest {
         when(landingPageRepository.findBySlug("v-test-slug")).thenReturn(Optional.of(page));
         when(experimentRepository.findByProjectIdOrderByCreatedAtDesc("proj-123"))
                 .thenReturn(List.of(matchingExp, completedExp, otherHypothesisExp));
-        when(projectRepository.findById("proj-123")).thenReturn(Optional.of(sampleProject));
+        lenient().when(projectRepository.findById("proj-123")).thenReturn(Optional.of(sampleProject));
 
         projectService.recordPublicPageView("v-test-slug");
         assertThat(matchingExp.getActualOutcome()).contains("1 visitors").contains("0 signups");

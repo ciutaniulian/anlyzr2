@@ -62,9 +62,11 @@ class SubscriptionIntegrationTest {
                 });
 
         team.setStripeStatus("past_due");
-        assertThat(subscriptionService.toDto(team).limits())
-                .filteredOn(limit -> "team_collaboration".equals(limit.key()))
-                .singleElement().satisfies(limit -> assertThat(limit.included()).isFalse());
+        SubscriptionDto pastDueDto = subscriptionService.toDto(team);
+        assertThat(pastDueDto.limits())
+                .allSatisfy(limit -> assertThat(limit.included())
+                        .as("Paid limit %s must be disabled when stripeStatus is past_due", limit.key())
+                        .isFalse());
     }
 
     private record UserSession(String userId, String email, String token) {}
@@ -477,6 +479,18 @@ class SubscriptionIntegrationTest {
         assertThat(response.getBody().creditsTotal()).isEqualTo(25);
     }
 
+    @Autowired
+    private dev.anlyzr.api.project.ProjectService projectService;
+
+    @Autowired
+    private dev.anlyzr.api.project.ProjectOutreachService projectOutreachService;
+
+    @Autowired
+    private dev.anlyzr.domain.landingpage.LandingPageRepository landingPageRepository;
+
+    @Autowired
+    private dev.anlyzr.domain.campaign.CampaignRepository campaignRepository;
+
     @Test
     void creditConsumption_exhaustedCredits_throwsPaymentRequired() {
         UserSession user = createTestUser();
@@ -489,5 +503,82 @@ class SubscriptionIntegrationTest {
                 org.springframework.web.server.ResponseStatusException.class,
                 () -> subscriptionService.consumeCredits(user.userId(), 1)
         );
+    }
+
+    @Test
+    void pastDueOrIncompletePaidSubscription_cannotPublishLandingPagesOrApproveOutreachCampaigns() {
+        UserSession user = createTestUser();
+        var projectDto = projectService.createProject(
+                user.userId(),
+                new dev.anlyzr.api.project.ProjectDtos.ProjectDraftReq("Entitlement Gate Project", "B2B Founders", "b2b_saas")
+        );
+        String projectId = projectDto.id();
+
+        dev.anlyzr.domain.landingpage.LandingPage draftPage = new dev.anlyzr.domain.landingpage.LandingPage();
+        draftPage.setId("lp_gate_" + System.nanoTime());
+        draftPage.setProjectId(projectId);
+        draftPage.setState("draft");
+        draftPage.setSlug("v-gate-" + System.nanoTime());
+        draftPage.setHeadline("Draft Headline");
+        draftPage.setHypothesis("Draft Hypothesis");
+        draftPage.setAudience("B2B Founders");
+        landingPageRepository.saveAndFlush(draftPage);
+
+        dev.anlyzr.domain.campaign.Campaign campaign = new dev.anlyzr.domain.campaign.Campaign();
+        campaign.setProjectId(projectId);
+        campaign.setName("Gate Campaign");
+        campaign.setTarget("B2B Founders");
+        campaign.setPainHypothesis("Manual work");
+        campaign.setValueProp("Automated validation");
+        campaign.setAsk("15m call");
+        campaign.setTone("direct");
+        campaign.setStatus("draft");
+        campaign.setReadyProspectIds(java.util.Set.of("prospect-1"));
+        campaign = campaignRepository.saveAndFlush(campaign);
+        String campaignId = campaign.getId();
+
+        Subscription sub = subscriptionRepository.findByUserId(user.userId()).orElseThrow();
+        for (String tier : java.util.List.of("pro", "team")) {
+            for (String badStatus : java.util.List.of("past_due", "incomplete")) {
+                sub.setTier(tier);
+                sub.setStripeStatus(badStatus);
+                sub.setCreditsRemaining(500);
+                sub.setCreditsTotal(500);
+                subscriptionRepository.saveAndFlush(sub);
+
+                // 1. Creating a new landing page is forbidden
+                org.springframework.web.server.ResponseStatusException createLpEx =
+                        org.junit.jupiter.api.Assertions.assertThrows(
+                                org.springframework.web.server.ResponseStatusException.class,
+                                () -> projectService.updateLandingPage(
+                                        user.userId(),
+                                        projectId,
+                                        "lp_new_" + System.nanoTime(),
+                                        new dev.anlyzr.api.project.ProjectDtos.LandingPageDto(
+                                                null, null, null, null, "Hyp", "Aud", "Head", "Sub", "VP",
+                                                java.util.List.of(), "CTA", java.util.List.of(),
+                                                null, null, null, "draft", 0, 0, 0, null
+                                        )
+                                )
+                        );
+                assertThat(createLpEx.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+                // 2. Publishing an existing draft landing page is forbidden
+                org.springframework.web.server.ResponseStatusException publishLpEx =
+                        org.junit.jupiter.api.Assertions.assertThrows(
+                                org.springframework.web.server.ResponseStatusException.class,
+                                () -> projectService.publishLandingPage(user.userId(), projectId, draftPage.getId())
+                        );
+                assertThat(publishLpEx.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+                // 3. Approving an outreach campaign is forbidden
+                org.springframework.web.server.ResponseStatusException approveEx =
+                        org.junit.jupiter.api.Assertions.assertThrows(
+                                org.springframework.web.server.ResponseStatusException.class,
+                                () -> projectOutreachService.approveCampaign(user.userId(), projectId, campaignId)
+                        );
+                assertThat(approveEx.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            }
+        }
     }
 }

@@ -164,21 +164,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-@keyframes cursorBlink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-.retracting-cursor {
-  display: inline-block;
-  margin-left: 4px;
-  color: var(--accent);
-  font-weight: 300;
-  animation: cursorBlink 0.9s infinite ease-in-out;
-  user-select: none;
-  vertical-align: baseline;
-}
-
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.48; }
@@ -863,7 +848,6 @@ kbd {
 }
 
 
-.home-hero,
 .project-header,
 .landing-preview {
   display: grid;
@@ -871,15 +855,6 @@ kbd {
   gap: 24px;
   align-items: center;
   padding: 28px;
-}
-
-.home-hero h1 {
-  max-width: 780px;
-  margin: 8px 0 8px;
-  font-size: clamp(1.75rem, 4vw + 0.5rem, 3.25rem);
-  line-height: 1.08;
-  letter-spacing: -0.022em;
-  font-weight: 600;
 }
 
 .project-header h1,
@@ -892,8 +867,7 @@ kbd {
   font-weight: 600;
 }
 
-.home-hero p,
-.project-header p p,
+.project-header p,
 .landing-preview p {
   max-width: 68ch;
   margin: 0;
@@ -1616,7 +1590,6 @@ input {
     display: none;
   }
 
-  .home-hero,
   .project-header,
     .landing-preview,
     .campaign-grid {
@@ -1635,7 +1608,6 @@ input {
     padding: 12px 8px 28px;
   }
 
-  .home-hero,
   .project-header,
     .landing-preview {
     padding: 16px;
@@ -1772,76 +1744,6 @@ input {
 @keyframes scrimFade {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-/* Accessible Tooltip Component Styles */
-.tooltip-trigger-wrapper {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.tooltip-icon-button {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  border-radius: 50%;
-  cursor: help;
-  transition: color 140ms var(--ease), background 140ms var(--ease);
-}
-
-.tooltip-icon-button:hover,
-.tooltip-icon-button:focus-visible {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.tooltip-box {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: 260px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--ink);
-  color: var(--ink-inverted);
-  font-size: 0.78125rem;
-  line-height: 1.4;
-  font-weight: 500;
-  box-shadow: var(--shadow-lg);
-  pointer-events: none;
-  z-index: 100;
-  animation: tooltipEntrance 160ms var(--ease) forwards;
-}
-
-.tooltip-box::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border-width: 5px 5px 0 5px;
-  border-style: solid;
-  border-color: var(--ink) transparent transparent transparent;
-}
-
-@keyframes tooltipEntrance {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 4px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
 }
 
 /* Unified Modal & Dialog Global Layering System */
@@ -2429,40 +2331,6 @@ select option {
   }
 }
 
-
-/* Outreach Workflow Stepper Buttons */
-.workflow-stepper-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  min-height: 28px;
-  padding: 4px 8px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--surface-solid);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-  user-select: none;
-}
-
-.workflow-stepper-btn:hover {
-  background: var(--surface-solid);
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-sm);
-}
-
-.workflow-stepper-btn.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
-
 /* Cobalt workspace surfaces and key controls */
 .primary-action,
 .btn-primary,
@@ -2827,8 +2695,7 @@ select option {
 
 @media (prefers-reduced-motion: reduce) {
   .app-shell *,
-  .auth-page *,
-  .retracting-cursor {
+  .auth-page * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0s !important;

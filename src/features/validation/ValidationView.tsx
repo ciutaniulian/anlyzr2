@@ -29,7 +29,6 @@ import { EVIDENCE_DIMENSION_LABELS, type EvidenceKind } from "../../domain/evide
 import { DESK_RESEARCH_CERTAINTY_CAP, isRealObservedEvidence } from "../../domain/certainty";
 import { getValidationStrategy } from "../../domain/validationStrategy";
 import { resolveAudienceLabel } from "../../domain/audience";
-import type { SubscriptionTier } from "../../domain/subscription";
 import type { FeatureKey } from "../../domain/entitlements";
 import { useSubscription } from "../../hooks/useSubscription";
 import { FeatureGateModal } from "../../components/ui/FeatureGate";
@@ -65,7 +64,7 @@ import {
   type OutboundPitchDispatchPayload,
   resolveProspectContactName,
 } from "./components/OutboundPitchReviewModal";
-import { REPLY_SYNTHESIS_PRESETS } from "./replySynthesizer";
+import { parseInboundReply, REPLY_SYNTHESIS_PRESETS } from "./replySynthesizer";
 import { useAutonomousReplySynthesizer } from "./useAutonomousReplySynthesizer";
 import { CustomDomainCard } from "./components/CustomDomainCard";
 import { CampaignDeliveryPanel } from "./components/CampaignDeliveryPanel";
@@ -118,7 +117,6 @@ interface ValidationViewProps {
   onDispatchCampaign?: (projectId: string, campaignId: string) => Promise<DispatchStartedResult>;
   onGetCampaignDeliveryStatus?: (projectId: string, campaignId: string) => Promise<DeliveryLog[]>;
   onRefreshProject?: () => Promise<void>;
-  onOpenUpgrade?: (tier: SubscriptionTier) => void;
   onNotice: (message: string) => void;
 }
 
@@ -174,6 +172,9 @@ export function ValidationView({
 
   const [activeTab, setActiveTab] = useState<ValidationTab>("experiments");
   const [selectedCategory, setSelectedCategory] = useState<BusinessCategory>(project.validationRoute.category);
+  useEffect(() => {
+    setSelectedCategory(project.validationRoute.category);
+  }, [project.id, project.validationRoute.category]);
   const [selectedProspectState, setSelectedProspectState] = useState<string>("all");
   const [prospectSearch, setProspectSearch] = useState("");
   const [recipientEmailDrafts, setRecipientEmailDrafts] = useState<Record<string, string>>({});
@@ -201,7 +202,7 @@ export function ValidationView({
   const [synthesizerSimulated, setSynthesizerSimulated] = useState(false);
   const replySynthesizer = useAutonomousReplySynthesizer({
     projectId: project.id,
-    campaignId: project.campaigns[0]?.id || "campaign-primary",
+    campaignId: project.campaigns[0]?.id ?? "",
     onRecordCampaignReplies,
     onNotice,
   });
@@ -271,33 +272,6 @@ export function ValidationView({
   const [ingestReplyModal, setIngestReplyModal] = useState<{ campaignId: string } | null>(null);
   const [replyLabelSelect, setReplyLabelSelect] = useState<ReplyPayload["label"]>("interview_accepted");
   const [replyQuoteText, setReplyQuoteText] = useState("");
-
-  function detectReplyLabelFromQuote(text: string): ReplyPayload["label"] | null {
-    const q = text.toLowerCase();
-    if (!q.trim()) return null;
-    if (/\b(price|pricing|expensive|budget|cost|too high|afford)\b/.test(q)) {
-      return "price_concern";
-    }
-    if (/\b(not now|next quarter|next year|later|timing|bandwidth|busy right now|revisit)\b/.test(q)) {
-      return "timing_concern";
-    }
-    if (/\b(unsubscribe|remove me|stop emailing|not interested|no thanks|pass on this|do not contact)\b/.test(q)) {
-      return "negative";
-    }
-    if (/\b(wrong person|not my role|reach out to|talk to my colleague|no longer at|different department)\b/.test(q)) {
-      return "wrong_person";
-    }
-    if (/\b(pilot|trial|test it|poc|sandbox|try it out|sign us up|beta)\b/.test(q)) {
-      return "pilot_interest";
-    }
-    if (/\b(tuesday|wednesday|thursday|monday|friday|call|chat|meet|zoom|15 min|schedule|calendar|let's talk)\b/.test(q)) {
-      return "interview_accepted";
-    }
-    if (/\b(interested|sounds good|love this|relevant|struggle with this|helpful)\b/.test(q)) {
-      return "positive";
-    }
-    return null;
-  }
 
   const [recordLpMetricsModal, setRecordLpMetricsModal] = useState<{ pageId: string } | null>(null);
   const [isCreateExpOpen, setIsCreateExpOpen] = useState(false);
@@ -386,7 +360,7 @@ export function ValidationView({
   const defaultPricing = strategyProfile.defaultPricing;
 
   const editingHeadline = firstPage?.headline || `Validate ${project.name}: Painless workflow for ${project.targetCustomer}`;
-  const editingSubheadline = firstPage?.subheadline || `Designed for ${project.targetCustomer}. ${project.currentHypothesis.statement}`;
+  const editingSubheadline = firstPage?.subheadline || `Designed for ${project.targetCustomer}. ${project.currentHypothesis?.statement ?? ""}`;
   const editingAudience = firstPage?.audience || project.targetCustomer;
   const editingValueProp = firstPage?.valueProposition || "Eliminate manual overhead. Fast setup. Proven ROI for early adopters.";
   const editingCta = firstPage?.cta || defaultCta;
@@ -418,10 +392,11 @@ export function ValidationView({
   // Filter prospects
   const filteredProspects = project.prospects.filter((p) => {
     const matchesState = selectedProspectState === "all" || p.state === selectedProspectState;
+    const query = prospectSearch.trim().toLowerCase();
     const matchesSearch =
-      prospectSearch.trim() === "" ||
-      p.company.toLowerCase().includes(prospectSearch.toLowerCase()) ||
-      p.reasonForFit.toLowerCase().includes(prospectSearch.toLowerCase());
+      query === "" ||
+      (p.company ?? "").toLowerCase().includes(query) ||
+      (p.reasonForFit ?? "").toLowerCase().includes(query);
     return matchesState && matchesSearch;
   });
 
@@ -443,13 +418,17 @@ export function ValidationView({
   async function handleBulkAction(action: "approve" | "reject" | "needs_review" | "add_to_campaign") {
     if (selectedProspectIds.length === 0 || !onBulkUpdateProspects) return;
     const campaignId = project.campaigns[0]?.id;
-    await onBulkUpdateProspects(project.id, {
-      prospectIds: selectedProspectIds,
-      action,
-      campaignId: action === "add_to_campaign" ? campaignId : undefined,
-    });
-    setSelectedProspectIds([]);
-    onNotice(`Updated ${selectedProspectIds.length} prospects (${action.replaceAll("_", " ")}).`);
+    try {
+      await onBulkUpdateProspects(project.id, {
+        prospectIds: selectedProspectIds,
+        action,
+        campaignId: action === "add_to_campaign" ? campaignId : undefined,
+      });
+      setSelectedProspectIds([]);
+      onNotice(`Updated ${selectedProspectIds.length} prospects (${action.replaceAll("_", " ")}).`);
+    } catch (error: unknown) {
+      onNotice(error instanceof Error ? error.message : "Could not update selected prospects.");
+    }
   }
 
   function resolveProspectChannel(prospect: Prospect): string {
@@ -470,35 +449,39 @@ export function ValidationView({
 
   async function handleConfirmPitchDispatch(payload: OutboundPitchDispatchPayload) {
     const campaignId = project.campaigns[0]?.id;
-    if (onSaveOutreachMessage) {
-      for (const item of payload.interpolatedMessages) {
-        await onSaveOutreachMessage(project.id, {
-          prospectId: item.prospectId,
-          campaignId,
-          subject: item.subject,
-          body: item.body,
-          reviewState: "approved",
-        });
+    try {
+      if (onSaveOutreachMessage) {
+        for (const item of payload.interpolatedMessages) {
+          await onSaveOutreachMessage(project.id, {
+            prospectId: item.prospectId,
+            campaignId,
+            subject: item.subject,
+            body: item.body,
+            reviewState: "approved",
+          });
+        }
       }
-    }
-    if (onBulkUpdateProspects && selectedProspectIds.length > 0) {
-      await onBulkUpdateProspects(project.id, {
-        prospectIds: selectedProspectIds,
-        action: "approve",
-      });
-      if (campaignId) {
+      if (onBulkUpdateProspects && selectedProspectIds.length > 0) {
         await onBulkUpdateProspects(project.id, {
           prospectIds: selectedProspectIds,
-          action: "add_to_campaign",
-          campaignId,
+          action: "approve",
         });
+        if (campaignId) {
+          await onBulkUpdateProspects(project.id, {
+            prospectIds: selectedProspectIds,
+            action: "add_to_campaign",
+            campaignId,
+          });
+        }
       }
+      setSelectedProspectIds([]);
+      setIsPitchReviewOpen(false);
+      onNotice(
+        `Dispatched batch outreach (${payload.interpolatedMessages.length} personalized pitch${payload.interpolatedMessages.length === 1 ? "" : "es"} queued).`
+      );
+    } catch (error: unknown) {
+      onNotice(error instanceof Error ? error.message : "Could not dispatch outreach batch.");
     }
-    setSelectedProspectIds([]);
-    setIsPitchReviewOpen(false);
-    onNotice(
-      `Dispatched batch outreach (${payload.interpolatedMessages.length} personalized pitch${payload.interpolatedMessages.length === 1 ? "" : "es"} queued).`
-    );
   }
 
   function handleCopyPublicUrl(slug: string) {
@@ -753,9 +736,11 @@ export function ValidationView({
                       const nextCategory = val as BusinessCategory;
                       setSelectedCategory(nextCategory);
                       if (onUpdateValidationCategory) {
-                        void onUpdateValidationCategory(project.id, nextCategory).then(() =>
-                          onNotice("Business category updated.")
-                        );
+                        void onUpdateValidationCategory(project.id, nextCategory)
+                          .then(() => onNotice("Business category updated."))
+                          .catch((error: unknown) =>
+                            onNotice(error instanceof Error ? error.message : "Could not update business category.")
+                          );
                       }
                     }}
                     options={categories.map((cat) => {
@@ -1227,20 +1212,24 @@ export function ValidationView({
                           onNotice("No valid email addresses found in pasted text.");
                           return;
                         }
-                        const targets = filteredProspects.slice(0, emails.length);
-                        const nextDrafts = { ...recipientEmailDrafts };
-                        for (let i = 0; i < targets.length; i++) {
-                          const p = targets[i];
-                          const email = emails[i];
-                          nextDrafts[p.id] = email;
-                          const nextState: ProspectState =
-                            p.state === "discovered" || p.state === "qualified" ? "approved" : p.state;
-                          await onUpdateProspectState(project.id, p.id, nextState, "verified", email);
+                        try {
+                          const targets = filteredProspects.slice(0, emails.length);
+                          const nextDrafts = { ...recipientEmailDrafts };
+                          for (let i = 0; i < targets.length; i++) {
+                            const p = targets[i];
+                            const email = emails[i];
+                            nextDrafts[p.id] = email;
+                            const nextState: ProspectState =
+                              p.state === "discovered" || p.state === "qualified" ? "approved" : p.state;
+                            await onUpdateProspectState(project.id, p.id, nextState, "verified", email);
+                          }
+                          setRecipientEmailDrafts(nextDrafts);
+                          setBulkEmailInput("");
+                          setShowBulkEmailPaste(false);
+                          onNotice(`Verified and approved ${targets.length} prospect email(s).`);
+                        } catch (error: unknown) {
+                          onNotice(error instanceof Error ? error.message : "Could not update prospect emails.");
                         }
-                        setRecipientEmailDrafts(nextDrafts);
-                        setBulkEmailInput("");
-                        setShowBulkEmailPaste(false);
-                        onNotice(`Verified and approved ${targets.length} prospect email(s).`);
                       }}
                     >
                       Apply &amp; Verify ({bulkEmailInput.split(/[\s,;]+/).filter((item) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item.trim())).length})
@@ -1498,7 +1487,11 @@ export function ValidationView({
                               project.id,
                               prospect.id,
                               e.target.value as ProspectState
-                            ).then(() => onNotice(`Prospect state updated to ${e.target.value}.`))
+                            )
+                              .then(() => onNotice(`Prospect state updated to ${e.target.value}.`))
+                              .catch((error: unknown) =>
+                                onNotice(error instanceof Error ? error.message : "Could not update prospect state.")
+                              )
                           }
                           style={{ fontSize: "11.5px", padding: "4px 8px", borderRadius: "6px", height: "30px" }}
                         >
@@ -1516,7 +1509,7 @@ export function ValidationView({
                             prospect.state === "rejected" ? "weak" : prospect.state === "needs_review" ? "unknown" : "promising"
                           }`}
                         >
-                          {prospect.state.replaceAll("_", " ")}
+                          {(prospect.state ?? "discovered").replaceAll("_", " ")}
                         </span>
                       )}
 
@@ -1531,7 +1524,7 @@ export function ValidationView({
                           }`}
                           style={{ fontSize: "10.5px" }}
                         >
-                          MSG: {prospectMsg.reviewState.replaceAll("_", " ").toUpperCase()}
+                          MSG: {(prospectMsg.reviewState ?? "draft").replaceAll("_", " ").toUpperCase()}
                         </span>
                       ) : (
                         <span className="status status-unknown" style={{ fontSize: "10.5px" }}>
@@ -1674,7 +1667,10 @@ export function ValidationView({
           )}
 
           {project.campaigns.map((campaign) => {
-            const verifiedEmailsCount = campaign.readyProspectIds.filter((id) => {
+            const readyIds = campaign.readyProspectIds ?? [];
+            const needsReviewIds = campaign.needsReviewProspectIds ?? [];
+            const rejectedIds = campaign.rejectedProspectIds ?? [];
+            const verifiedEmailsCount = readyIds.filter((id) => {
               const prospect = project.prospects.find((item) => item.id === id);
               return Boolean(prospect?.recipientEmail && prospect.verificationState === "verified");
             }).length;
@@ -1693,7 +1689,7 @@ export function ValidationView({
                   <span style={{ fontSize: "12px", color: "var(--muted)" }}>Outreach campaign batch dispatch</span>
                 </div>
                 <span className={`status status-${campaign.status === "complete" ? "strong" : campaign.status === "failed" ? "weak" : campaign.status === "approved" || campaign.status === "dispatching" ? "promising" : "unknown"}`}>
-                  {campaign.status.replaceAll("_", " ").toUpperCase()}
+                  {(campaign.status ?? "draft").replaceAll("_", " ").toUpperCase()}
                 </span>
               </header>
               <div className="campaign-grid">
@@ -1707,15 +1703,15 @@ export function ValidationView({
                 <div className="campaign-metrics">
                   <div className="metric metric-promising">
                     <span>Ready / Approved</span>
-                    <strong>{campaign.readyProspectIds.length}</strong>
+                    <strong>{readyIds.length}</strong>
                   </div>
                   <div className="metric metric-warn">
                     <span>Needs Review</span>
-                    <strong>{campaign.needsReviewProspectIds.length}</strong>
+                    <strong>{needsReviewIds.length}</strong>
                   </div>
                   <div className="metric metric-neutral">
                     <span>Rejected</span>
-                    <strong>{campaign.rejectedProspectIds.length}</strong>
+                    <strong>{rejectedIds.length}</strong>
                   </div>
                 </div>
               </div>
@@ -1735,7 +1731,7 @@ export function ValidationView({
               >
                 <span style={{ fontWeight: 600 }}>Pre-flight:</span>
                 <span>
-                  Verified emails: <strong>{verifiedEmailsCount}/{campaign.readyProspectIds.length}</strong>
+                  Verified emails: <strong>{verifiedEmailsCount}/{readyIds.length}</strong>
                 </span>
                 <span>
                   Approved messages: <strong>{approvedMessagesCount}</strong>
@@ -1909,7 +1905,7 @@ export function ValidationView({
                             className={`status status-${isApproved ? "promising" : isRejected ? "weak" : "unknown"}`}
                             style={{ fontSize: "11px", display: "inline-block" }}
                           >
-                            {msg.reviewState.replaceAll("_", " ").toUpperCase()}
+                            {(msg.reviewState ?? "draft").replaceAll("_", " ").toUpperCase()}
                           </span>
                         </div>
 
@@ -1995,7 +1991,7 @@ export function ValidationView({
                 variant="primary"
                 icon={<Plus size={14} />}
                 style={{ fontSize: "12px", padding: "4px 10px" }}
-                onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0]?.id || "campaign-primary" })}
+                onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0]?.id ?? "" })}
               >
                 Log reply signal
               </Button>
@@ -2216,7 +2212,7 @@ export function ValidationView({
                 <h3>What prospects said</h3>
                 {project.sources.filter((source) => source.type === "outreach_reply").slice(0, 5).map((source) => (
                   <div className="metric" key={source.id} style={{ marginBottom: 8 }}>
-                    <strong>{source.title.replace("Outreach Reply: ", "").replaceAll("_", " ")}</strong>
+                    <strong>{(source.title ?? "").replace("Outreach Reply: ", "").replaceAll("_", " ")}</strong>
                     <p>{source.note}</p>
                   </div>
                 ))}
@@ -2228,7 +2224,7 @@ export function ValidationView({
               <div className="summary-grid compact">
                 {project.replyInsights.map((insight) => (
                   <div className="metric" key={insight.id}>
-                    <span>{insight.label.replaceAll("_", " ")}</span>
+                    <span>{(insight.label ?? "").replaceAll("_", " ")}</span>
                     <strong>{insight.count} mentions</strong>
                   </div>
                 ))}
@@ -2288,10 +2284,14 @@ export function ValidationView({
                           setGateFeature("landing_pages_publish");
                           return;
                         }
-                        void onPublishLandingPage(project.id, firstPage.id).then(() => {
-                          void refreshSubscription();
-                          onNotice("Landing page published to public validation route.");
-                        });
+                        void onPublishLandingPage(project.id, firstPage.id)
+                          .then(() => {
+                            void refreshSubscription();
+                            onNotice("Landing page published to public validation route.");
+                          })
+                          .catch((error: unknown) =>
+                            onNotice(error instanceof Error ? error.message : "Could not publish landing page.")
+                          );
                       }}
                     >
                       {isFreeTier ? "Upgrade to Publish" : "Publish Live"}
@@ -2501,7 +2501,7 @@ export function ValidationView({
                       const newPageId = `lp-${Date.now().toString(36)}`;
                       void onUpdateLandingPage(project.id, newPageId, {
                         headline: `Validate ${project.name}: Built for ${project.targetCustomer}`,
-                        subheadline: `Solving critical workflow friction for ${project.targetCustomer}. ${project.currentHypothesis.statement}`,
+                        subheadline: `Solving critical workflow friction for ${project.targetCustomer}. ${project.currentHypothesis?.statement ?? ""}`,
                         valueProposition: "Automate manual tasks and gain high-confidence clarity in minutes.",
                         valuePropBullets: [
                           "Instant setup without code",
@@ -2513,10 +2513,14 @@ export function ValidationView({
                         audience: project.targetCustomer,
                         trustElements: ["SOC2 Type II security", "Zero spam guarantee", "Priority founder pricing"],
                         state: "draft",
-                      }).then(() => {
-                        void refreshSubscription();
-                        onNotice("Validation landing page generated successfully.");
-                      });
+                      })
+                        .then(() => {
+                          void refreshSubscription();
+                          onNotice("Validation landing page generated successfully.");
+                        })
+                        .catch((error: unknown) =>
+                          onNotice(error instanceof Error ? error.message : "Could not generate landing page.")
+                        );
                     }}
                   >
                     Generate Landing Page with Anlyzr
@@ -2609,7 +2613,7 @@ export function ValidationView({
                 <article className="data-card" key={exp.id} style={{ padding: "16px 20px" }}>
                   <div className="row-between">
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <span className="chip" style={{ fontSize: "11px" }}>{exp.type.replaceAll("_", " ")}</span>
+                      <span className="chip" style={{ fontSize: "11px" }}>{(exp.type ?? "landing_page").replaceAll("_", " ")}</span>
                       <strong style={{ fontSize: "14px" }}>{exp.hypothesis}</strong>
                     </div>
 
@@ -2620,14 +2624,16 @@ export function ValidationView({
                           onChange={(e) => {
                             const nextStatus = e.target.value as ExperimentStatus;
                             if (nextStatus !== exp.status) {
-                              void onUpdateExperimentStatus(project.id, exp.id, nextStatus).then(() =>
-                                onNotice(`Experiment moved to ${nextStatus}.`)
-                              );
+                              void onUpdateExperimentStatus(project.id, exp.id, nextStatus)
+                                .then(() => onNotice(`Experiment moved to ${nextStatus}.`))
+                                .catch((error: unknown) =>
+                                  onNotice(error instanceof Error ? error.message : "Could not update experiment status.")
+                                );
                             }
                           }}
                           style={{ fontSize: "11px", padding: "2px 6px", borderRadius: "4px" }}
                         >
-                          <option value={exp.status}>{exp.status.toUpperCase()} (Current)</option>
+                          <option value={exp.status}>{(exp.status ?? "draft").toUpperCase()} (Current)</option>
                           {VALID_EXPERIMENT_TRANSITIONS[exp.status].filter((target) => target !== "complete").map((target) => (
                             <option key={target} value={target}>
                               → {target.replaceAll("_", " ").toUpperCase()}
@@ -2636,7 +2642,7 @@ export function ValidationView({
                         </select>
                       ) : (
                         <span className={`status status-${isComplete ? "strong" : isRunning ? "promising" : "unknown"}`}>
-                          {exp.status.replaceAll("_", " ").toUpperCase()}
+                          {(exp.status ?? "draft").replaceAll("_", " ").toUpperCase()}
                         </span>
                       )}
                     </div>
@@ -2659,7 +2665,7 @@ export function ValidationView({
 
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "12px" }}>
                     <span style={{ fontSize: "11.5px", color: "var(--muted)" }}>
-                      Generated Evidence: <strong>{exp.evidenceGenerated.length} items</strong>
+                      Generated Evidence: <strong>{(exp.evidenceGenerated ?? []).length} items</strong>
                     </span>
 
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -2679,17 +2685,21 @@ export function ValidationView({
                             const subheadline = exp.audience
                               ? `${exp.method} — For ${exp.audience}`
                               : exp.method;
-                            await onUpdateLandingPage(project.id, targetPageId, {
-                              headline: exp.hypothesis,
-                              subheadline,
-                              audience: exp.audience || project.targetCustomer,
-                              valueProposition: exp.expectedOutcome || editingValueProp,
-                              cta: firstPage?.cta || defaultCta,
-                              pricingSignal: firstPage?.pricingSignal || defaultPricing,
-                              state: firstPage?.state ?? "draft",
-                            });
-                            setActiveTab("landing_pages");
-                            onNotice("Landing page draft pre-filled from experiment.");
+                            try {
+                              await onUpdateLandingPage(project.id, targetPageId, {
+                                headline: exp.hypothesis,
+                                subheadline,
+                                audience: exp.audience || project.targetCustomer,
+                                valueProposition: exp.expectedOutcome || editingValueProp,
+                                cta: firstPage?.cta || defaultCta,
+                                pricingSignal: firstPage?.pricingSignal || defaultPricing,
+                                state: firstPage?.state ?? "draft",
+                              });
+                              setActiveTab("landing_pages");
+                              onNotice("Landing page draft pre-filled from experiment.");
+                            } catch (error: unknown) {
+                              onNotice(error instanceof Error ? error.message : "Could not pre-fill landing page.");
+                            }
                           }}
                         >
                           Launch as Landing Page
@@ -2725,7 +2735,13 @@ export function ValidationView({
                           type="button"
                           variant="secondary"
                           style={{ fontSize: "11.5px", padding: "3px 8px" }}
-                          onClick={() => void onDuplicateExperiment(project.id, exp.id).then(() => onNotice("Cloned experiment draft."))}
+                          onClick={() =>
+                            void onDuplicateExperiment(project.id, exp.id)
+                              .then(() => onNotice("Cloned experiment draft."))
+                              .catch((error: unknown) =>
+                                onNotice(error instanceof Error ? error.message : "Could not duplicate experiment.")
+                              )
+                          }
                         >
                           Duplicate
                         </Button>
@@ -2777,7 +2793,7 @@ export function ValidationView({
           }
           resolvedAudience={resolveAudienceLabel(project) ?? undefined}
           projectName={project.name}
-          hypothesisStatement={project.currentHypothesis.statement}
+          hypothesisStatement={project.currentHypothesis?.statement ?? "No active hypothesis"}
           isWorking={isWorking}
           onClose={() => setActiveDrawerProspect(null)}
           onDraftWithAi={async (payload) => {
@@ -2800,7 +2816,7 @@ export function ValidationView({
           isOpen={isPitchReviewOpen}
           selectedProspects={selectedProspects}
           projectName={project.name}
-          hypothesisStatement={project.currentHypothesis.statement}
+          hypothesisStatement={project.currentHypothesis?.statement ?? "No active hypothesis"}
           isWorking={isWorking}
           canEdit={canEdit}
           onClose={() => setIsPitchReviewOpen(false)}
@@ -2843,16 +2859,20 @@ export function ValidationView({
         <RecordLandingPageMetricsModal
           isOpen={Boolean(recordLpMetricsModal)}
           pageTitle={firstPage?.headline || project.name}
-          hypothesisStatement={project.currentHypothesis.statement}
+          hypothesisStatement={project.currentHypothesis?.statement ?? "No active hypothesis"}
           pricingSignal={firstPage?.pricingSignal || ""}
           initialVisitors={firstPage?.visitorCount}
           initialSignups={firstPage?.signupCount}
           isWorking={isWorking}
           onClose={() => setRecordLpMetricsModal(null)}
           onSubmit={async (payload) => {
-            await onRecordLandingPageMetrics(project.id, recordLpMetricsModal.pageId, payload);
-            setRecordLpMetricsModal(null);
-            onNotice("Landing page metrics recorded to evidence ledger.");
+            try {
+              await onRecordLandingPageMetrics(project.id, recordLpMetricsModal.pageId, payload);
+              setRecordLpMetricsModal(null);
+              onNotice("Landing page metrics recorded to evidence ledger.");
+            } catch (error: unknown) {
+              onNotice(error instanceof Error ? error.message : "Could not record landing page metrics.");
+            }
           }}
         />
       )}
@@ -2867,15 +2887,19 @@ export function ValidationView({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await onRecordCampaignReplies(project.id, ingestReplyModal.campaignId, [
-                {
-                  label: replyLabelSelect,
-                  quote: replyQuoteText.trim() || undefined,
-                },
-              ]);
-              setIngestReplyModal(null);
-              setReplyQuoteText("");
-              onNotice("Inbound reply signal logged and ingested.");
+              try {
+                await onRecordCampaignReplies(project.id, ingestReplyModal.campaignId, [
+                  {
+                    label: replyLabelSelect,
+                    quote: replyQuoteText.trim() || undefined,
+                  },
+                ]);
+                setIngestReplyModal(null);
+                setReplyQuoteText("");
+                onNotice("Inbound reply signal logged and ingested.");
+              } catch (error: unknown) {
+                onNotice(error instanceof Error ? error.message : "Could not log reply signal.");
+              }
             }}
             className="form-grid"
           >
@@ -2887,9 +2911,8 @@ export function ValidationView({
                 onChange={(e) => {
                   const nextText = e.target.value;
                   setReplyQuoteText(nextText);
-                  const detected = detectReplyLabelFromQuote(nextText);
-                  if (detected) {
-                    setReplyLabelSelect(detected);
+                  if (nextText.trim()) {
+                    setReplyLabelSelect(parseInboundReply(nextText).label);
                   }
                 }}
                 placeholder="e.g. 'We struggle with this during month-end close. Let's talk Tuesday.'"
@@ -2937,19 +2960,23 @@ export function ValidationView({
               const fallbackDefaults = selectedResultExperiment
                 ? buildExperimentOutcomeDefaults(selectedResultExperiment, observedValue, observedSampleSize)
                 : { outcomeText: `${observedValue} of ${observedSampleSize} completed target action.`, interpretationText: "Recorded measured experiment result." };
-              await onRecordExperimentResult(project.id, recordExpResultModal.experimentId, {
-                status: "complete",
-                actualOutcome: expOutcomeInput.trim() || fallbackDefaults.outcomeText,
-                interpretation: expInterpretationInput.trim() || fallbackDefaults.interpretationText,
-                observedValue,
-                observedSampleSize,
-                resultEvidenceKind,
-                sourceUrl: resultSourceUrl.trim() || undefined,
-              });
-              setRecordExpResultModal(null);
-              setExpOutcomeInput("");
-              setExpInterpretationInput("");
-              onNotice("Measured result and its source were recorded. Review the decision on the project overview.");
+              try {
+                await onRecordExperimentResult(project.id, recordExpResultModal.experimentId, {
+                  status: "complete",
+                  actualOutcome: expOutcomeInput.trim() || fallbackDefaults.outcomeText,
+                  interpretation: expInterpretationInput.trim() || fallbackDefaults.interpretationText,
+                  observedValue,
+                  observedSampleSize,
+                  resultEvidenceKind,
+                  sourceUrl: resultSourceUrl.trim() || undefined,
+                });
+                setRecordExpResultModal(null);
+                setExpOutcomeInput("");
+                setExpInterpretationInput("");
+                onNotice("Measured result and its source were recorded. Review the decision on the project overview.");
+              } catch (error: unknown) {
+                onNotice(error instanceof Error ? error.message : "Could not record experiment outcome.");
+              }
             }}
             className="form-grid"
           >
@@ -3070,12 +3097,16 @@ export function ValidationView({
                   setConfirmApproveBatchId(null);
                   setConfirmApproveAndDispatch(false);
                   if (targetId) {
-                    await onApproveCampaign(project.id, targetId);
-                    void refreshSubscription();
-                    if (shouldDispatch && onDispatchCampaign) {
-                      await handleDispatch(targetId);
-                    } else {
-                      onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
+                    try {
+                      await onApproveCampaign(project.id, targetId);
+                      void refreshSubscription();
+                      if (shouldDispatch && onDispatchCampaign) {
+                        await handleDispatch(targetId);
+                      } else {
+                        onNotice("Outreach batch approved. Ready prospects transitioned to contacted.");
+                      }
+                    } catch (error: unknown) {
+                      onNotice(error instanceof Error ? error.message : "Could not approve outreach batch.");
                     }
                   }
                 }}
@@ -3098,7 +3129,7 @@ export function ValidationView({
           initialTab={studioInitialTab}
           projectName={project.name}
           targetCustomer={project.targetCustomer}
-          currentHypothesis={project.currentHypothesis.statement}
+          currentHypothesis={project.currentHypothesis?.statement ?? "No active hypothesis"}
           initialHeadline={firstPage.headline}
           initialSubheadline={firstPage.subheadline}
           initialAudience={firstPage.audience || project.targetCustomer}

@@ -1,11 +1,13 @@
 package dev.anlyzr.api.project;
 
 import dev.anlyzr.api.audit.OperationalAuditService;
+import java.time.Instant;
 import dev.anlyzr.api.outreach.OutreachQueueIntegrityService;
 import dev.anlyzr.api.project.ProjectDtos.*;
 import dev.anlyzr.api.subscription.SubscriptionService;
 import dev.anlyzr.api.team.TeamAccessService;
 import dev.anlyzr.api.team.TeamPermission;
+import dev.anlyzr.config.SharedRateLimiter;
 import dev.anlyzr.domain.campaign.Campaign;
 import dev.anlyzr.domain.campaign.CampaignRepository;
 import dev.anlyzr.domain.evidence.Claim;
@@ -34,25 +36,32 @@ import dev.anlyzr.research.MarketResearchEngine;
 import dev.anlyzr.research.TavilySearchClient;
 import dev.anlyzr.research.TavilySearchDto;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.util.*;
 
 @Service
+@Transactional
 public class ProjectOutreachService {
 
     public static final Set<String> PROSPECT_STATES = Set.of(
             "discovered", "qualified", "rejected", "needs_review",
-            "approved", "contacted", "replied", "interested", "interview", "pilot", "waitlist", "not_interested");
+            "approved", "contacted", "replied", "interested", "interview", "pilot", "waitlist", "not_interested", "bounced");
     public static final Set<String> PROSPECT_VERIFICATION_STATES = Set.of("synthetic", "needs_review", "verified", "failed");
     public static final Set<String> MESSAGE_REVIEW_STATES = Set.of("draft", "needs_review", "approved", "rejected", "ready");
     private static final Set<String> OPEN_CAMPAIGN_STATUSES = Set.of("draft", "ready", "paused");
     public static final Set<String> REPLY_LABELS = Set.of(
             "positive", "negative", "objection", "interview_accepted",
             "pilot_interest", "wrong_person", "price_concern", "timing_concern");
+
+    @Value("${ANLYZR_RESEARCH_RATE_LIMIT_PER_WORKSPACE:5}")
+    private int maxResearchPerWorkspace = 5;
 
     private final ProjectRepository projectRepository;
     private final ProspectRepository prospectRepository;
@@ -71,6 +80,7 @@ public class ProjectOutreachService {
     private final OperationalAuditService audit;
     private final OutreachQueueIntegrityService outreachQueueIntegrity;
     private final TavilySearchClient tavilySearchClient;
+    private final SharedRateLimiter researchLimiter;
 
     public ProjectOutreachService(
             ProjectRepository projectRepository,
@@ -93,7 +103,33 @@ public class ProjectOutreachService {
         this(projectRepository, prospectRepository, campaignRepository, outreachMessageRepository,
                 sourceRepository, claimRepository, evidenceRepository, replyInsightRepository,
                 subscriptionRepository, subscriptionService, timelineRepository,
-                hypothesisRepository, experimentRepository, teamAccess, audit, outreachQueueIntegrity, null);
+                hypothesisRepository, experimentRepository, teamAccess, audit, outreachQueueIntegrity, null, null);
+    }
+
+    public ProjectOutreachService(
+            ProjectRepository projectRepository,
+            ProspectRepository prospectRepository,
+            CampaignRepository campaignRepository,
+            OutreachMessageRepository outreachMessageRepository,
+            SourceRepository sourceRepository,
+            ClaimRepository claimRepository,
+            EvidenceRepository evidenceRepository,
+            ReplyInsightRepository replyInsightRepository,
+            SubscriptionRepository subscriptionRepository,
+            SubscriptionService subscriptionService,
+            TimelineRepository timelineRepository,
+            HypothesisRepository hypothesisRepository,
+            ExperimentRepository experimentRepository,
+            TeamAccessService teamAccess,
+            OperationalAuditService audit,
+            OutreachQueueIntegrityService outreachQueueIntegrity,
+            TavilySearchClient tavilySearchClient
+    ) {
+        this(projectRepository, prospectRepository, campaignRepository, outreachMessageRepository,
+                sourceRepository, claimRepository, evidenceRepository, replyInsightRepository,
+                subscriptionRepository, subscriptionService, timelineRepository,
+                hypothesisRepository, experimentRepository, teamAccess, audit, outreachQueueIntegrity,
+                tavilySearchClient, null);
     }
 
     @Autowired
@@ -114,7 +150,8 @@ public class ProjectOutreachService {
             @Autowired(required = false) TeamAccessService teamAccess,
             @Autowired(required = false) OperationalAuditService audit,
             @Autowired(required = false) OutreachQueueIntegrityService outreachQueueIntegrity,
-            @Autowired(required = false) TavilySearchClient tavilySearchClient
+            @Autowired(required = false) TavilySearchClient tavilySearchClient,
+            @Autowired(required = false) SharedRateLimiter researchLimiter
     ) {
         this.projectRepository = projectRepository;
         this.prospectRepository = prospectRepository;
@@ -133,6 +170,7 @@ public class ProjectOutreachService {
         this.audit = audit;
         this.outreachQueueIntegrity = outreachQueueIntegrity;
         this.tavilySearchClient = tavilySearchClient;
+        this.researchLimiter = researchLimiter;
     }
 
     public Project createProspect(String userId, String projectId, CreateProspectReq req) {
@@ -169,6 +207,24 @@ public class ProjectOutreachService {
         if (tavilySearchClient == null || !tavilySearchClient.isConfigured()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Prospect discovery is unavailable because web search (TAVILY_API_KEY) is not configured.");
+        }
+        if (researchLimiter != null) {
+            SharedRateLimiter.Decision decision = researchLimiter.consume(
+                    "research-workspace:" + project.getUserId(), maxResearchPerWorkspace);
+            if (!decision.allowed()) {
+                HttpHeaders headers = new HttpHeaders();
+                headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Research limit reached. Retry in " + decision.retryAfterSeconds() + " seconds.") {
+                    @Override
+                    public HttpHeaders getHeaders() {
+                        return headers;
+                    }
+                };
+            }
+        }
+        if (subscriptionService != null) {
+            subscriptionService.consumeCredits(project.getUserId(), 1);
         }
         String query = buildProspectDiscoveryQuery(project);
         Optional<TavilySearchDto.SearchResponse> responseOpt = tavilySearchClient.search(query, "basic", null);
@@ -385,12 +441,15 @@ public class ProjectOutreachService {
 
     public Project saveOutreachMessage(String userId, String projectId, SaveOutreachMessageReq req) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        requireMessageReviewState(req.reviewState());
+        String normalizedReviewState = normalizeReviewState(req.reviewState());
+        if ("approved".equals(normalizedReviewState)) {
+            getProjectForPermission(userId, projectId, TeamPermission.OUTREACH_SEND);
+        }
         if (outreachQueueIntegrity != null) {
             outreachQueueIntegrity.lockProject(projectId);
             if (req.id() != null && !req.id().isBlank()) outreachQueueIntegrity.requireMessageEditable(req.id());
         }
-        requireMessageReviewState(req.reviewState());
-        String normalizedReviewState = normalizeReviewState(req.reviewState());
         if (req.prospectId() == null || req.prospectId().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A prospect is required");
         }
@@ -401,6 +460,9 @@ public class ProjectOutreachService {
         if (req.id() != null && !req.id().isBlank()) {
             msg = outreachMessageRepository.findByIdAndProjectId(req.id(), projectId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Outreach message not found"));
+            if ("approved".equals(normalizeReviewState(msg.getReviewState()))) {
+                getProjectForPermission(userId, projectId, TeamPermission.OUTREACH_SEND);
+            }
         } else {
             msg = new OutreachMessage();
         }
@@ -432,7 +494,7 @@ public class ProjectOutreachService {
     }
 
     public Project updateOutreachMessageState(String userId, String projectId, String msgId, String reviewState) {
-        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.OUTREACH_SEND);
         if (outreachQueueIntegrity != null) {
             outreachQueueIntegrity.lockProject(projectId);
             outreachQueueIntegrity.requireMessageEditable(msgId);
@@ -459,15 +521,19 @@ public class ProjectOutreachService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
 
         Subscription sub = subscriptionRepository.findByUserId(project.getUserId()).orElse(null);
-        if (sub == null || "free".equalsIgnoreCase(sub.getTier()) || "builder".equalsIgnoreCase(sub.getTier())) {
+        if (sub == null
+                || "free".equalsIgnoreCase(sub.getTier())
+                || "builder".equalsIgnoreCase(sub.getTier())
+                || !SubscriptionService.isEntitlementActive(sub)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sending outreach emails requires a Pro subscription or higher.");
-        }
-        if (subscriptionService != null) {
-            subscriptionService.consumeCredits(project.getUserId(), 1);
         }
 
         if (c.getReadyProspectIds().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campaign cannot be approved with zero approved messages.");
+        }
+
+        if (subscriptionService != null) {
+            subscriptionService.consumeCredits(project.getUserId(), 1);
         }
 
         c.setStatus("approved");
@@ -497,38 +563,76 @@ public class ProjectOutreachService {
         String projectId = project.getId();
         String campaignName = "Outreach Campaign";
         if (campaignId != null && !campaignId.isBlank()) {
-            campaignName = campaignRepository.findByIdAndProjectId(campaignId, projectId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found")).getName();
+            Campaign campaign = campaignRepository.findByIdAndProjectId(campaignId, projectId).orElse(null);
+            if (campaign == null) {
+                if ("campaign-primary".equals(campaignId) || "default".equals(campaignId)) {
+                    List<Campaign> existing = safeList(campaignRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+                    campaign = existing.isEmpty() ? null : existing.get(0);
+                } else {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found");
+                }
+            }
+            if (campaign != null && campaign.getName() != null && !campaign.getName().isBlank()) {
+                campaignName = campaign.getName();
+            }
         }
 
         for (ReplyReq reply : safeList(replies)) {
             if (reply == null || reply.label() == null || !REPLY_LABELS.contains(reply.label())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid reply label");
             }
+            boolean isSimulated = Boolean.TRUE.equals(reply.simulated())
+                    || "desk_research".equalsIgnoreCase(reply.provenance())
+                    || "synthetic_simulation".equalsIgnoreCase(reply.provenance());
+            String provenance = isSimulated
+                    ? "desk_research"
+                    : (reply.provenance() != null && !reply.provenance().isBlank() ? reply.provenance().trim() : "real_observed");
+            int sentimentScore = reply.sentimentScore() != null
+                    ? reply.sentimentScore()
+                    : defaultSentimentForLabel(reply.label());
+            List<String> objectionTags = reply.objectionTags() != null && !reply.objectionTags().isEmpty()
+                    ? reply.objectionTags()
+                    : defaultObjectionTagsForLabel(reply.label());
+
             String prospectContext = "";
             if (reply.prospectId() != null && !reply.prospectId().isBlank()) {
                 Prospect p = prospectRepository.findByIdAndProjectId(reply.prospectId(), projectId)
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prospect not found"));
                 prospectContext = " (" + p.getCompany() + ")";
-                if (verifiedInbound && ("positive".equals(reply.label()) || "interview_accepted".equals(reply.label()) || "pilot_interest".equals(reply.label()))) {
-                    p.setState("replied");
-                } else if (verifiedInbound && "negative".equals(reply.label())) {
-                    p.setState("not_interested");
+                if (!isSimulated) {
+                    p.setState(nextProspectStateForReply(reply.label(), p.getState(), verifiedInbound));
+                    prospectRepository.save(p);
                 }
-                if (verifiedInbound) prospectRepository.save(p);
             }
 
             boolean isNegative = "negative".equals(reply.label()) || "price_concern".equals(reply.label()) || "wrong_person".equals(reply.label()) || "timing_concern".equals(reply.label()) || "objection".equals(reply.label());
-            String status = verifiedInbound ? (isNegative ? "contradictory" : "verified") : "user_supplied";
-            String dimension = "price_concern".equals(reply.label()) ? "willingness_to_pay" : "demand";
+            String status = isSimulated
+                    ? (isNegative ? "contradictory" : "synthetic")
+                    : (verifiedInbound ? (isNegative ? "contradictory" : "verified") : "user_supplied");
+            String dimension = switch (reply.label()) {
+                case "price_concern" -> "willingness_to_pay";
+                case "wrong_person" -> "acquisition";
+                case "objection" -> "differentiation";
+                case "negative" -> "customer_problem";
+                default -> "demand";
+            };
+            String evidenceKind = (!isSimulated && ("pilot_interest".equals(reply.label()) || "interview_accepted".equals(reply.label())) && verifiedInbound)
+                    ? "observed_behavior"
+                    : "customer_statement";
 
+            Instant now = Instant.now();
             Source src = new Source();
             src.setId(dev.anlyzr.common.IdGenerator.newId());
+            src.setCapturedAt(now);
             src.setProjectId(projectId);
             src.setTitle("Outreach Reply: " + reply.label() + prospectContext);
             src.setType("outreach_reply");
             src.setPublisher(campaignName);
             src.setStatus(status);
+            src.setKind(evidenceKind);
+            src.setProvenance(provenance);
+            src.setSentimentScore(sentimentScore);
+            src.setObjectionTags(objectionTags);
             src.setNote((verifiedInbound ? "Authenticated inbound reply: " : "Owner-reported reply, not independently verified: ")
                     + (reply.quote() != null && !reply.quote().isBlank() ? reply.quote() : reply.label()));
             Source savedSrc = sourceRepository.save(src);
@@ -548,37 +652,84 @@ public class ProjectOutreachService {
 
             Evidence ev = new Evidence();
             ev.setId(dev.anlyzr.common.IdGenerator.newId());
+            ev.setCapturedAt(now);
             ev.setProjectId(projectId);
             ev.setClaimId(clId);
             ev.setSourceId(srcId);
             ev.setDimension(dimension);
             ev.setStatus(status);
-            ev.setEvidenceKind("customer_statement");
+            ev.setEvidenceKind(evidenceKind);
+            ev.setProvenance(provenance);
+            ev.setSentimentScore(sentimentScore);
+            ev.setObjectionTags(objectionTags);
             ev.setStrength(verifiedInbound ? "medium" : "weak");
             ev.setSummary(reply.quote() != null && !reply.quote().isBlank()
                     ? (verifiedInbound ? "Quote" : "Owner-reported quote") + prospectContext + ": \"" + reply.quote() + "\""
                     : (verifiedInbound ? "Inbound signal" : "Owner-reported signal") + " (" + reply.label() + ")" + prospectContext);
             Evidence savedEv = evidenceRepository.save(ev);
 
-            if (verifiedInbound) {
-                final String evidenceId = savedEv != null && savedEv.getId() != null ? savedEv.getId() : ev.getId();
-                ReplyInsight ri = replyInsightRepository.findByProjectIdAndLabel(projectId, reply.label())
-                        .orElseGet(() -> {
-                            ReplyInsight newRi = new ReplyInsight();
-                            newRi.setProjectId(projectId);
-                            newRi.setLabel(reply.label());
-                            return newRi;
-                        });
-                ri.setCount(ri.getCount() + 1);
-                ri.setEvidenceId(evidenceId);
-                replyInsightRepository.save(ri);
-            }
+            final String evidenceId = savedEv != null && savedEv.getId() != null ? savedEv.getId() : ev.getId();
+            ReplyInsight ri = replyInsightRepository.findByProjectIdAndLabel(projectId, reply.label())
+                    .orElseGet(() -> {
+                        ReplyInsight newRi = new ReplyInsight();
+                        newRi.setProjectId(projectId);
+                        newRi.setLabel(reply.label());
+                        return newRi;
+                    });
+            ri.setCount(ri.getCount() + 1);
+            ri.setEvidenceId(evidenceId);
+            replyInsightRepository.save(ri);
         }
 
         addTimelineEvent(projectId, verifiedInbound ? "Inbound reply ingested" : "Reported replies recorded",
                 "Recorded " + safeList(replies).size() + (verifiedInbound ? " authenticated inbound" : " owner-reported") + " replies with provenance.", "outreach");
         evaluateAndApplyVerdict(project);
         return projectRepository.save(project);
+    }
+
+    private String nextProspectStateForReply(String label, String currentState, boolean verifiedInbound) {
+        if (verifiedInbound) {
+            return switch (label != null ? label : "") {
+                case "positive" -> "interested";
+                case "negative", "wrong_person" -> "not_interested";
+                default -> "replied";
+            };
+        }
+        return switch (label != null ? label : "") {
+            case "interview_accepted" -> "interview";
+            case "pilot_interest" -> "pilot";
+            case "positive" -> "interested";
+            case "negative", "wrong_person" -> "not_interested";
+            case "price_concern", "timing_concern", "objection" -> "replied";
+            default -> currentState != null ? currentState : "replied";
+        };
+    }
+
+    public static int defaultSentimentForLabel(String label) {
+        return switch (label != null ? label : "") {
+            case "pilot_interest" -> 88;
+            case "interview_accepted" -> 85;
+            case "positive" -> 76;
+            case "price_concern" -> 64;
+            case "timing_concern" -> 46;
+            case "wrong_person" -> 38;
+            case "objection" -> 35;
+            case "negative" -> 15;
+            default -> 60;
+        };
+    }
+
+    public static List<String> defaultObjectionTagsForLabel(String label) {
+        return switch (label != null ? label : "") {
+            case "pilot_interest" -> List.of("beta_interest");
+            case "interview_accepted" -> List.of("discovery_call");
+            case "price_concern" -> List.of("pricing_inquiry");
+            case "negative" -> List.of("not_relevant");
+            case "timing_concern" -> List.of("timing_deferral");
+            case "wrong_person" -> List.of("routing_mismatch");
+            case "objection" -> List.of("product_objection");
+            default -> List.of("warm_interest");
+        };
     }
 
     public void addTimelineEvent(String projectId, String label, String detail, String type) {

@@ -55,6 +55,8 @@ export function useAutonomousReplySynthesizer({
           onNotice?.(
             `Synthesized reply into ${synthesized.dimension.replaceAll("_", " ")} evidence (Sentiment ${synthesized.sentimentScore}% · ${synthesized.provenance === "real_observed" ? "Real Observed" : "Desk Research"}).`
           );
+        } catch (error: unknown) {
+          onNotice?.(error instanceof Error ? error.message : "Could not record synthesized reply.");
         } finally {
           setIsSynthesizing(false);
         }

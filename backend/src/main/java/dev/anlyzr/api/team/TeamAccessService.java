@@ -29,9 +29,7 @@ public class TeamAccessService {
     public boolean isActiveTeam(String ownerUserId) {
         return subscriptions.findByUserId(ownerUserId)
                 .map(subscription -> "team".equalsIgnoreCase(subscription.getTier())
-                        && (subscription.getStripeStatus() == null
-                            || "active".equalsIgnoreCase(subscription.getStripeStatus())
-                            || "trialing".equalsIgnoreCase(subscription.getStripeStatus())))
+                        && dev.anlyzr.api.subscription.SubscriptionService.isEntitlementActive(subscription))
                 .orElse(false);
     }
 
@@ -91,10 +89,6 @@ public class TeamAccessService {
         Project project = projects.findByIdAndUserId(projectId, actorUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
         return project;
-    }
-
-    public String billingOwnerId(String actorUserId, String projectId) {
-        return requireProject(actorUserId, projectId).getUserId();
     }
 
     public List<String> activeOwnerIds(String actorUserId) {

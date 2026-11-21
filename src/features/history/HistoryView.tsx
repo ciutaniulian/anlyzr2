@@ -141,23 +141,30 @@ export function HistoryView({ project, onNavigate }: HistoryViewProps) {
           </p>
         )}
 
-        {filteredTimeline.map((event) => (
-          <article
-            key={event.id}
-            onClick={() => onNavigate?.(eventDestination(event.type))}
-            style={{ cursor: "pointer" }}
-            title={`Navigate to ${event.type} section`}
-          >
-            <span>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(event.timestamp))}</span>
-            <div>
-              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                {event.label}
-                <span className="chip" style={{ fontSize: "9px", textTransform: "uppercase", padding: "1px 5px" }}>{event.type}</span>
-              </strong>
-              <p>{event.detail}</p>
-            </div>
-          </article>
-        ))}
+        {filteredTimeline.map((event) => {
+          const parsedDate = event.timestamp ? new Date(event.timestamp) : null;
+          const formattedDate =
+            parsedDate && !Number.isNaN(parsedDate.getTime())
+              ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(parsedDate)
+              : "Recent";
+          return (
+            <article
+              key={event.id}
+              onClick={() => onNavigate?.(eventDestination(event.type))}
+              style={{ cursor: "pointer" }}
+              title={`Navigate to ${event.type} section`}
+            >
+              <span>{formattedDate}</span>
+              <div>
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  {event.label}
+                  <span className="chip" style={{ fontSize: "9px", textTransform: "uppercase", padding: "1px 5px" }}>{event.type}</span>
+                </strong>
+                <p>{event.detail}</p>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </section>
   );

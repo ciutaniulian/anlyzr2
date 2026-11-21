@@ -2,6 +2,7 @@ package dev.anlyzr.api.customdomain;
 
 import dev.anlyzr.api.customdomain.CustomDomainDtos.*;
 import dev.anlyzr.security.AuthenticatedUser;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,7 +24,7 @@ public class CustomDomainController {
     public ResponseEntity<CustomDomainDto> createDomain(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("projectId") String projectId,
-            @RequestBody CreateCustomDomainRequest req
+            @Valid @RequestBody CreateCustomDomainRequest req
     ) {
         CustomDomainDto dto = customDomainService.createDomain(user.userId(), projectId, req);
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);

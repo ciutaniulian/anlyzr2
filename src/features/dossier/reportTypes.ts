@@ -7,7 +7,8 @@ export type DossierProject = Pick<BusinessProject,
   decisionProvenance?: Pick<NonNullable<BusinessProject["decisionProvenance"]>, "verdictReason">;
   validationRoute?: Pick<BusinessProject["validationRoute"], "category">;
   hypotheses?: Pick<BusinessProject["hypotheses"][number], "id" | "statement" | "status" | "category">[];
-  evidence: Pick<BusinessProject["evidence"][number], "id" | "summary" | "status" | "dimension" | "capturedAt" | "kind" | "provenance">[];
+  evidence: (Pick<BusinessProject["evidence"][number], "id" | "summary" | "status" | "dimension" | "capturedAt"> &
+    Partial<Pick<BusinessProject["evidence"][number], "kind" | "provenance">>)[];
   landingPages: (Pick<BusinessProject["landingPages"][number], "id" | "headline" | "visitorCount" | "signupCount"> & { slug?: string })[];
   replyInsights: { count: number }[];
   experiments: Pick<BusinessProject["experiments"][number], "status">[];

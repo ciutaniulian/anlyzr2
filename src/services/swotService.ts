@@ -60,7 +60,7 @@ export function swotMarkdown(name: string, entries: SwotEntry[]): string {
       (entries.filter(entry => entry.category === category).map(entry => `- ${text(entry.statement)} (${entry.evidenceId ? `Evidence ${text(entry.evidenceId)}; status: ${text(entry.evidenceStatus ?? "unavailable")}` : "No linked evidence"})`).join("\n") || "No entries.") + "\n").join("\n");
 }
 
-export function buildInitialSwotDrafts(project: BusinessProject): SwotDraft[] {
+function buildInitialSwotDrafts(project: BusinessProject): SwotDraft[] {
   const target = resolveAudienceLabel(project);
   const topSignal = project.market?.signals?.[0] || `Focused value proposition tailored for ${target}`;
   const topRisk = project.risks?.[0]?.title || "Buyer willingness to pay remains unverified by behavioral proof";

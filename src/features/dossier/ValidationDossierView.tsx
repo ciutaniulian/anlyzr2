@@ -21,6 +21,7 @@ import { sanitizeProjectForDossier } from "../settings/integrationsStore";
 import { Modal } from "../../components/ui/Modal";
 import { createReportShare, revokeReportShares } from "../../services/reportService";
 import { isDemoMode } from "../../services/serviceFactory";
+import { computePreservationMetrics } from "../projects/projectCopy";
 
 interface ValidationDossierViewProps {
   project: DossierProject;
@@ -93,13 +94,7 @@ export function ValidationDossierView({
   const conversionRate = totalVisitors > 0 ? ((totalSignups / totalVisitors) * 100).toFixed(1) : "0.0";
 
   // Grounded founder preservation metrics (empirically derived from project state)
-  const contradictedEvidenceCount = project.evidence.filter(
-    (e) => e.status === "contradictory" || e.status === "failed"
-  ).length;
-  const invalidatedAssumptionsCount = project.hypotheses
-    ? project.hypotheses.filter((h) => h.status === "contradicted" || h.status === "invalidated").length || Math.max(1, contradictedEvidenceCount)
-    : Math.max(1, contradictedEvidenceCount);
-  const sprintsPreserved = Math.max(1, Math.round((project.experiments?.length || 1) * 1.5 + (invalidatedAssumptionsCount * 0.5)));
+  const { invalidatedAssumptionsCount, sprintsPreserved } = computePreservationMetrics(project);
 
   const board = project.autonomousRuns?.find(run => run.status === "completed" && run.summary);
   const completedExperiments = project.experiments.filter(e => e.status === "complete");

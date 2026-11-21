@@ -14,7 +14,6 @@ import { useDeploymentCapabilities } from "../../hooks/useDeploymentCapabilities
 interface SettingsViewProps {
   tier: SubscriptionTier;
   user?: AuthUser | null;
-  onSetTier?: (tier: SubscriptionTier) => Promise<unknown>;
   onBeginCheckout?: (tier: SubscriptionTier, interval: "monthly" | "yearly") => Promise<unknown>;
   onOpenCustomerPortal?: () => Promise<{ portalUrl: string }>;
   onRefreshSubscription?: () => Promise<void>;
@@ -28,7 +27,6 @@ interface SettingsViewProps {
 export function SettingsView({
   tier,
   user,
-  onSetTier,
   onBeginCheckout,
   onOpenCustomerPortal,
   onRefreshSubscription,
@@ -431,8 +429,6 @@ export function SettingsView({
         onUpgrade={async (newTier, interval) => {
           if (onBeginCheckout) {
             return await onBeginCheckout(newTier, interval);
-          } else if (onSetTier) {
-            return await onSetTier(newTier);
           }
         }}
         onNotice={onNotice}

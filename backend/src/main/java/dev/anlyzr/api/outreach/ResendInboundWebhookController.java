@@ -57,8 +57,22 @@ public class ResendInboundWebhookController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
 
         JsonNode event = json.readTree(raw);
-        if (!"email.received".equals(event.path("type").asText())) return ResponseEntity.ok().build();
+        String eventType = event.path("type").asText("");
         JsonNode data = event.path("data");
+        if ("email.bounced".equals(eventType) || "email.complained".equals(eventType)) {
+            String reason = "email.bounced".equals(eventType) ? "bounced" : "complained";
+            String targetState = "email.bounced".equals(eventType) ? "bounced" : "not_interested";
+            JsonNode toNode = data.path("to");
+            if (toNode.isArray()) {
+                for (JsonNode recipient : toNode) {
+                    inbound.recordSuppression(recipient.asText(""), reason, "resend_webhook", targetState);
+                }
+            } else if (toNode.isTextual() && !toNode.asText().isBlank()) {
+                inbound.recordSuppression(toNode.asText(), reason, "resend_webhook", targetState);
+            }
+            return ResponseEntity.ok().build();
+        }
+        if (!"email.received".equals(eventType)) return ResponseEntity.ok().build();
         String emailId = data.path("email_id").asText();
         if (!emailId.matches("[a-zA-Z0-9-]{1,100}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid email ID");
@@ -71,8 +85,13 @@ public class ResendInboundWebhookController {
         if (response.statusCode() / 100 != 2 || response.body().length > 100_000)
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not retrieve received email");
         JsonNode email = json.readTree(response.body());
-        inbound.ingest(data.path("from").asText(), to, emailId,
-                email.path("text").asText(""), email.path("html").asText(""));
+        String text = email.path("text").asText("");
+        String html = email.path("html").asText("");
+        String combinedLower = (text + " " + html.replaceAll("<[^>]+>", " ")).toLowerCase(java.util.Locale.ROOT);
+        if (InboundEmailWebhookController.isUnsubscribeText(combinedLower)) {
+            inbound.recordSuppression(data.path("from").asText(""), "unsubscribed", "resend_inbound", "not_interested");
+        }
+        inbound.ingest(data.path("from").asText(), to, emailId, text, html);
         return ResponseEntity.ok().build();
     }
 

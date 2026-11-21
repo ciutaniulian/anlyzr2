@@ -84,6 +84,34 @@ public class StripeProperties {
                 apiKey.trim().startsWith("mock_");
     }
 
+    public record ResolvedPrice(String tier, String interval) {}
+
+    public java.util.Optional<ResolvedPrice> resolveTierAndIntervalByPriceId(String priceId) {
+        if (priceId == null || priceId.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String trimmed = priceId.trim();
+        if (trimmed.equals(priceBuilderMonthly)) {
+            return java.util.Optional.of(new ResolvedPrice("builder", "monthly"));
+        }
+        if (trimmed.equals(priceBuilderYearly)) {
+            return java.util.Optional.of(new ResolvedPrice("builder", "yearly"));
+        }
+        if (trimmed.equals(priceProMonthly)) {
+            return java.util.Optional.of(new ResolvedPrice("pro", "monthly"));
+        }
+        if (trimmed.equals(priceProYearly)) {
+            return java.util.Optional.of(new ResolvedPrice("pro", "yearly"));
+        }
+        if (trimmed.equals(priceTeamMonthly)) {
+            return java.util.Optional.of(new ResolvedPrice("team", "monthly"));
+        }
+        if (trimmed.equals(priceTeamYearly)) {
+            return java.util.Optional.of(new ResolvedPrice("team", "yearly"));
+        }
+        return java.util.Optional.empty();
+    }
+
     public String resolvePriceId(String tier, String interval) {
         String normalizedTier = tier != null ? tier.toLowerCase().trim() : "free";
         String normalizedInterval = interval != null ? interval.toLowerCase().trim() : "monthly";
@@ -117,11 +145,4 @@ public class StripeProperties {
         }
         return appBaseUrl + "/settings?checkout=cancel";
     }
-
-    public String getPriceBuilderMonthly() { return priceBuilderMonthly; }
-    public String getPriceBuilderYearly() { return priceBuilderYearly; }
-    public String getPriceProMonthly() { return priceProMonthly; }
-    public String getPriceProYearly() { return priceProYearly; }
-    public String getPriceTeamMonthly() { return priceTeamMonthly; }
-    public String getPriceTeamYearly() { return priceTeamYearly; }
 }

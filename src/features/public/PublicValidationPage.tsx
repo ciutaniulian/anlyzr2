@@ -29,9 +29,9 @@ export type CampaignVariant = "b2b" | "consumer" | "marketplace" | "service";
 
 function resolveCampaignVariant(data: PublicValidationPageDto): CampaignVariant {
   const category = data.category;
-  const audienceText = `${data.page.audience} ${data.targetCustomer}`.toLowerCase();
+  const audienceText = `${data.page.audience ?? ""} ${data.targetCustomer ?? ""}`.toLowerCase();
   const ctaText = (data.page.cta || "").toLowerCase();
-  const copyText = `${data.page.headline} ${data.page.valueProposition} ${data.page.hypothesis}`.toLowerCase();
+  const copyText = `${data.page.headline ?? ""} ${data.page.valueProposition ?? ""} ${data.page.hypothesis ?? ""}`.toLowerCase();
 
   // 1. Service: outcome, transformation, booking/waitlist
   if (category === "b2b_service" || category === "local_business") return "service";

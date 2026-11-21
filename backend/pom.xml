@@ -164,6 +164,9 @@
                         <anlyzr.jwt.secret>test-only-jwt-secret-that-is-at-least-32-bytes-long</anlyzr.jwt.secret>
                         <anlyzr.public.rate-limit.max-requests>10000</anlyzr.public.rate-limit.max-requests>
                         <anlyzr.public.rate-limit.cta-max-requests>10000</anlyzr.public.rate-limit.cta-max-requests>
+                        <anlyzr.auth.rate-limit.max-requests>10000</anlyzr.auth.rate-limit.max-requests>
+                        <anlyzr.auth.rate-limit.per-account-login-max-requests>10000</anlyzr.auth.rate-limit.per-account-login-max-requests>
+                        <anlyzr.auth.rate-limit.per-account-forgot-password-max-requests>10000</anlyzr.auth.rate-limit.per-account-forgot-password-max-requests>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

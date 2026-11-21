@@ -204,7 +204,7 @@ export function Modal({
   return createPortal(modalNode, document.body);
 }
 
-function getFocusableElements(root: HTMLElement | null) {
+export function getFocusableElements(root: HTMLElement | null) {
   if (!root) return [];
   return Array.from(
     root.querySelectorAll<HTMLElement>(

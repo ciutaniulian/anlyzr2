@@ -188,6 +188,16 @@ public class SubscriptionService {
         return stripeClient.createCustomerPortalSession(customerId, returnUrl);
     }
 
+    public static boolean isEntitlementActive(Subscription sub) {
+        if (sub == null) {
+            return false;
+        }
+        String status = sub.getStripeStatus();
+        return status == null
+                || "active".equalsIgnoreCase(status)
+                || "trialing".equalsIgnoreCase(status);
+    }
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean processWebhook(String rawPayload, String signatureHeader) {
         requireBillingEnabled();
@@ -215,22 +225,9 @@ public class SubscriptionService {
             return false;
         }
 
-        // Check persistent idempotency store
-        java.util.Optional<dev.anlyzr.domain.subscription.StripeEventRecord> existingOpt = stripeEventRepository.findById(eventId);
-        if (existingOpt.isPresent() && "COMPLETED".equalsIgnoreCase(existingOpt.get().getStatus())) {
-            log.info("Event {} ({}) already completed. Skipping duplicate delivery.", eventId, eventType);
+        if (!claimWebhookProcessing(eventId, eventType)) {
+            log.info("Event {} ({}) already processing or completed. Skipping duplicate delivery.", eventId, eventType);
             return true;
-        }
-
-        try {
-            persistWebhookProcessing(eventId, eventType);
-        } catch (Exception e) {
-            // If another instance inserted concurrently, check if already completed
-            log.debug("Concurrent insertion detected for event {}: {}", eventId, e.getMessage());
-            var recheck = stripeEventRepository.findById(eventId);
-            if (recheck.isPresent() && "COMPLETED".equalsIgnoreCase(recheck.get().getStatus())) {
-                return true;
-            }
         }
 
         log.info("Processing Stripe event {} of type {}", eventId, eventType);
@@ -241,6 +238,8 @@ public class SubscriptionService {
                     case "checkout.session.completed" -> handleCheckoutSessionCompleted(dataObject);
                     case "customer.subscription.created", "customer.subscription.updated" -> handleSubscriptionUpdated(dataObject);
                     case "customer.subscription.deleted" -> handleSubscriptionDeleted(dataObject);
+                    case "invoice.paid" -> handleInvoicePaid(dataObject);
+                    case "invoice.payment_failed" -> handleInvoicePaymentFailed(dataObject);
                     default -> log.debug("Unhandled Stripe webhook event type: {}", eventType);
                 }
             });
@@ -265,23 +264,42 @@ public class SubscriptionService {
         }
     }
 
-    private void persistWebhookProcessing(String eventId, String eventType) {
-        if (eventId == null || eventId.isBlank()) return;
-        Runnable write = () -> {
-            dev.anlyzr.domain.subscription.StripeEventRecord r = stripeEventRepository.findById(eventId).orElseGet(() -> {
-                dev.anlyzr.domain.subscription.StripeEventRecord newRec = new dev.anlyzr.domain.subscription.StripeEventRecord();
-                newRec.setId(eventId);
-                newRec.setEventType(eventType);
-                return newRec;
-            });
-            r.setStatus("PROCESSING");
-            r.setErrorMessage(null);
-            stripeEventRepository.saveAndFlush(r);
+    private boolean claimWebhookProcessing(String eventId, String eventType) {
+        if (eventId == null || eventId.isBlank()) return false;
+        java.util.function.Supplier<Boolean> claim = () -> {
+            java.util.Optional<dev.anlyzr.domain.subscription.StripeEventRecord> existingOpt = stripeEventRepository.findById(eventId);
+            if (existingOpt.isPresent()) {
+                String currentStatus = existingOpt.get().getStatus();
+                if ("COMPLETED".equalsIgnoreCase(currentStatus) || "PROCESSING".equalsIgnoreCase(currentStatus)) {
+                    return false;
+                }
+                if (requiresNewTransaction != null) {
+                    return stripeEventRepository.claimFailedEvent(eventId, eventType) == 1;
+                }
+                dev.anlyzr.domain.subscription.StripeEventRecord existing = existingOpt.get();
+                existing.setStatus("PROCESSING");
+                existing.setEventType(eventType);
+                existing.setErrorMessage(null);
+                stripeEventRepository.saveAndFlush(existing);
+                return true;
+            }
+            dev.anlyzr.domain.subscription.StripeEventRecord newRec = new dev.anlyzr.domain.subscription.StripeEventRecord();
+            newRec.setId(eventId);
+            newRec.setEventType(eventType);
+            newRec.setStatus("PROCESSING");
+            newRec.setErrorMessage(null);
+            stripeEventRepository.saveAndFlush(newRec);
+            return true;
         };
-        if (requiresNewTransaction != null) {
-            requiresNewTransaction.executeWithoutResult(status -> write.run());
-        } else {
-            write.run();
+        try {
+            if (requiresNewTransaction != null) {
+                Boolean claimed = requiresNewTransaction.execute(status -> claim.get());
+                return Boolean.TRUE.equals(claimed);
+            }
+            return claim.get();
+        } catch (Exception e) {
+            log.debug("Concurrent claim rejected for event {}: {}", eventId, e.getMessage());
+            return false;
         }
     }
 
@@ -342,6 +360,18 @@ public class SubscriptionService {
             return;
         }
 
+        JsonNode paymentStatusNode = sessionObj.get("payment_status");
+        if (paymentStatusNode != null && !paymentStatusNode.isNull()) {
+            String paymentStatus = paymentStatusNode.asText("").trim();
+            if (!paymentStatus.isEmpty()
+                    && !"paid".equalsIgnoreCase(paymentStatus)
+                    && !"no_payment_required".equalsIgnoreCase(paymentStatus)) {
+                log.info("Skipping entitlement activation for checkout.session.completed user {} with payment_status={}",
+                        userId, paymentStatus);
+                return;
+            }
+        }
+
         String tier = sessionObj.path("metadata").path("tier").asText("builder");
         String interval = sessionObj.path("metadata").path("interval").asText("monthly");
         String customerId = sessionObj.path("customer").asText(null);
@@ -357,15 +387,20 @@ public class SubscriptionService {
         String subId = subscriptionObj.path("id").asText(null);
         String status = subscriptionObj.path("status").asText("active");
 
+        Subscription existingSub = null;
+        if (customerId != null && !customerId.isBlank()) {
+            existingSub = subscriptionRepository.findByStripeCustomerId(customerId).orElse(null);
+        }
+        if (existingSub == null && subId != null && !subId.isBlank()) {
+            existingSub = subscriptionRepository.findByStripeSubscriptionId(subId).orElse(null);
+        }
+
         if (userId == null || userId.isBlank()) {
-            if (customerId != null && !customerId.isBlank()) {
-                userId = subscriptionRepository.findByStripeCustomerId(customerId)
-                        .map(Subscription::getUserId).orElse(null);
+            if (existingSub != null) {
+                userId = existingSub.getUserId();
             }
-            if (userId == null && subId != null && !subId.isBlank()) {
-                userId = subscriptionRepository.findByStripeSubscriptionId(subId)
-                        .map(Subscription::getUserId).orElse(null);
-            }
+        } else if (existingSub == null) {
+            existingSub = subscriptionRepository.findByUserId(userId).orElse(null);
         }
 
         if (userId == null || userId.isBlank()) {
@@ -378,13 +413,208 @@ public class SubscriptionService {
             return;
         }
 
-        String tier = subscriptionObj.path("metadata").path("tier").asText();
-        if (tier == null || tier.isBlank()) {
-            tier = "builder";
+        String priceId = extractSubscriptionPriceId(subscriptionObj);
+        var resolvedPrice = stripeProperties.resolveTierAndIntervalByPriceId(priceId);
+
+        String tier;
+        String interval;
+        if (resolvedPrice.isPresent()) {
+            tier = resolvedPrice.get().tier();
+            interval = resolvedPrice.get().interval();
+        } else {
+            String metaTier = subscriptionObj.path("metadata").path("tier").asText(null);
+            if (metaTier != null && !metaTier.isBlank()) {
+                tier = metaTier.trim().toLowerCase();
+            } else if (existingSub != null && existingSub.getTier() != null
+                    && !existingSub.getTier().isBlank()
+                    && !"free".equalsIgnoreCase(existingSub.getTier())) {
+                tier = existingSub.getTier().trim().toLowerCase();
+            } else {
+                tier = "builder";
+            }
+
+            String metaInterval = subscriptionObj.path("metadata").path("interval").asText(null);
+            String itemInterval = extractSubscriptionRecurringInterval(subscriptionObj);
+            if (metaInterval != null && !metaInterval.isBlank()) {
+                interval = normalizeBillingInterval(metaInterval);
+            } else if (itemInterval != null && !itemInterval.isBlank()) {
+                interval = normalizeBillingInterval(itemInterval);
+            } else if (existingSub != null && existingSub.getBillingInterval() != null && !existingSub.getBillingInterval().isBlank()) {
+                interval = normalizeBillingInterval(existingSub.getBillingInterval());
+            } else {
+                interval = "monthly";
+            }
         }
 
-        String interval = subscriptionObj.path("metadata").path("interval").asText("monthly");
         applyTierUpdate(userId, tier, interval, customerId, subId, status);
+    }
+
+    private String extractSubscriptionPriceId(JsonNode subscriptionObj) {
+        if (subscriptionObj == null) return null;
+        JsonNode itemsData = subscriptionObj.path("items").path("data");
+        if (itemsData.isArray() && !itemsData.isEmpty()) {
+            JsonNode firstItem = itemsData.get(0);
+            String priceId = firstItem.path("price").path("id").asText(null);
+            if (priceId != null && !priceId.isBlank()) {
+                return priceId.trim();
+            }
+            String planId = firstItem.path("plan").path("id").asText(null);
+            if (planId != null && !planId.isBlank()) {
+                return planId.trim();
+            }
+        }
+        String topPriceId = subscriptionObj.path("price").path("id").asText(null);
+        if (topPriceId != null && !topPriceId.isBlank()) {
+            return topPriceId.trim();
+        }
+        String topPlanId = subscriptionObj.path("plan").path("id").asText(null);
+        if (topPlanId != null && !topPlanId.isBlank()) {
+            return topPlanId.trim();
+        }
+        return null;
+    }
+
+    private String extractSubscriptionRecurringInterval(JsonNode subscriptionObj) {
+        if (subscriptionObj == null) return null;
+        JsonNode itemsData = subscriptionObj.path("items").path("data");
+        if (itemsData.isArray() && !itemsData.isEmpty()) {
+            JsonNode firstItem = itemsData.get(0);
+            String recurringInterval = firstItem.path("price").path("recurring").path("interval").asText(null);
+            if (recurringInterval != null && !recurringInterval.isBlank()) {
+                return recurringInterval.trim();
+            }
+            String planInterval = firstItem.path("plan").path("interval").asText(null);
+            if (planInterval != null && !planInterval.isBlank()) {
+                return planInterval.trim();
+            }
+        }
+        return null;
+    }
+
+    private String normalizeBillingInterval(String rawInterval) {
+        if (rawInterval == null || rawInterval.isBlank()) return "monthly";
+        String lower = rawInterval.trim().toLowerCase();
+        if ("year".equals(lower) || "yearly".equals(lower) || "annual".equals(lower)) {
+            return "yearly";
+        }
+        return "monthly";
+    }
+
+    private Subscription resolveSubscriptionForInvoice(JsonNode invoiceObj) {
+        if (invoiceObj == null) return null;
+        String subId = invoiceObj.path("subscription").asText(null);
+        if (subId == null || subId.isBlank()) {
+            subId = invoiceObj.path("parent").path("subscription_details").path("subscription").asText(null);
+        }
+        String customerId = invoiceObj.path("customer").asText(null);
+        String userId = invoiceObj.path("metadata").path("userId").asText(null);
+        if (userId == null || userId.isBlank()) {
+            userId = invoiceObj.path("subscription_details").path("metadata").path("userId").asText(null);
+        }
+
+        if (subId != null && !subId.isBlank()) {
+            var bySub = subscriptionRepository.findByStripeSubscriptionId(subId);
+            if (bySub.isPresent()) return bySub.get();
+        }
+        if (customerId != null && !customerId.isBlank()) {
+            var byCus = subscriptionRepository.findByStripeCustomerId(customerId);
+            if (byCus.isPresent()) return byCus.get();
+        }
+        if (userId != null && !userId.isBlank()) {
+            var byUser = subscriptionRepository.findByUserId(userId);
+            if (byUser.isPresent()) return byUser.get();
+        }
+        return null;
+    }
+
+    private String extractInvoiceLinePriceId(JsonNode invoiceObj) {
+        if (invoiceObj == null) return null;
+        JsonNode linesData = invoiceObj.path("lines").path("data");
+        if (linesData.isArray() && !linesData.isEmpty()) {
+            JsonNode firstLine = linesData.get(0);
+            String priceId = firstLine.path("price").path("id").asText(null);
+            if (priceId != null && !priceId.isBlank()) {
+                return priceId.trim();
+            }
+            String planId = firstLine.path("plan").path("id").asText(null);
+            if (planId != null && !planId.isBlank()) {
+                return planId.trim();
+            }
+        }
+        return null;
+    }
+
+    @Transactional
+    public void handleInvoicePaid(JsonNode invoiceObj) {
+        Subscription resolved = resolveSubscriptionForInvoice(invoiceObj);
+        String userId = resolved != null ? resolved.getUserId() : invoiceObj.path("metadata").path("userId").asText(null);
+        if (userId == null || userId.isBlank()) {
+            log.warn("invoice.paid missing subscription/customer mapping");
+            return;
+        }
+
+        String customerId = invoiceObj.path("customer").asText(null);
+        String subId = invoiceObj.path("subscription").asText(null);
+        if (subId == null || subId.isBlank()) {
+            subId = invoiceObj.path("parent").path("subscription_details").path("subscription").asText(null);
+        }
+
+        String linePriceId = extractInvoiceLinePriceId(invoiceObj);
+        var resolvedPrice = stripeProperties.resolveTierAndIntervalByPriceId(linePriceId);
+
+        String tier;
+        String interval;
+        if (resolvedPrice.isPresent()) {
+            tier = resolvedPrice.get().tier();
+            interval = resolvedPrice.get().interval();
+        } else {
+            String metaTier = invoiceObj.path("metadata").path("tier").asText(null);
+            if (metaTier == null || metaTier.isBlank()) {
+                metaTier = invoiceObj.path("subscription_details").path("metadata").path("tier").asText(null);
+            }
+            if (metaTier != null && !metaTier.isBlank()) {
+                tier = metaTier.trim().toLowerCase();
+            } else if (resolved != null && resolved.getTier() != null && !resolved.getTier().isBlank() && !"free".equalsIgnoreCase(resolved.getTier())) {
+                tier = resolved.getTier().trim().toLowerCase();
+            } else {
+                tier = "builder";
+            }
+
+            String metaInterval = invoiceObj.path("metadata").path("interval").asText(null);
+            if (metaInterval == null || metaInterval.isBlank()) {
+                metaInterval = invoiceObj.path("subscription_details").path("metadata").path("interval").asText(null);
+            }
+            if (metaInterval != null && !metaInterval.isBlank()) {
+                interval = normalizeBillingInterval(metaInterval);
+            } else if (resolved != null && resolved.getBillingInterval() != null && !resolved.getBillingInterval().isBlank()) {
+                interval = normalizeBillingInterval(resolved.getBillingInterval());
+            } else {
+                interval = "monthly";
+            }
+        }
+
+        applyTierUpdate(userId, tier, interval, customerId, subId, "active");
+    }
+
+    @Transactional
+    public void handleInvoicePaymentFailed(JsonNode invoiceObj) {
+        Subscription resolved = resolveSubscriptionForInvoice(invoiceObj);
+        String userId = resolved != null ? resolved.getUserId() : invoiceObj.path("metadata").path("userId").asText(null);
+        if (userId == null || userId.isBlank()) {
+            log.warn("invoice.payment_failed missing subscription/customer mapping");
+            return;
+        }
+
+        String customerId = invoiceObj.path("customer").asText(null);
+        String subId = invoiceObj.path("subscription").asText(null);
+        if (subId == null || subId.isBlank()) {
+            subId = invoiceObj.path("parent").path("subscription_details").path("subscription").asText(null);
+        }
+
+        Subscription sub = lockedSubscription(userId);
+        String existingTier = sub.getTier() != null ? sub.getTier() : "free";
+        String existingInterval = sub.getBillingInterval() != null ? sub.getBillingInterval() : "monthly";
+        applyTierUpdate(userId, existingTier, existingInterval, customerId, subId, "past_due");
     }
 
     @Transactional
@@ -464,11 +694,37 @@ public class SubscriptionService {
 
         Subscription sub = lockedSubscription(userId);
 
+        String previousTier = sub.getTier() != null ? sub.getTier().toLowerCase().trim() : "free";
+        int previousTierCredits = getDailyCreditsForTier(previousTier);
+        boolean wasActive = isEntitlementActive(sub);
+
+        String effectiveNewStatus = stripeStatus != null ? stripeStatus : sub.getStripeStatus();
+        boolean willBeActive = effectiveNewStatus == null
+                || "active".equalsIgnoreCase(effectiveNewStatus)
+                || "trialing".equalsIgnoreCase(effectiveNewStatus);
+
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        boolean needsDailyReset = sub.getLastCreditReset() == null || sub.getLastCreditReset().isBefore(today);
+        boolean isHigherTier = credits > previousTierCredits;
+        boolean transitionedToActive = !wasActive && willBeActive;
+
         sub.setTier(normalizedTier);
         sub.setBillingInterval(normalizedInterval);
         sub.setCreditsTotal(credits);
-        sub.setCreditsRemaining(credits);
-        sub.setLastCreditReset(java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+
+        if (willBeActive && (isHigherTier || transitionedToActive || needsDailyReset)) {
+            sub.setCreditsRemaining(credits);
+            sub.setLastCreditReset(today);
+        } else if ("free".equalsIgnoreCase(normalizedTier) && needsDailyReset) {
+            sub.setCreditsRemaining(credits);
+            sub.setLastCreditReset(today);
+        } else {
+            sub.setCreditsRemaining(Math.min(sub.getCreditsRemaining(), credits));
+            if (sub.getLastCreditReset() == null) {
+                sub.setLastCreditReset(today);
+            }
+        }
+
         if (customerId != null && !customerId.isBlank()) {
             sub.setStripeCustomerId(customerId);
         }
@@ -483,22 +739,23 @@ public class SubscriptionService {
         subscriptionRepository.save(sub);
         if (audit != null) audit.record(userId, null, "BILLING_WEBHOOK_TIER_UPDATED", "SUBSCRIPTION", userId, "SUCCEEDED");
 
-        log.info("Updated subscription for user {}: tier={}, interval={}, credits={}, customer={}, sub={}, status={}",
-                userId, normalizedTier, normalizedInterval, credits, customerId, subscriptionId, stripeStatus);
+        log.info("Updated subscription for user {}: tier={}, interval={}, credits={}/{}, customer={}, sub={}, status={}",
+                userId, normalizedTier, normalizedInterval, sub.getCreditsRemaining(), credits, customerId, subscriptionId, stripeStatus);
     }
 
     public SubscriptionDto toDto(Subscription sub) {
+        boolean active = isEntitlementActive(sub);
+        boolean paidActive = active && !"free".equalsIgnoreCase(sub.getTier());
+        boolean proOrTeamActive = active && ("pro".equalsIgnoreCase(sub.getTier()) || "team".equalsIgnoreCase(sub.getTier()));
+        boolean teamActive = active && "team".equalsIgnoreCase(sub.getTier());
         List<SubscriptionLimitDto> limits = List.of(
-                new SubscriptionLimitDto("research_unlimited", "Unlimited Market Research", !"free".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("experiments_unlimited", "Unlimited Experiments", !"free".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("landing_pages_create", "Create Validation Landing Pages", !"free".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("landing_pages_publish", "Public Landing Pages", !"free".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("prospect_qualification", "Prospect Matrix", "pro".equals(sub.getTier()) || "team".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("outreach_campaign_approval", "Outreach Email Campaigns", "pro".equals(sub.getTier()) || "team".equals(sub.getTier()), null),
-                new SubscriptionLimitDto("team_collaboration", "Multi-seat Workspaces",
-                        "team".equals(sub.getTier()) && (sub.getStripeStatus() == null
-                                || "active".equalsIgnoreCase(sub.getStripeStatus())
-                                || "trialing".equalsIgnoreCase(sub.getStripeStatus())), null)
+                new SubscriptionLimitDto("research_unlimited", "Unlimited Market Research", paidActive, null),
+                new SubscriptionLimitDto("experiments_unlimited", "Unlimited Experiments", paidActive, null),
+                new SubscriptionLimitDto("landing_pages_create", "Create Validation Landing Pages", paidActive, null),
+                new SubscriptionLimitDto("landing_pages_publish", "Public Landing Pages", paidActive, null),
+                new SubscriptionLimitDto("prospect_qualification", "Prospect Matrix", proOrTeamActive, null),
+                new SubscriptionLimitDto("outreach_campaign_approval", "Outreach Email Campaigns", proOrTeamActive, null),
+                new SubscriptionLimitDto("team_collaboration", "Multi-seat Workspaces", teamActive, null)
         );
 
         return new SubscriptionDto(
@@ -510,12 +767,5 @@ public class SubscriptionService {
                 sub.getStripeStatus() != null ? sub.getStripeStatus() : "active",
                 limits
         );
-    }
-
-    // Helper for testing idempotency
-    public boolean isEventProcessed(String eventId) {
-        return stripeEventRepository.findById(eventId)
-                .map(r -> "COMPLETED".equalsIgnoreCase(r.getStatus()))
-                .orElse(false);
     }
 }

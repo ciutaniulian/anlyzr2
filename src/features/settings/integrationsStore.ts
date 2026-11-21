@@ -44,42 +44,6 @@ export function loadIntegrationsConfig(): WorkspaceIntegrationsConfig {
   }
 }
 
-export function saveIntegrationsConfig(
-  updates: Partial<WorkspaceIntegrationsConfig>
-): WorkspaceIntegrationsConfig {
-  const current = loadIntegrationsConfig();
-  const next: WorkspaceIntegrationsConfig = {
-    ...current,
-    ...(typeof updates.awsRegion === "string" && updates.awsRegion.trim()
-      ? { awsRegion: updates.awsRegion.trim() }
-      : {}),
-    ...(typeof updates.aiModelId === "string" && updates.aiModelId.trim()
-      ? { aiModelId: updates.aiModelId.trim() }
-      : {}),
-    aiProvider: "aws_bedrock",
-    emailProvider: "aws_ses",
-    updatedAt: new Date().toISOString(),
-  };
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(INTEGRATIONS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Storage may be unavailable in restricted contexts.
-    }
-  }
-  return next;
-}
-
-export function clearIntegrationsConfig(): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.removeItem(INTEGRATIONS_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors.
-    }
-  }
-}
-
 const TOKEN_PATTERN = /\b((?:sk|rk)_live_[a-zA-Z0-9_]+|whsec_[a-zA-Z0-9_]+|SG\.[a-zA-Z0-9._-]+|re_[a-zA-Z0-9_]+|AKIA[0-9A-Z]{16}|anlyzr_live_[a-zA-Z0-9_]+)\b/g;
 const STRIPPED_KEYS = new Set(["integrations", "credentials", "apiKeys", "secrets"]);
 

@@ -130,6 +130,76 @@ class TeamPermissionsIntegrationTest {
         assertThat(access.permissions(joined.getId(),owner.getId())).contains(TeamPermission.PROJECT_WRITE,TeamPermission.BOARD_RUN,TeamPermission.OUTREACH_SEND).doesNotContain(TeamPermission.TEAM_MANAGE);
     }
 
+    @Test void outreachMessageApprovalRequiresOutreachSendPermission() throws Exception {
+        User owner = user(), writer = user(), sender = user();
+        teamPlan(owner);
+        var writeOnly = teams.saveRole(owner.getId(), owner.getId(), null, "WriterOnly",
+                Set.of(TeamPermission.PROJECT_READ, TeamPermission.PROJECT_WRITE));
+        var canSend = teams.saveRole(owner.getId(), owner.getId(), null, "Sender",
+                Set.of(TeamPermission.PROJECT_READ, TeamPermission.PROJECT_WRITE, TeamPermission.OUTREACH_SEND));
+        membership(owner, writer, writeOnly.id());
+        membership(owner, sender, canSend.id());
+
+        Project project = project(owner);
+        String ownerBearer = "Bearer " + jwt.generateToken(owner.getId(), owner.getEmail());
+        String writerBearer = "Bearer " + jwt.generateToken(writer.getId(), writer.getEmail());
+        String senderBearer = "Bearer " + jwt.generateToken(sender.getId(), sender.getEmail());
+
+        String createdProjectJson = http.perform(post("/api/projects/" + project.getId() + "/prospects")
+                        .header("Authorization", ownerBearer)
+                        .contentType("application/json")
+                        .content("{\"name\":\"Alex\",\"company\":\"Acme\",\"role\":\"CTO\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String prospectId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(createdProjectJson).path("prospects").get(0).path("id").asText();
+
+        // PROJECT_WRITE-only member can save a draft message, but cannot approve ("approved" or "ready")
+        String draftJson = http.perform(post("/api/projects/" + project.getId() + "/outreach-messages")
+                        .header("Authorization", writerBearer)
+                        .contentType("application/json")
+                        .content("{\"prospectId\":\"" + prospectId + "\",\"subject\":\"Hello\",\"body\":\"Draft body\",\"reviewState\":\"draft\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String msgId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(draftJson).path("outreachMessages").get(0).path("id").asText();
+
+        for (String reviewState : new String[] {"approved", "ready"}) {
+            http.perform(post("/api/projects/" + project.getId() + "/outreach-messages")
+                            .header("Authorization", writerBearer)
+                            .contentType("application/json")
+                            .content("{\"prospectId\":\"" + prospectId + "\",\"subject\":\"Hello\",\"body\":\"Body\",\"reviewState\":\"" + reviewState + "\"}"))
+                    .andExpect(status().isForbidden());
+        }
+
+        // PROJECT_WRITE-only member cannot PATCH outreach message state
+        http.perform(patch("/api/projects/" + project.getId() + "/outreach-messages/" + msgId)
+                        .header("Authorization", writerBearer)
+                        .contentType("application/json")
+                        .content("{\"reviewState\":\"approved\"}"))
+                .andExpect(status().isForbidden());
+
+        // Member with OUTREACH_SEND can approve via PATCH and save approved via POST
+        http.perform(patch("/api/projects/" + project.getId() + "/outreach-messages/" + msgId)
+                        .header("Authorization", senderBearer)
+                        .contentType("application/json")
+                        .content("{\"reviewState\":\"approved\"}"))
+                .andExpect(status().isOk());
+
+        http.perform(post("/api/projects/" + project.getId() + "/outreach-messages")
+                        .header("Authorization", senderBearer)
+                        .contentType("application/json")
+                        .content("{\"prospectId\":\"" + prospectId + "\",\"subject\":\"Hi\",\"body\":\"Approved body\",\"reviewState\":\"approved\"}"))
+                .andExpect(status().isOk());
+
+        // PROJECT_WRITE-only member cannot overwrite an already-approved message back to draft via POST
+        http.perform(post("/api/projects/" + project.getId() + "/outreach-messages")
+                        .header("Authorization", writerBearer)
+                        .contentType("application/json")
+                        .content("{\"id\":\"" + msgId + "\",\"prospectId\":\"" + prospectId + "\",\"subject\":\"Tamper\",\"body\":\"Tamper\",\"reviewState\":\"draft\"}"))
+                .andExpect(status().isForbidden());
+    }
+
     @Test void customDomainEndpointsEnforceTeamPermissionsForObserverMemberAndOutsider() throws Exception {
         User owner = user(), observer = user(), member = user(), outsider = user();
         teamPlan(owner);
@@ -168,6 +238,93 @@ class TeamPermissionsIntegrationTest {
                 .contentType("application/json")
                 .content("{\"domain\":\"outsider.example.org\"}"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test void teamControllerHttpEndpointsEnforceRbacAcrossRolesInvitationsAndMembers() throws Exception {
+        User owner = user(), admin = user(), member = user(), candidate = user();
+        teamPlan(owner);
+        membership(owner, admin, "administrator");
+        membership(owner, member, "member");
+
+        String ownerBearer = "Bearer " + jwt.generateToken(owner.getId(), owner.getEmail());
+        String adminBearer = "Bearer " + jwt.generateToken(admin.getId(), admin.getEmail());
+        String memberBearer = "Bearer " + jwt.generateToken(member.getId(), member.getEmail());
+
+        // Non-manager member cannot create roles, invite users, or change member roles over HTTP
+        http.perform(post("/api/team/roles")
+                        .header("Authorization", memberBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"name\":\"Rogue\",\"permissions\":[\"PROJECT_READ\"]}"))
+                .andExpect(status().isForbidden());
+
+        http.perform(post("/api/team/invitations")
+                        .header("Authorization", memberBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"email\":\"" + candidate.getEmail() + "\",\"role\":\"member\"}"))
+                .andExpect(status().isForbidden());
+
+        http.perform(patch("/api/team/members/" + member.getId() + "/role")
+                        .header("Authorization", memberBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"role\":\"administrator\"}"))
+                .andExpect(status().isForbidden());
+
+        // Owner creates a custom role via POST /api/team/roles and updates it via PUT /api/team/roles/{id}
+        String roleJson = http.perform(post("/api/team/roles")
+                        .header("Authorization", ownerBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"name\":\"Analyst\",\"permissions\":[\"PROJECT_READ\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String roleId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(roleJson).path("id").asText();
+
+        http.perform(put("/api/team/roles/" + roleId)
+                        .header("Authorization", ownerBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"name\":\"Senior Analyst\",\"permissions\":[\"PROJECT_READ\",\"RESEARCH_RUN\"]}"))
+                .andExpect(status().isOk());
+
+        // Admin cannot create custom roles via POST /api/team/roles (owner-only), but can invite and manage non-admin members
+        http.perform(post("/api/team/roles")
+                        .header("Authorization", adminBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"name\":\"AdminRole\",\"permissions\":[\"PROJECT_READ\"]}"))
+                .andExpect(status().isForbidden());
+
+        String inviteJson = http.perform(post("/api/team/invitations")
+                        .header("Authorization", adminBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"email\":\"" + candidate.getEmail() + "\",\"role\":\"member\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String inviteId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(inviteJson).path("id").asText();
+
+        http.perform(delete("/api/team/invitations/" + inviteId)
+                        .header("Authorization", adminBearer))
+                .andExpect(status().isNoContent());
+
+        // Owner assigns custom role to member, then reverts and deletes the custom role, and removes member
+        http.perform(patch("/api/team/members/" + member.getId() + "/role")
+                        .header("Authorization", ownerBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"role\":\"" + roleId + "\"}"))
+                .andExpect(status().isNoContent());
+
+        http.perform(patch("/api/team/members/" + member.getId() + "/role")
+                        .header("Authorization", ownerBearer)
+                        .contentType("application/json")
+                        .content("{\"ownerId\":\"" + owner.getId() + "\",\"role\":\"member\"}"))
+                .andExpect(status().isNoContent());
+
+        http.perform(delete("/api/team/roles/" + roleId)
+                        .header("Authorization", ownerBearer)
+                        .param("ownerId", owner.getId()))
+                .andExpect(status().isNoContent());
+
+        http.perform(delete("/api/team/members/" + member.getId())
+                        .header("Authorization", adminBearer)
+                        .param("ownerId", owner.getId()))
+                .andExpect(status().isNoContent());
     }
 
     private User user() {

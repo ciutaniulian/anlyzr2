@@ -90,10 +90,6 @@ export function getStageForTab(tab: ProjectTab): LifecycleStage {
   }
 }
 
-export function getStageConfig(stageId: LifecycleStage): LifecycleStageConfig {
-  return LIFECYCLE_STAGES.find((s) => s.id === stageId) ?? LIFECYCLE_STAGES[0];
-}
-
 export function isCustomDomainHost(hostname: string): boolean {
   if (!hostname) return false;
   let cleanHost = hostname.trim().toLowerCase();

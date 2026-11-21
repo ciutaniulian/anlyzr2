@@ -58,10 +58,10 @@ export function BranchesView({
   const [promotionChoiceIndex, setPromotionChoiceIndex] = useState(0);
   const [promotionError, setPromotionError] = useState("");
 
-  const promotionChoices = project.experiments.flatMap((experiment) => {
+  const promotionChoices = (project.experiments ?? []).flatMap((experiment) => {
     if (experiment.status !== "complete" || !experiment.actualOutcome?.trim()) return [];
-    return project.evidence
-      .filter((item) => experiment.evidenceGenerated.includes(item.id)
+    return (project.evidence ?? [])
+      .filter((item) => (experiment.evidenceGenerated ?? []).includes(item.id)
         && item.projectId === project.id
         && ["customer_statement", "observed_behavior", "committed_value"].includes(item.kind ?? "")
         && ["user_supplied", "contradictory", "verified"].includes(item.status))
@@ -122,16 +122,20 @@ export function BranchesView({
 
   async function handleSelectBranch(branch: Branch) {
     if (!onSelectBranch) return;
-    await onSelectBranch(project.id, branch.id);
-    onNotice(`Activated "${branch.name}" as the current testing direction.`);
+    try {
+      await onSelectBranch(project.id, branch.id);
+      onNotice(`Activated "${branch.name}" as the current testing direction.`);
+    } catch (error: unknown) {
+      onNotice(error instanceof Error ? error.message : "Could not activate branch.");
+    }
   }
 
   function openEditModal(branch: Branch) {
     setEditingBranch(branch);
     setBranchName(branch.name);
     setParentBranchId(branch.parentBranchId ?? "");
-    setPivotReason(branch.reason);
-    setAssumptionsChangedText(branch.assumptionsChanged.join(", "));
+    setPivotReason(branch.reason ?? "");
+    setAssumptionsChangedText((branch.assumptionsChanged ?? []).join(", "));
     setChangedTargetCustomer(branch.changedTargetCustomer ?? "");
     setChangedValueProp(branch.changedValueProposition ?? "");
     setUnresolvedQuestion(branch.unresolvedQuestion ?? "");
@@ -156,38 +160,41 @@ export function BranchesView({
       .map((s) => s.trim())
       .filter(Boolean);
 
-    if (editingBranch && onUpdateBranch) {
-      await onUpdateBranch(project.id, editingBranch.id, {
-        name: branchName.trim(),
-        reason: resolvedReason,
-        assumptionsChanged: changes.length > 0 ? changes : editingBranch.assumptionsChanged,
-        changedTargetCustomer: changedTargetCustomer.trim() || undefined,
-        changedValueProposition: changedValueProp.trim() || undefined,
-        unresolvedQuestion: unresolvedQuestion.trim() || undefined,
-        intendedExperiment: intendedExperiment.trim() || undefined,
-      });
-      onNotice("Branch details updated.");
-    } else {
-      await onCreateBranch?.(project.id, {
-        name: branchName.trim(),
-        parentBranchId: parentBranchId || undefined,
-        reason: resolvedReason,
-        assumptionsChanged: changes.length > 0 ? changes : ["Target customer", "Positioning"],
-        changedTargetCustomer: changedTargetCustomer.trim() || undefined,
-        changedValueProposition: changedValueProp.trim() || undefined,
-        unresolvedQuestion: unresolvedQuestion.trim() || undefined,
-        intendedExperiment: intendedExperiment.trim() || undefined,
-        activateImmediately: activateImmediately || undefined,
-        pivotType: activateImmediately ? "custom" : undefined,
-      });
-      onNotice(
-        activateImmediately
-          ? `Custom branch "${branchName.trim()}" created and activated.`
-          : "New hypothesis branch created for comparison."
-      );
+    try {
+      if (editingBranch && onUpdateBranch) {
+        await onUpdateBranch(project.id, editingBranch.id, {
+          name: branchName.trim(),
+          reason: resolvedReason,
+          assumptionsChanged: changes.length > 0 ? changes : (editingBranch.assumptionsChanged ?? []),
+          changedTargetCustomer: changedTargetCustomer.trim() || undefined,
+          changedValueProposition: changedValueProp.trim() || undefined,
+          unresolvedQuestion: unresolvedQuestion.trim() || undefined,
+          intendedExperiment: intendedExperiment.trim() || undefined,
+        });
+        onNotice("Branch details updated.");
+      } else {
+        await onCreateBranch?.(project.id, {
+          name: branchName.trim(),
+          parentBranchId: parentBranchId || undefined,
+          reason: resolvedReason,
+          assumptionsChanged: changes.length > 0 ? changes : ["Target customer", "Positioning"],
+          changedTargetCustomer: changedTargetCustomer.trim() || undefined,
+          changedValueProposition: changedValueProp.trim() || undefined,
+          unresolvedQuestion: unresolvedQuestion.trim() || undefined,
+          intendedExperiment: intendedExperiment.trim() || undefined,
+          activateImmediately: activateImmediately || undefined,
+          pivotType: activateImmediately ? "custom" : undefined,
+        });
+        onNotice(
+          activateImmediately
+            ? `Custom branch "${branchName.trim()}" created and activated.`
+            : "New hypothesis branch created for comparison."
+        );
+      }
+      setIsCreateOpen(false);
+    } catch (error: unknown) {
+      onNotice(error instanceof Error ? error.message : "Could not save branch.");
     }
-
-    setIsCreateOpen(false);
   }
 
   return (
@@ -461,7 +468,7 @@ export function BranchesView({
                       )}
 
                       <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
-                        {branch.assumptionsChanged.map((change) => (
+                        {(branch.assumptionsChanged ?? []).map((change) => (
                           <span key={change} className="chip" style={{ fontSize: "10.5px", padding: "2px 7px" }}>
                             {change}
                           </span>
@@ -525,7 +532,13 @@ export function BranchesView({
                               variant="secondary"
                               icon={<Play size={12} />}
                               style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
-                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "testing").then(() => onNotice("Branch resumed."))}
+                              onClick={() =>
+                                void onUpdateBranchStatus(project.id, branch.id, "testing")
+                                  .then(() => onNotice("Branch resumed."))
+                                  .catch((error: unknown) =>
+                                    onNotice(error instanceof Error ? error.message : "Could not resume branch.")
+                                  )
+                              }
                             >
                               Resume
                             </Button>
@@ -535,7 +548,13 @@ export function BranchesView({
                               variant="secondary"
                               icon={<Pause size={12} />}
                               style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
-                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "paused").then(() => onNotice("Branch paused."))}
+                              onClick={() =>
+                                void onUpdateBranchStatus(project.id, branch.id, "paused")
+                                  .then(() => onNotice("Branch paused."))
+                                  .catch((error: unknown) =>
+                                    onNotice(error instanceof Error ? error.message : "Could not pause branch.")
+                                  )
+                              }
                             >
                               Pause
                             </Button>
@@ -547,7 +566,13 @@ export function BranchesView({
                               variant="danger"
                               icon={<XCircle size={12} />}
                               style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
-                              onClick={() => void onUpdateBranchStatus(project.id, branch.id, "rejected").then(() => onNotice("Branch marked rejected (history preserved)."))}
+                              onClick={() =>
+                                void onUpdateBranchStatus(project.id, branch.id, "rejected")
+                                  .then(() => onNotice("Branch marked rejected (history preserved)."))
+                                  .catch((error: unknown) =>
+                                    onNotice(error instanceof Error ? error.message : "Could not reject branch.")
+                                  )
+                              }
                             >
                               Reject
                             </Button>
@@ -601,7 +626,7 @@ export function BranchesView({
                   options={project.branches.map((b) => ({
                     value: b.id,
                     label: `Branch A: ${b.name}`,
-                    badge: b.status.toUpperCase(),
+                    badge: (b.status ?? "testing").toUpperCase(),
                     badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
                     description: b.strategicIntent,
                   }))}
@@ -616,7 +641,7 @@ export function BranchesView({
                   options={project.branches.map((b) => ({
                     value: b.id,
                     label: `Branch B: ${b.name}`,
-                    badge: b.status.toUpperCase(),
+                    badge: (b.status ?? "testing").toUpperCase(),
                     badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
                     description: b.strategicIntent,
                   }))}
@@ -666,8 +691,8 @@ export function BranchesView({
                 </tr>
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <td style={{ padding: "10px 10px", fontWeight: 700 }}>Assumptions Changed</td>
-                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{leftBranch?.assumptionsChanged.join(", ") || "Baseline"}</td>
-                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{rightBranch?.assumptionsChanged.join(", ") || "None"}</td>
+                  <td style={{ padding: "10px 10px", color: "var(--muted)" }}>{(leftBranch?.assumptionsChanged ?? []).join(", ") || "Baseline"}</td>
+                  <td style={{ padding: "10px 10px", fontWeight: 600 }}>{(rightBranch?.assumptionsChanged ?? []).join(", ") || "None"}</td>
                 </tr>
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <td style={{ padding: "10px 10px", fontWeight: 700 }}>Unresolved Question</td>
@@ -723,7 +748,7 @@ export function BranchesView({
               {promotionError && <p role="alert" style={{ color: "var(--bad)" }}>{promotionError}</p>}
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                 <Button type="button" variant="secondary" onClick={() => setPromotingBranch(null)}>Cancel</Button>
-                <Button type="submit" variant="primary" disabled={isWorking || !onCreateBranch}>Promote branch</Button>
+                <Button type="submit" variant="primary" disabled={isWorking || !onPromoteBranch}>Promote branch</Button>
               </div>
             </form>
           )}
@@ -759,7 +784,7 @@ export function BranchesView({
                   options={project.branches.map((b) => ({
                     value: b.id,
                     label: b.name,
-                    badge: b.status.toUpperCase(),
+                    badge: (b.status ?? "testing").toUpperCase(),
                     badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
                     description: b.strategicIntent,
                   }))}
@@ -891,7 +916,7 @@ export function BranchesView({
               options={project.branches.map((b) => ({
                 value: b.id,
                 label: `Branch A: ${b.name}`,
-                badge: b.status.toUpperCase(),
+                badge: (b.status ?? "testing").toUpperCase(),
                 badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
                 description: b.strategicIntent,
               }))}
@@ -905,7 +930,7 @@ export function BranchesView({
               options={project.branches.map((b) => ({
                 value: b.id,
                 label: `Branch B: ${b.name}`,
-                badge: b.status.toUpperCase(),
+                badge: (b.status ?? "testing").toUpperCase(),
                 badgeColor: b.status === "active" ? "#34c759" : b.status === "testing" ? "#0071e3" : "#8e8e93",
                 description: b.strategicIntent,
               }))}
@@ -940,8 +965,8 @@ export function BranchesView({
                 </tr>
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <td style={{ padding: "12px 10px", fontWeight: 700 }}>Assumptions Changed</td>
-                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{leftBranch?.assumptionsChanged.join(", ") || "Baseline"}</td>
-                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{rightBranch?.assumptionsChanged.join(", ") || "None"}</td>
+                  <td style={{ padding: "12px 10px", color: "var(--muted)" }}>{(leftBranch?.assumptionsChanged ?? []).join(", ") || "Baseline"}</td>
+                  <td style={{ padding: "12px 10px", fontWeight: 600 }}>{(rightBranch?.assumptionsChanged ?? []).join(", ") || "None"}</td>
                 </tr>
                 <tr style={{ borderBottom: "1px solid var(--line)" }}>
                   <td style={{ padding: "12px 10px", fontWeight: 700 }}>Unresolved Question</td>

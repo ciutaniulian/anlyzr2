@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type PointerEvent as React
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { getFocusableElements } from "./Modal";
 
 interface DrawerProps {
   isOpen: boolean;
@@ -215,13 +216,4 @@ export function Drawer({ isOpen, title, subtitle, onClose, children }: DrawerPro
   );
 
   return createPortal(drawerNode, document.body);
-}
-
-function getFocusableElements(root: HTMLElement | null) {
-  if (!root) return [];
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter((element) => !element.hasAttribute("aria-hidden"));
 }

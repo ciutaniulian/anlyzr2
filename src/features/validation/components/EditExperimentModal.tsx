@@ -25,8 +25,16 @@ export function EditExperimentModal({
   const [method, setMethod] = useState(experiment.method);
   const [audience, setAudience] = useState(experiment.audience);
   const [expectedOutcome, setExpectedOutcome] = useState(experiment.expectedOutcome);
-  const [targetLabel, setTargetLabel] = useState(experiment.metrics[0]?.label || "Target Conversion Rate");
-  const [targetValue, setTargetValue] = useState(experiment.metrics[0]?.target || "10%");
+  const [targetLabel, setTargetLabel] = useState(
+    experiment.metrics?.[0]?.label ||
+      (experiment as { targetMetricLabel?: string }).targetMetricLabel ||
+      "Target Conversion Rate"
+  );
+  const [targetValue, setTargetValue] = useState(
+    experiment.metrics?.[0]?.target ||
+      (experiment as { targetMetricValue?: string }).targetMetricValue ||
+      "10%"
+  );
   const [successThreshold, setSuccessThreshold] = useState(experiment.decisionRule?.successThreshold ?? 3);
   const [failureThreshold, setFailureThreshold] = useState(experiment.decisionRule?.failureThreshold ?? 0);
   const [minimumSampleSize, setMinimumSampleSize] = useState(experiment.decisionRule?.minimumSampleSize ?? 10);

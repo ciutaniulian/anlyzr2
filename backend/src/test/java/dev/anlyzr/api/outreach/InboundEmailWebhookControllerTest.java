@@ -6,8 +6,12 @@ import dev.anlyzr.domain.campaign.Campaign;
 import dev.anlyzr.domain.campaign.CampaignRepository;
 import dev.anlyzr.domain.outreach.DeliveryLog;
 import dev.anlyzr.domain.outreach.DeliveryLogRepository;
+import dev.anlyzr.domain.outreach.EmailSuppression;
+import dev.anlyzr.domain.outreach.EmailSuppressionRepository;
 import dev.anlyzr.domain.outreach.OutreachMessage;
 import dev.anlyzr.domain.outreach.OutreachMessageRepository;
+import dev.anlyzr.domain.prospect.Prospect;
+import dev.anlyzr.domain.prospect.ProspectRepository;
 import dev.anlyzr.domain.reply.InboundReplyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,10 +35,12 @@ class InboundEmailWebhookControllerTest {
     @Mock OutreachMessageRepository messages;
     @Mock InboundReplyRepository receipts;
     @Mock ProjectService projects;
+    @Mock EmailSuppressionRepository suppressions;
+    @Mock ProspectRepository prospects;
     InboundEmailWebhookController controller;
 
     @BeforeEach void setup() {
-        controller = new InboundEmailWebhookController(config, campaigns, deliveries, messages, receipts, projects);
+        controller = new InboundEmailWebhookController(config, campaigns, deliveries, messages, receipts, projects, suppressions, prospects);
     }
 
     @Test void rejectsMissingSecret() {
@@ -76,6 +82,58 @@ class InboundEmailWebhookControllerTest {
         inbound("secret", "stranger@example.com", "Message-ID: <two>\n", "Interested");
         verifyNoInteractions(projects);
         assertThat(InboundEmailWebhookController.classify("not interested, thank you")).isEqualTo("negative");
+    }
+
+    @Test void unsubscribeReplyPopulatesSuppressionTableAndTransitionsProspect() throws Exception {
+        when(config.isOutreachInboundWebhookEnabled()).thenReturn(true);
+        when(config.getOutreachInboundWebhookSecret()).thenReturn("secret");
+        when(config.getOutreachReplyDomain()).thenReturn("replies.example.com");
+        Campaign campaign = new Campaign(); campaign.setId("camp-1"); campaign.setProjectId("proj-1");
+        when(campaigns.findById("camp-1")).thenReturn(Optional.of(campaign));
+        DeliveryLog delivery = new DeliveryLog();
+        delivery.setToEmail("buyer@example.com"); delivery.setStatus(DeliveryLog.Status.sent);
+        delivery.setOutreachMessageId("msg-1");
+        when(deliveries.findByCampaignIdOrderByCreatedAtDesc("camp-1")).thenReturn(List.of(delivery));
+        OutreachMessage message = new OutreachMessage();
+        message.setProjectId("proj-1"); message.setCampaignId("camp-1"); message.setProspectId("pros-1");
+        when(messages.findById("msg-1")).thenReturn(Optional.of(message));
+        Prospect prospect = new Prospect();
+        prospect.setId("pros-1"); prospect.setRecipientEmail("buyer@example.com"); prospect.setState("contacted");
+        when(prospects.findByRecipientEmailIgnoreCase("buyer@example.com")).thenReturn(List.of(prospect));
+        when(suppressions.findByEmail("buyer@example.com")).thenReturn(Optional.empty());
+
+        inbound("secret", "Buyer <BUYER@example.com>", "Message-ID: <unsub-1>\n", "Please unsubscribe and remove me from your list");
+
+        verify(suppressions).saveAndFlush(argThat(s ->
+                "buyer@example.com".equals(s.getEmail()) && "unsubscribed".equals(s.getReason())));
+        assertThat(prospect.getState()).isEqualTo("not_interested");
+        verify(prospects).save(prospect);
+    }
+
+    @Test void inboundBounceNotificationSuppressesRecipientAndMarksDeliveryBounced() throws Exception {
+        when(config.isOutreachInboundWebhookEnabled()).thenReturn(true);
+        when(config.getOutreachInboundWebhookSecret()).thenReturn("secret");
+        when(config.getOutreachReplyDomain()).thenReturn("replies.example.com");
+        Campaign campaign = new Campaign(); campaign.setId("camp-1"); campaign.setProjectId("proj-1");
+        when(campaigns.findById("camp-1")).thenReturn(Optional.of(campaign));
+        DeliveryLog delivery = new DeliveryLog();
+        delivery.setToEmail("bounced.user@example.com"); delivery.setStatus(DeliveryLog.Status.sent);
+        delivery.setOutreachMessageId("msg-1");
+        when(deliveries.findByCampaignIdOrderByCreatedAtDesc("camp-1")).thenReturn(List.of(delivery));
+        Prospect prospect = new Prospect();
+        prospect.setId("pros-1"); prospect.setRecipientEmail("bounced.user@example.com"); prospect.setState("contacted");
+        when(prospects.findByRecipientEmailIgnoreCase("bounced.user@example.com")).thenReturn(List.of(prospect));
+        when(suppressions.findByEmail("bounced.user@example.com")).thenReturn(Optional.empty());
+
+        inbound("secret", "MAILER-DAEMON@mail.example.com", "Message-ID: <dsn-1>\n",
+                "Delivery Status Notification (Failure): 550 5.1.1 Address not found: bounced.user@example.com");
+
+        verify(suppressions).saveAndFlush(argThat(s ->
+                "bounced.user@example.com".equals(s.getEmail()) && "bounced".equals(s.getReason())));
+        assertThat(prospect.getState()).isEqualTo("bounced");
+        assertThat(delivery.getStatus()).isEqualTo(DeliveryLog.Status.bounced);
+        verify(deliveries).save(delivery);
+        verifyNoInteractions(projects);
     }
 
     private org.springframework.http.ResponseEntity<Void> inbound(String key, String from, String headers, String text) throws Exception {

@@ -64,6 +64,8 @@ public class CustomDomainService {
     private final Environment environment;
     private final OperationalAuditService audit;
     private final TeamAccessService teamAccess;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactions;
 
     @org.springframework.beans.factory.annotation.Autowired
     public CustomDomainService(
@@ -153,10 +155,7 @@ public class CustomDomainService {
 
     public boolean isSystemHost(String host) {
         if (host == null) return true;
-        String clean = host.trim().toLowerCase(Locale.ROOT);
-        if (clean.contains(":")) {
-            clean = clean.substring(0, clean.indexOf(':'));
-        }
+        String clean = normalizeHostHeader(host);
         String appBaseUrl = environment.getProperty("APP_BASE_URL", "");
         String appHost = "";
         if (!appBaseUrl.isBlank()) {
@@ -176,8 +175,18 @@ public class CustomDomainService {
     public String normalizeHostHeader(String hostHeader) {
         if (hostHeader == null) return "";
         String host = hostHeader.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[")) {
+            int closeBracket = host.indexOf(']');
+            if (closeBracket > 1 && (closeBracket == host.length() - 1 || host.charAt(closeBracket + 1) == ':')) {
+                return host.substring(1, closeBracket);
+            }
+            return host;
+        }
         int colon = host.indexOf(':');
-        return colon != -1 ? host.substring(0, colon) : host;
+        if (colon != -1 && colon == host.lastIndexOf(':')) {
+            return host.substring(0, colon);
+        }
+        return host;
     }
 
     private boolean isDomainsEnabled() {
@@ -254,7 +263,7 @@ public class CustomDomainService {
         recordAudit(userId, projectId, "CUSTOM_DOMAIN_DISCONNECTED", domain.getId());
     }
 
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public VerifyDomainResponse verifyDomain(String userId, String projectId, String domainId) {
         if (!isDomainsEnabled()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Custom domains are disabled in this environment.");
@@ -268,8 +277,15 @@ public class CustomDomainService {
         }
 
         boolean verified = dnsVerificationService.verify(domain);
-        customDomainRepository.save(domain);
-        recordAudit(userId, projectId, verified ? "CUSTOM_DOMAIN_DNS_CONFIRMED" : "CUSTOM_DOMAIN_DNS_CHECKED", domain.getId());
+        if (transactions != null) {
+            transactions.executeWithoutResult(status -> {
+                customDomainRepository.save(domain);
+                recordAudit(userId, projectId, verified ? "CUSTOM_DOMAIN_DNS_CONFIRMED" : "CUSTOM_DOMAIN_DNS_CHECKED", domain.getId());
+            });
+        } else {
+            customDomainRepository.save(domain);
+            recordAudit(userId, projectId, verified ? "CUSTOM_DOMAIN_DNS_CONFIRMED" : "CUSTOM_DOMAIN_DNS_CHECKED", domain.getId());
+        }
 
         return new VerifyDomainResponse(
                 domain.getId(),
@@ -345,10 +361,11 @@ public class CustomDomainService {
         CustomDomain customDomain = findRoutableDomain(host)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain not found"));
 
-        LandingPage page = resolvePageForDomain(customDomain);
+        LandingPage page = resolvePageForDomainForUpdate(customDomain);
         if (page == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No active landing page found");
         page.setVisitorCount(page.getVisitorCount() + 1);
         landingPageRepository.save(page);
+        projectService.syncLandingPageOutcomeToExperiments(page);
     }
 
     @Transactional
@@ -365,7 +382,7 @@ public class CustomDomainService {
         CustomDomain customDomain = findRoutableDomain(host)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain '" + host + "' not found or unverified"));
 
-        LandingPage page = resolvePageForDomain(customDomain);
+        LandingPage page = resolvePageForDomainForUpdate(customDomain);
         if (page == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No landing page found for domain " + host);
         }
@@ -377,6 +394,7 @@ public class CustomDomainService {
             page.setSignupCount(page.getSignupCount() + 1);
         }
         landingPageRepository.save(page);
+        projectService.syncLandingPageOutcomeToExperiments(page);
 
         // Record PublicCtaSubmission with custom domain attribution
         PublicCtaSubmission sub = new PublicCtaSubmission();
@@ -388,7 +406,9 @@ public class CustomDomainService {
         sub.setCustomDomain(host);
         ctaSubmissionRepository.save(sub);
 
-        projectRepository.findById(customDomain.getProjectId()).ifPresent(project -> {
+        projectRepository.findByIdForUpdate(customDomain.getProjectId())
+                .or(() -> projectRepository.findById(customDomain.getProjectId()))
+                .ifPresent(project -> {
             projectService.addTimelineEvent(
                     project.getId(),
                     "Custom domain conversion",
@@ -398,23 +418,24 @@ public class CustomDomainService {
 
             if (email != null) {
                 String sourceUrl = "https://" + host;
-                Source src = sourceRepository.findByProjectIdAndUrl(project.getId(), sourceUrl)
-                        .orElseGet(() -> {
-                            Source newSrc = new Source();
-                            newSrc.setId(IdGenerator.newId());
-                            newSrc.setProjectId(project.getId());
-                            newSrc.setTitle("Custom Domain Conversion: " + (page.getHeadline() != null ? page.getHeadline() : host));
-                            newSrc.setType("analytics_event");
-                            newSrc.setPublisher("Custom Domain (" + host + ")");
-                            newSrc.setUrl(sourceUrl);
-                            newSrc.setStatus("user_supplied");
-                            newSrc.setCapturedAt(Instant.now());
-                            return newSrc;
-                        });
-                src.setStatus("user_supplied");
-                src.setNote("Unverified public form submission via '" + req.action() + "' on custom domain " + host + "; contact details are stored separately.");
-                src.setCapturedAt(Instant.now());
-                Source savedSrc = sourceRepository.save(src);
+                Source existingSrc = sourceRepository.findByProjectIdAndUrl(project.getId(), sourceUrl).orElse(null);
+                String srcId;
+                if (existingSrc != null && existingSrc.getId() != null) {
+                    srcId = existingSrc.getId();
+                } else {
+                    Source newSrc = new Source();
+                    newSrc.setId(IdGenerator.newId());
+                    newSrc.setProjectId(project.getId());
+                    newSrc.setTitle("Custom Domain Conversion: " + (page.getHeadline() != null ? page.getHeadline() : host));
+                    newSrc.setType("analytics_event");
+                    newSrc.setPublisher("Custom Domain (" + host + ")");
+                    newSrc.setUrl(sourceUrl);
+                    newSrc.setStatus("user_supplied");
+                    newSrc.setNote("Unverified public form submission via '" + req.action() + "' on custom domain " + host + "; contact details are stored separately.");
+                    newSrc.setCapturedAt(Instant.now());
+                    Source savedSrc = sourceRepository.save(newSrc);
+                    srcId = savedSrc != null && savedSrc.getId() != null ? savedSrc.getId() : newSrc.getId();
+                }
 
                 Claim cl = new Claim();
                 cl.setId(IdGenerator.newId());
@@ -429,7 +450,7 @@ public class CustomDomainService {
                 ev.setId(IdGenerator.newId());
                 ev.setProjectId(project.getId());
                 ev.setClaimId(savedCl.getId());
-                ev.setSourceId(savedSrc.getId());
+                ev.setSourceId(srcId);
                 ev.setDimension("demand");
                 ev.setStatus("user_supplied");
                 ev.setEvidenceKind("assumption");
@@ -442,6 +463,16 @@ public class CustomDomainService {
             projectService.evaluateAndApplyVerdict(project);
             projectRepository.save(project);
         });
+    }
+
+    private LandingPage resolvePageForDomainForUpdate(CustomDomain domain) {
+        LandingPage resolved = resolvePageForDomain(domain);
+        if (resolved == null || resolved.getId() == null) {
+            return resolved;
+        }
+        return landingPageRepository.findByIdForUpdate(resolved.getId())
+                .filter(CustomDomainService::isPubliclyPublished)
+                .orElse(resolved);
     }
 
     private LandingPage resolvePageForDomain(CustomDomain domain) {

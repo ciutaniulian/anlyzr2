@@ -13,10 +13,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class HostDomainRoutingFilter extends OncePerRequestFilter {
@@ -44,7 +47,27 @@ public class HostDomainRoutingFilter extends OncePerRequestFilter {
             return;
         }
 
-        String hostHeader = request.getHeader("Host");
+        String hostHeader = null;
+        Enumeration<String> hostHeaders = request.getHeaders("Host");
+        if (hostHeaders != null) {
+            Set<String> distinctHosts = new LinkedHashSet<>();
+            while (hostHeaders.hasMoreElements()) {
+                String candidate = hostHeaders.nextElement();
+                if (candidate != null && !candidate.isBlank()) {
+                    distinctHosts.add(candidate.trim().toLowerCase(Locale.ROOT));
+                    if (hostHeader == null) {
+                        hostHeader = candidate;
+                    }
+                }
+            }
+            if (distinctHosts.size() > 1) {
+                writeUnlinkedResponse(response, String.join(", ", distinctHosts));
+                return;
+            }
+        }
+        if (hostHeader == null) {
+            hostHeader = request.getHeader("Host");
+        }
         String domain = normalizeHost(hostHeader);
 
         // 2. Bypass for system hosts or empty host
@@ -56,13 +79,7 @@ public class HostDomainRoutingFilter extends OncePerRequestFilter {
         // 3. Custom Domain Lookup - must be verified
         Optional<CustomDomain> domainOpt = customDomainService.findRoutableDomain(domain);
         if (domainOpt.isEmpty()) {
-            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("error", "Domain is not connected to an active Anlyzr landing page");
-            payload.put("domain", domain);
-            payload.put("status", "unlinked");
-            response.getWriter().write(objectMapper.writeValueAsString(payload));
+            writeUnlinkedResponse(response, domain);
             return;
         }
 
@@ -89,11 +106,31 @@ public class HostDomainRoutingFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private void writeUnlinkedResponse(HttpServletResponse response, String domain) throws IOException {
+        response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("error", "Domain is not connected to an active Anlyzr landing page");
+        payload.put("domain", domain);
+        payload.put("status", "unlinked");
+        response.getWriter().write(objectMapper.writeValueAsString(payload));
+    }
+
     private String normalizeHost(String rawHost) {
         if (rawHost == null) return "";
         String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[")) {
+            int closeBracket = host.indexOf(']');
+            if (closeBracket > 1 && (closeBracket == host.length() - 1 || host.charAt(closeBracket + 1) == ':')) {
+                return host.substring(1, closeBracket);
+            }
+            return host;
+        }
         int colonIdx = host.indexOf(':');
-        return colonIdx != -1 ? host.substring(0, colonIdx) : host;
+        if (colonIdx != -1 && colonIdx == host.lastIndexOf(':')) {
+            return host.substring(0, colonIdx);
+        }
+        return host;
     }
 
 }

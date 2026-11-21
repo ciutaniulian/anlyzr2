@@ -412,37 +412,52 @@ public class ValidationBoardService {
             claimIds.put(x.key(), c.getId());
         }
 
-        Set<String> seenEvidenceSummaries = evidence.findByProjectId(run.getProjectId()).stream()
-                .map(e -> normalizeText(e.getSummary()))
-                .filter(s -> !s.isBlank())
-                .collect(Collectors.toCollection(HashSet::new));
-        for (EvidenceInput x : list(result.evidence())) {
-            String norm = normalizeText(x.summary());
-            if (norm.isBlank() || seenEvidenceSummaries.contains(norm)) continue;
-            seenEvidenceSummaries.add(norm);
-
-            Evidence e = new Evidence();
-            e.setProjectId(run.getProjectId());
-            e.setClaimId(claimIds.get(x.claimKey()));
-            e.setSummary(x.summary());
-            e.setDimension(x.dimension());
-            e.setStrength(x.strength());
-            if (x.sourceUrl() == null || x.sourceUrl().isBlank()) {
-                e.setStatus("candidate");
+        List<EvidenceInput> evidenceInputs = list(result.evidence());
+        if (!evidenceInputs.isEmpty()) {
+            Set<String> seenEvidenceSummaries = new HashSet<>();
+            List<String> existingSummaries = evidence.findSummariesByProjectId(run.getProjectId());
+            if (existingSummaries != null && !existingSummaries.isEmpty()) {
+                for (String s : existingSummaries) {
+                    String norm = normalizeText(s);
+                    if (!norm.isBlank()) seenEvidenceSummaries.add(norm);
+                }
             } else {
-                Source source = sources.findByProjectIdAndUrl(run.getProjectId(), x.sourceUrl()).orElseGet(() -> {
-                    Source created = new Source();
-                    created.setProjectId(run.getProjectId());
-                    created.setUrl(x.sourceUrl());
-                    created.setTitle(x.sourceTitle() == null || x.sourceTitle().isBlank() ? x.sourceUrl() : x.sourceTitle());
-                    created.setType(x.sourceType() == null || x.sourceType().isBlank() ? "web" : x.sourceType());
-                    created.setStatus("discovered");
-                    return sources.save(created);
-                });
-                e.setSourceId(source.getId());
-                e.setStatus("discovered");
+                List<Evidence> existingEntities = evidence.findByProjectId(run.getProjectId());
+                if (existingEntities != null) {
+                    for (Evidence e : existingEntities) {
+                        String norm = normalizeText(e.getSummary());
+                        if (!norm.isBlank()) seenEvidenceSummaries.add(norm);
+                    }
+                }
             }
-            evidence.save(e);
+            for (EvidenceInput x : evidenceInputs) {
+                String norm = normalizeText(x.summary());
+                if (norm.isBlank() || seenEvidenceSummaries.contains(norm)) continue;
+                seenEvidenceSummaries.add(norm);
+
+                Evidence e = new Evidence();
+                e.setProjectId(run.getProjectId());
+                e.setClaimId(claimIds.get(x.claimKey()));
+                e.setSummary(x.summary());
+                e.setDimension(x.dimension());
+                e.setStrength(x.strength());
+                if (x.sourceUrl() == null || x.sourceUrl().isBlank()) {
+                    e.setStatus("candidate");
+                } else {
+                    Source source = sources.findByProjectIdAndUrl(run.getProjectId(), x.sourceUrl()).orElseGet(() -> {
+                        Source created = new Source();
+                        created.setProjectId(run.getProjectId());
+                        created.setUrl(x.sourceUrl());
+                        created.setTitle(x.sourceTitle() == null || x.sourceTitle().isBlank() ? x.sourceUrl() : x.sourceTitle());
+                        created.setType(x.sourceType() == null || x.sourceType().isBlank() ? "web" : x.sourceType());
+                        created.setStatus("discovered");
+                        return sources.save(created);
+                    });
+                    e.setSourceId(source.getId());
+                    e.setStatus("discovered");
+                }
+                evidence.save(e);
+            }
         }
 
         for (ArgumentInput x : list(result.arguments())) {
@@ -456,31 +471,62 @@ public class ValidationBoardService {
             arguments.save(a);
         }
 
-        Set<String> seenHypotheses = hypotheses.findByProjectIdOrderByCreatedAtAsc(run.getProjectId()).stream()
-                .map(h -> normalizeText(h.getStatement()))
-                .filter(s -> !s.isBlank())
-                .collect(Collectors.toCollection(HashSet::new));
-        for (String x : list(result.criticalAssumptions())) {
-            String norm = normalizeText(x);
-            if (norm.isBlank() || seenHypotheses.contains(norm)) continue;
-            seenHypotheses.add(norm);
+        List<String> criticalAssumptions = list(result.criticalAssumptions());
+        if (!criticalAssumptions.isEmpty()) {
+            Set<String> seenHypotheses = new HashSet<>();
+            List<String> existingStatements = hypotheses.findStatementsByProjectId(run.getProjectId());
+            if (existingStatements != null && !existingStatements.isEmpty()) {
+                for (String s : existingStatements) {
+                    String norm = normalizeText(s);
+                    if (!norm.isBlank()) seenHypotheses.add(norm);
+                }
+            } else {
+                List<Hypothesis> existingHypEntities = hypotheses.findByProjectIdOrderByCreatedAtAsc(run.getProjectId());
+                if (existingHypEntities != null) {
+                    for (Hypothesis h : existingHypEntities) {
+                        String norm = normalizeText(h.getStatement());
+                        if (!norm.isBlank()) seenHypotheses.add(norm);
+                    }
+                }
+            }
+            for (String x : criticalAssumptions) {
+                String norm = normalizeText(x);
+                if (norm.isBlank() || seenHypotheses.contains(norm)) continue;
+                seenHypotheses.add(norm);
 
-            Hypothesis h = new Hypothesis();
-            h.setProjectId(run.getProjectId());
-            h.setCategory("risk");
-            h.setStatement(x);
-            h.setUnresolvedQuestion("What real-world evidence would invalidate this?");
-            h.setStatus("untested");
-            hypotheses.save(h);
+                Hypothesis h = new Hypothesis();
+                h.setProjectId(run.getProjectId());
+                h.setCategory("risk");
+                h.setStatement(x);
+                h.setUnresolvedQuestion("What real-world evidence would invalidate this?");
+                h.setStatus("untested");
+                hypotheses.save(h);
+            }
         }
 
-        if ("experiment_designer".equals(task.getRole())) {
-            Set<String> seenExperiments = experiments.findByProjectIdOrderByCreatedAtDesc(run.getProjectId()).stream()
-                    .map(ex -> normalizeText(ex.getMethod()) + "::" + normalizeText(ex.getHypothesis()))
-                    .filter(s -> !"::".equals(s))
-                    .collect(Collectors.toCollection(HashSet::new));
+        List<ExperimentInput> experimentInputs = list(result.experiments());
+        if ("experiment_designer".equals(task.getRole()) && !experimentInputs.isEmpty()) {
+            Set<String> seenExperiments = new HashSet<>();
+            List<Object[]> existingMethodHypRows = experiments.findMethodAndHypothesisByProjectId(run.getProjectId());
+            if (existingMethodHypRows != null && !existingMethodHypRows.isEmpty()) {
+                for (Object[] row : existingMethodHypRows) {
+                    if (row != null && row.length >= 2) {
+                        String key = normalizeText(row[0] == null ? null : row[0].toString()) + "::"
+                                + normalizeText(row[1] == null ? null : row[1].toString());
+                        if (!"::".equals(key)) seenExperiments.add(key);
+                    }
+                }
+            } else {
+                List<Experiment> existingExpEntities = experiments.findByProjectIdOrderByCreatedAtDesc(run.getProjectId());
+                if (existingExpEntities != null) {
+                    for (Experiment ex : existingExpEntities) {
+                        String key = normalizeText(ex.getMethod()) + "::" + normalizeText(ex.getHypothesis());
+                        if (!"::".equals(key)) seenExperiments.add(key);
+                    }
+                }
+            }
             int savedExperiments = 0;
-            for (ExperimentInput x : list(result.experiments())) {
+            for (ExperimentInput x : experimentInputs) {
                 if (savedExperiments >= 10) break;
                 String normMethod = normalizeText(x.method());
                 String normHypothesis = normalizeText(x.hypothesis());

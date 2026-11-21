@@ -1,8 +1,14 @@
 package dev.anlyzr.controlplane;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** DB-backed worker; its durable claim lease makes duplicate queue deliveries harmless. */
 @Component
@@ -11,6 +17,11 @@ public class ValidationBoardWorker {
     private final ValidationBoardService board;
     private final BoardTaskProvider provider;
     private final BoardTaskCompletionService completion;
+    private final AtomicBoolean sweepInFlight = new AtomicBoolean(false);
+
+    @Autowired(required = false)
+    @Qualifier("boardWorkerExecutor")
+    private Executor boardWorkerExecutor;
 
     @org.springframework.beans.factory.annotation.Value("${anlyzr.board.worker.concurrency:${ANLYZR_AI_MAX_CONCURRENT_CALLS:2}}")
     private int maxConcurrency = 2;
@@ -19,11 +30,15 @@ public class ValidationBoardWorker {
         this.maxConcurrency = Math.max(1, maxConcurrency);
     }
 
+    void setBoardWorkerExecutor(Executor boardWorkerExecutor) {
+        this.boardWorkerExecutor = boardWorkerExecutor;
+    }
+
     public ValidationBoardWorker(ValidationBoardService board, BoardTaskProvider provider, BoardUsageLedger ledger) {
         this(board, provider, new BoardTaskCompletionService(board, ledger));
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ValidationBoardWorker(ValidationBoardService board, BoardTaskProvider provider, BoardTaskCompletionService completion) {
         this.board = board;
         this.provider = provider;
@@ -33,7 +48,20 @@ public class ValidationBoardWorker {
     @Scheduled(fixedDelayString = "${anlyzr.board.worker.poll-ms:5000}")
     public void poll() {
         board.recoverExpiredLeases();
-        processAvailable();
+        if (boardWorkerExecutor == null) {
+            processAvailable();
+            return;
+        }
+        if (!sweepInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            try {
+                processAvailable();
+            } finally {
+                sweepInFlight.set(false);
+            }
+        }, boardWorkerExecutor);
     }
 
     /**

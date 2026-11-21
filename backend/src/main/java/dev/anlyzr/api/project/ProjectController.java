@@ -4,6 +4,7 @@ import dev.anlyzr.api.outreach.CampaignDispatcherService;
 import dev.anlyzr.api.project.ProjectDtos.*;
 import dev.anlyzr.security.AuthenticatedUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -36,15 +37,20 @@ public class ProjectController {
     @GetMapping
     public ResponseEntity<List<BusinessProjectDto>> listProjects(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestParam(name = "includeArchived", defaultValue = "false") boolean includeArchived
+            @RequestParam(name = "includeArchived", defaultValue = "false") boolean includeArchived,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size
     ) {
-        return ResponseEntity.ok(projectService.listProjects(user.userId(), includeArchived));
+        if (page == null && size == null) {
+            return ResponseEntity.ok(projectService.listProjects(user.userId(), includeArchived));
+        }
+        return ResponseEntity.ok(projectService.listProjects(user.userId(), includeArchived, page, size));
     }
 
     @PostMapping
     public ResponseEntity<BusinessProjectDto> createProject(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @RequestBody ProjectDraftReq draft
+            @Valid @RequestBody ProjectDraftReq draft
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createProject(user.userId(), draft));
     }
@@ -61,7 +67,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> startAutonomousValidation(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody StartAutonomousReq req
+            @Valid @RequestBody StartAutonomousReq req
     ) {
         autonomousValidationService.start(user.userId(), id, req.goal(), req.maxIterations(), req.constraints());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(projectService.getProject(user.userId(), id));
@@ -71,7 +77,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> createMarketingIteration(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody CreateMarketingIterationReq req
+            @Valid @RequestBody CreateMarketingIterationReq req
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createMarketingIteration(user.userId(), id, req));
     }
@@ -86,7 +92,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> updateProject(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody UpdateProjectReq req
+            @Valid @RequestBody UpdateProjectReq req
     ) {
         return ResponseEntity.ok(projectService.updateProject(user.userId(), id, req));
     }
@@ -121,7 +127,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> createHypothesis(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody CreateHypothesisReq req
+            @Valid @RequestBody CreateHypothesisReq req
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createHypothesis(user.userId(), id, req));
     }
@@ -131,7 +137,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("hypId") String hypId,
-            @RequestBody UpdateHypothesisReq req
+            @Valid @RequestBody UpdateHypothesisReq req
     ) {
         return ResponseEntity.ok(projectService.updateHypothesis(user.userId(), id, hypId, req));
     }
@@ -150,9 +156,9 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("hypId") String hypId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateStatusReq body
     ) {
-        return ResponseEntity.ok(projectService.updateHypothesisStatus(user.userId(), id, hypId, body.get("status")));
+        return ResponseEntity.ok(projectService.updateHypothesisStatus(user.userId(), id, hypId, body.status()));
     }
 
     // Decision
@@ -160,7 +166,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> recordDecision(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody RecordDecisionReq req
+            @Valid @RequestBody RecordDecisionReq req
     ) {
         return ResponseEntity.ok(projectService.recordDecision(user.userId(), id, req));
     }
@@ -170,7 +176,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> runResearch(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody(required = false) dev.anlyzr.api.project.dto.ResearchRequestDto req
+            @Valid @RequestBody(required = false) dev.anlyzr.api.project.dto.ResearchRequestDto req
     ) {
         return ResponseEntity.ok(projectService.runResearch(user.userId(), id, req));
     }
@@ -179,7 +185,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> addEvidence(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody AddEvidenceReq req
+            @Valid @RequestBody AddEvidenceReq req
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.addEvidence(user.userId(), id, req));
     }
@@ -189,9 +195,9 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("evId") String evId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody AttachEvidenceReq body
     ) {
-        return ResponseEntity.ok(projectService.attachEvidenceToHypothesis(user.userId(), id, body.get("hypothesisId"), evId, body.get("relationship")));
+        return ResponseEntity.ok(projectService.attachEvidenceToHypothesis(user.userId(), id, body.hypothesisId(), evId, body.relationship()));
     }
 
     // Experiments
@@ -199,7 +205,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> createExperiment(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody CreateExperimentReq req
+            @Valid @RequestBody CreateExperimentReq req
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createExperiment(user.userId(), id, req));
     }
@@ -209,7 +215,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("expId") String expId,
-            @RequestBody UpdateExperimentReq req
+            @Valid @RequestBody UpdateExperimentReq req
     ) {
         return ResponseEntity.ok(projectService.updateExperiment(user.userId(), id, expId, req));
     }
@@ -219,9 +225,9 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("expId") String expId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateStatusReq body
     ) {
-        return ResponseEntity.ok(projectService.updateExperimentStatus(user.userId(), id, expId, body.get("status")));
+        return ResponseEntity.ok(projectService.updateExperimentStatus(user.userId(), id, expId, body.status()));
     }
 
     @PostMapping("/{id}/experiments/{expId}/duplicate")
@@ -238,7 +244,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("expId") String expId,
-            @RequestBody RecordExperimentReq req
+            @Valid @RequestBody RecordExperimentReq req
     ) {
         return ResponseEntity.ok(projectService.recordExperimentResult(user.userId(), id, expId, req));
     }
@@ -248,7 +254,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> createBranch(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody CreateBranchReq req
+            @Valid @RequestBody CreateBranchReq req
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createBranch(user.userId(), id, req));
     }
@@ -258,7 +264,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("bId") String bId,
-            @RequestBody UpdateBranchReq req
+            @Valid @RequestBody UpdateBranchReq req
     ) {
         return ResponseEntity.ok(projectService.updateBranch(user.userId(), id, bId, req));
     }
@@ -268,9 +274,9 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("bId") String bId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateStatusReq body
     ) {
-        return ResponseEntity.ok(projectService.updateBranchStatus(user.userId(), id, bId, body.get("status")));
+        return ResponseEntity.ok(projectService.updateBranchStatus(user.userId(), id, bId, body.status()));
     }
 
     @PostMapping("/{id}/branches/{bId}/promote")
@@ -278,7 +284,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("bId") String bId,
-            @RequestBody PromoteBranchReq body
+            @Valid @RequestBody PromoteBranchReq body
     ) {
         return ResponseEntity.ok(projectService.promoteBranch(user.userId(), id, bId, body));
     }
@@ -297,7 +303,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> createProspect(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody CreateProspectReq req
+            @Valid @RequestBody CreateProspectReq req
     ) {
         projectOutreachService.createProspect(user.userId(), id, req);
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.getProject(user.userId(), id));
@@ -317,25 +323,26 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("pId") String pId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateProspectReq body
     ) {
-        return ResponseEntity.ok(projectService.updateProspectState(user.userId(), id, pId, body.get("state"), body.get("verificationState"), body.get("recipientEmail")));
+        return ResponseEntity.ok(projectService.updateProspectState(user.userId(), id, pId, body.state(), body.verificationState(), body.recipientEmail()));
     }
 
     @PostMapping("/{id}/prospects/bulk")
     public ResponseEntity<BusinessProjectDto> bulkUpdateProspects(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody BulkUpdateProspectsReq req
+            @Valid @RequestBody BulkUpdateProspectsReq req
     ) {
-        return ResponseEntity.ok(projectService.bulkUpdateProspects(user.userId(), id, req));
+        projectOutreachService.bulkUpdateProspects(user.userId(), id, req);
+        return ResponseEntity.ok(projectService.getProject(user.userId(), id));
     }
 
     @PostMapping("/{id}/outreach-messages")
     public ResponseEntity<BusinessProjectDto> saveOutreachMessage(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody SaveOutreachMessageReq req
+            @Valid @RequestBody SaveOutreachMessageReq req
     ) {
         return ResponseEntity.ok(projectService.saveOutreachMessage(user.userId(), id, req));
     }
@@ -345,7 +352,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("pId") String pId,
-            @RequestBody(required = false) DraftOutreachMessageReq req
+            @Valid @RequestBody(required = false) DraftOutreachMessageReq req
     ) {
         return ResponseEntity.ok(projectService.draftOutreachMessage(user.userId(), id, pId, req));
     }
@@ -355,32 +362,33 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("msgId") String msgId,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateOutreachMessageStateReq body
     ) {
-        return ResponseEntity.ok(projectService.updateOutreachMessageState(user.userId(), id, msgId, body.get("reviewState")));
+        return ResponseEntity.ok(projectService.updateOutreachMessageState(user.userId(), id, msgId, body.reviewState()));
     }
 
     @PostMapping("/{id}/campaigns")
     public ResponseEntity<BusinessProjectDto> createCampaign(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody(required = false) CreateCampaignReq req
+            @Valid @RequestBody(required = false) CreateCampaignReq req
     ) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.createCampaign(user.userId(), id, req));
+        projectOutreachService.createCampaign(user.userId(), id, req);
+        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.getProject(user.userId(), id));
     }
 
     public record CreateCampaignReq(
-            String name,
-            String target,
-            String painHypothesis,
-            String valueProp,
-            String ask,
-            String tone
+            @Size(max = 500) String name,
+            @Size(max = 500) String target,
+            @Size(max = 2000) String painHypothesis,
+            @Size(max = 2000) String valueProp,
+            @Size(max = 1000) String ask,
+            @Size(max = 50) String tone
     ) {}
 
     public record DraftOutreachMessageReq(
-            String tone,
-            String campaignId
+            @Size(max = 50) String tone,
+            @Size(max = 64) String campaignId
     ) {}
 
     public record DraftOutreachMessageRes(
@@ -394,7 +402,8 @@ public class ProjectController {
             @PathVariable("id") String id,
             @PathVariable("cId") String cId
     ) {
-        return ResponseEntity.ok(projectService.approveCampaign(user.userId(), id, cId));
+        projectOutreachService.approveCampaign(user.userId(), id, cId);
+        return ResponseEntity.ok(projectService.getProject(user.userId(), id));
     }
 
     @PostMapping("/{id}/campaigns/{cId}/replies")
@@ -402,7 +411,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("cId") String cId,
-            @RequestBody RecordRepliesReq req
+            @Valid @RequestBody RecordRepliesReq req
     ) {
         return ResponseEntity.ok(projectService.recordCampaignReplies(user.userId(), id, cId, req.replies()));
     }
@@ -423,10 +432,13 @@ public class ProjectController {
     public ResponseEntity<List<DeliveryLogDto>> getCampaignDeliveryStatus(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @PathVariable("cId") String cId
+            @PathVariable("cId") String cId,
+            @RequestParam(name = "limit", required = false) Integer limit
     ) {
         projectService.assertProjectPermission(user.userId(), id, dev.anlyzr.api.team.TeamPermission.PROJECT_READ);
-        List<dev.anlyzr.domain.outreach.DeliveryLog> logs = campaignDispatcherService.getDeliveryStatus(id, cId);
+        List<dev.anlyzr.domain.outreach.DeliveryLog> logs = limit == null
+                ? campaignDispatcherService.getDeliveryStatus(id, cId)
+                : campaignDispatcherService.getDeliveryStatus(id, cId, limit);
         List<DeliveryLogDto> dtos = logs.stream().map(dl -> new DeliveryLogDto(
                 dl.getId(),
                 dl.getOutreachMessageId(),
@@ -476,7 +488,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("pageId") String pageId,
-            @RequestBody LandingPageDto updates
+            @Valid @RequestBody LandingPageDto updates
     ) {
         return ResponseEntity.ok(projectService.updateLandingPage(user.userId(), id, pageId, updates));
     }
@@ -503,9 +515,13 @@ public class ProjectController {
     public ResponseEntity<List<PublicCtaSubmissionDto>> getLandingPageSubmissions(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @PathVariable("pageId") String pageId
+            @PathVariable("pageId") String pageId,
+            @RequestParam(name = "limit", required = false) Integer limit
     ) {
-        return ResponseEntity.ok(projectService.getLandingPageSubmissions(user.userId(), id, pageId));
+        if (limit == null) {
+            return ResponseEntity.ok(projectService.getLandingPageSubmissions(user.userId(), id, pageId));
+        }
+        return ResponseEntity.ok(projectService.getLandingPageSubmissions(user.userId(), id, pageId, limit));
     }
 
     @PostMapping("/{id}/landing-pages/{pageId}/metrics")
@@ -513,7 +529,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
             @PathVariable("pageId") String pageId,
-            @RequestBody LandingMetricsReq req
+            @Valid @RequestBody LandingMetricsReq req
     ) {
         return ResponseEntity.ok(projectService.recordLandingPageMetrics(user.userId(), id, pageId, req));
     }
@@ -523,7 +539,7 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> updateIcp(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody IcpProfileDto updates
+            @Valid @RequestBody IcpProfileDto updates
     ) {
         return ResponseEntity.ok(projectService.updateIcp(user.userId(), id, updates));
     }
@@ -532,9 +548,9 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> updateCategory(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody Map<String, String> body
+            @Valid @RequestBody UpdateCategoryReq body
     ) {
-        return ResponseEntity.ok(projectService.updateValidationCategory(user.userId(), id, body.get("category")));
+        return ResponseEntity.ok(projectService.updateValidationCategory(user.userId(), id, body.category()));
     }
 
     // Metrics
@@ -542,9 +558,18 @@ public class ProjectController {
     public ResponseEntity<BusinessProjectDto> recordMetric(
             @AuthenticationPrincipal AuthenticatedUser user,
             @PathVariable("id") String id,
-            @RequestBody RecordMetricReq req
+            @Valid @RequestBody RecordMetricReq req
     ) {
         return ResponseEntity.ok(projectService.recordMetric(user.userId(), id, req));
+    }
+
+    @DeleteMapping("/{id}/metrics")
+    public ResponseEntity<BusinessProjectDto> deleteMetricByParam(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable("id") String id,
+            @RequestParam("label") String label
+    ) {
+        return ResponseEntity.ok(projectService.deleteMetric(user.userId(), id, label));
     }
 
     @DeleteMapping("/{id}/metrics/{label}")

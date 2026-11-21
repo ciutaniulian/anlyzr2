@@ -39,6 +39,7 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
 
     private final ObjectMapper json;
     private final BedrockRuntimeClient bedrockClient;
+    private final boolean ownsBedrockClient;
 
     @Value("${anlyzr.board.bedrock.model:eu.amazon.nova-lite-v1:0}")
     private String model = "eu.amazon.nova-lite-v1:0";
@@ -72,16 +73,29 @@ public class BedrockBoardTaskProvider implements BoardTaskProvider {
         this(json, BedrockRuntimeClient.builder()
                 .region(Region.of(region))
                 .credentialsProvider(DefaultCredentialsProvider.create())
-                .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(120))
-                        .retryPolicy(RetryPolicy.builder(software.amazon.awssdk.core.retry.RetryMode.ADAPTIVE).numRetries(2).build()))
-                .build());
+                .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(90))
+                        .apiCallAttemptTimeout(Duration.ofSeconds(45))
+                        .retryPolicy(RetryPolicy.builder(software.amazon.awssdk.core.retry.RetryMode.ADAPTIVE).numRetries(1).build()))
+                .build(), true);
         this.region = region;
     }
 
     // Testing / custom client constructor
     public BedrockBoardTaskProvider(ObjectMapper json, BedrockRuntimeClient bedrockClient) {
+        this(json, bedrockClient, false);
+    }
+
+    private BedrockBoardTaskProvider(ObjectMapper json, BedrockRuntimeClient bedrockClient, boolean ownsBedrockClient) {
         this.json = json;
         this.bedrockClient = bedrockClient;
+        this.ownsBedrockClient = ownsBedrockClient;
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void close() {
+        if (ownsBedrockClient && bedrockClient != null) {
+            bedrockClient.close();
+        }
     }
 
     public void setModel(String model) {

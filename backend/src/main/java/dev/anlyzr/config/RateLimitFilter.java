@@ -16,6 +16,7 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 
@@ -53,6 +54,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Value("${anlyzr.board.rate-limit.max-starts:${ANLYZR_BOARD_RATE_LIMIT_PER_MINUTE:3}}")
     private int maxBoardStartRequests = 3;
+
+    @Value("${anlyzr.auth.rate-limit.max-requests:${ANLYZR_AUTH_RATE_LIMIT_PER_MINUTE:10}}")
+    private int maxAuthRequests = 10;
 
     private volatile List<ProxyRange> trustedProxies = List.of();
 
@@ -132,6 +136,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (isAuthRequest(request)) {
+            SharedRateLimiter.Decision auth = sharedLimiter.consume("auth:" + ip, maxAuthRequests);
+            if (!auth.allowed()) {
+                reject(response, auth.retryAfterSeconds());
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         SharedRateLimiter.Decision general = sharedLimiter.consume("general:" + ip, maxRequests);
         if (!general.allowed()) {
             reject(response, general.retryAfterSeconds());
@@ -162,9 +176,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         .contains(request.getRequestURI());
     }
 
+    private boolean isAuthRequest(HttpServletRequest request) {
+        return Set.of(
+                "/api/auth/login",
+                "/api/auth/register",
+                "/api/auth/forgot-password",
+                "/api/auth/reset-password",
+                "/api/auth/refresh",
+                "/api/auth/oauth"
+        ).contains(request.getRequestURI());
+    }
+
     private boolean isResearchRequest(HttpServletRequest request) {
         return "POST".equalsIgnoreCase(request.getMethod())
-                && request.getRequestURI().matches("^/api/projects/[^/]+/research$");
+                && request.getRequestURI().matches("^/api/projects/[^/]+/(research|prospects/discover|prospects/[^/]+/draft-message|reply-synthesis)$");
     }
 
     private boolean isBoardStartRequest(HttpServletRequest request) {
@@ -185,21 +210,33 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private String resolveClientIp(HttpServletRequest request) {
         String remoteAddr = request.getRemoteAddr();
         InetAddress peer = parseIp(remoteAddr);
-        if (peer == null || !isTrusted(peer)) return remoteAddr;
+        if (peer == null) return remoteAddr;
+        String canonicalPeer = peer.getHostAddress();
+        if (!isTrusted(peer)) return canonicalPeer;
 
         // Only configured reverse proxies may supply the originating client IP.
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            String[] hops = xff.split(",", -1);
-            for (int i = hops.length - 1; i >= 0; i--) {
-                String hop = hops[i].trim();
+        List<String> hops = new ArrayList<>();
+        Enumeration<String> headerValues = request.getHeaders("X-Forwarded-For");
+        if (headerValues != null) {
+            while (headerValues.hasMoreElements()) {
+                String headerValue = headerValues.nextElement();
+                if (headerValue != null) {
+                    for (String hop : headerValue.split(",", -1)) {
+                        hops.add(hop.trim());
+                    }
+                }
+            }
+        }
+        if (!hops.isEmpty()) {
+            for (int i = hops.size() - 1; i >= 0; i--) {
+                String hop = hops.get(i);
                 InetAddress address = parseIp(hop);
-                // An invalid hop cannot be used as a bucket key or skipped toward a spoofed value.
-                if (address == null) return remoteAddr;
+                // An invalid or blank hop cannot be used as a bucket key or skipped toward a spoofed value.
+                if (address == null) return canonicalPeer;
                 if (!isTrusted(address)) return address.getHostAddress();
             }
         }
-        return remoteAddr;
+        return canonicalPeer;
     }
 
     private boolean isTrusted(InetAddress address) {

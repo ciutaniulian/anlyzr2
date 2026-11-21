@@ -52,6 +52,14 @@ export interface IValidationBoardService {
   getRunSnapshot(projectId: string, runId: string): Promise<BoardSnapshot>;
 }
 
+function normalizeBoardSnapshot(res: Partial<BoardSnapshot> | null | undefined): BoardSnapshot {
+  return {
+    tasks: Array.isArray(res?.tasks) ? res.tasks : [],
+    artifacts: Array.isArray(res?.artifacts) ? res.artifacts : [],
+    arguments: Array.isArray(res?.arguments) ? res.arguments : [],
+  };
+}
+
 export class HttpValidationBoardService implements IValidationBoardService {
   async startRun(
     projectId: string,
@@ -69,8 +77,8 @@ export class HttpValidationBoardService implements IValidationBoardService {
   async getLatestRun(projectId: string): Promise<BoardSnapshot | null> {
     try {
       const res = await httpFetch<BoardSnapshot>(`/api/projects/${projectId}/validation-board-runs/latest`);
-      if (!res || !res.tasks) return null;
-      return res;
+      if (!res || !Array.isArray(res.tasks)) return null;
+      return normalizeBoardSnapshot(res);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("404") || msg.includes("not found") || msg.includes("Not Found")) {
@@ -82,7 +90,8 @@ export class HttpValidationBoardService implements IValidationBoardService {
   }
 
   async getRunSnapshot(projectId: string, runId: string): Promise<BoardSnapshot> {
-    return await httpFetch<BoardSnapshot>(`/api/projects/${projectId}/validation-board-runs/${runId}`);
+    const res = await httpFetch<BoardSnapshot>(`/api/projects/${projectId}/validation-board-runs/${runId}`);
+    return normalizeBoardSnapshot(res);
   }
 }
 

@@ -35,7 +35,7 @@ describe("App Router & Business Flow Integration", () => {
     expect(screen.getByRole("navigation", { name: /Primary workspace pages/i })).toBeInTheDocument();
   });
 
-  it("allows unauthenticated users to access workspace routes directly without forced login redirect", async () => {
+  it("in demo mode allows unauthenticated visitors to explore demo workspace routes directly", async () => {
     await mockAuthService.logout();
     window.history.pushState({}, "", "/projects/proj-b2b");
     render(<App />);

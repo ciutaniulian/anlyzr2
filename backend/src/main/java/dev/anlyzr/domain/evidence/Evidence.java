@@ -28,6 +28,13 @@ public class Evidence {
     @Column(name = "captured_at", nullable = false, updatable = false)
     private Instant capturedAt;
 
+    @Transient
+    private String provenance;
+    @Transient
+    private Integer sentimentScore;
+    @Transient
+    private java.util.List<String> objectionTags;
+
     @PrePersist
     protected void onCreate() {
         if (id == null) id = IdGenerator.newId();
@@ -54,4 +61,10 @@ public class Evidence {
     public void setEvidenceKind(String evidenceKind) { this.evidenceKind = evidenceKind; }
     public Instant getCapturedAt() { return capturedAt; }
     public void setCapturedAt(Instant capturedAt) { this.capturedAt = capturedAt; }
+    public String getProvenance() { return provenance; }
+    public void setProvenance(String provenance) { this.provenance = provenance; }
+    public Integer getSentimentScore() { return sentimentScore; }
+    public void setSentimentScore(Integer sentimentScore) { this.sentimentScore = sentimentScore; }
+    public java.util.List<String> getObjectionTags() { return objectionTags; }
+    public void setObjectionTags(java.util.List<String> objectionTags) { this.objectionTags = objectionTags; }
 }

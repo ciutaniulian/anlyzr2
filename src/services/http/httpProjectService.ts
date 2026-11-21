@@ -269,7 +269,8 @@ export class HttpProjectService implements IProjectService {
   }
 
   async recordCampaignReplies(projectId: string, campaignId: string, replies: ReplyPayload[]): Promise<BusinessProject> {
-    return fetchProject(`/api/projects/${projectId}/campaigns/${campaignId}/replies`, {
+    const targetCampaignId = campaignId?.trim() || "campaign-primary";
+    return fetchProject(`/api/projects/${projectId}/campaigns/${encodeURIComponent(targetCampaignId)}/replies`, {
       method: "POST",
       body: JSON.stringify({ replies }),
     });
@@ -365,7 +366,7 @@ export class HttpProjectService implements IProjectService {
   }
 
   async deleteMetric(projectId: string, metricLabel: string): Promise<BusinessProject> {
-    return fetchProject(`/api/projects/${projectId}/metrics/${encodeURIComponent(metricLabel)}`, {
+    return fetchProject(`/api/projects/${projectId}/metrics?label=${encodeURIComponent(metricLabel)}`, {
       method: "DELETE",
     });
   }

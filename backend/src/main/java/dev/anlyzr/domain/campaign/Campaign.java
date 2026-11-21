@@ -34,22 +34,26 @@ public class Campaign {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "campaign_exclusions", joinColumns = @JoinColumn(name = "campaign_id"))
     @Column(name = "exclusion")
     private List<String> exclusions = new ArrayList<>();
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "campaign_ready_prospect_ids", joinColumns = @JoinColumn(name = "campaign_id"))
     @Column(name = "prospect_id")
     private Set<String> readyProspectIds = new HashSet<>();
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "campaign_needs_review_prospect_ids", joinColumns = @JoinColumn(name = "campaign_id"))
     @Column(name = "prospect_id")
     private Set<String> needsReviewProspectIds = new HashSet<>();
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "campaign_rejected_prospect_ids", joinColumns = @JoinColumn(name = "campaign_id"))
     @Column(name = "prospect_id")
     private Set<String> rejectedProspectIds = new HashSet<>();

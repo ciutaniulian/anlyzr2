@@ -28,7 +28,11 @@ public interface AgentTaskRepository extends JpaRepository<AgentTask, String> {
            "          WHERE dep.id = d.dependsOnTaskId AND dep.status = 'completed'" +
            "      )" +
            ") ORDER BY t.id ASC")
-    List<AgentTask> findReadyQueuedTasks();
+    List<AgentTask> findReadyQueuedTasks(org.springframework.data.domain.Pageable pageable);
+
+    default List<AgentTask> findReadyQueuedTasks() {
+        return findReadyQueuedTasks(org.springframework.data.domain.PageRequest.of(0, 50));
+    }
 
     @Query("SELECT t FROM AgentTask t WHERE t.status = 'queued' " +
            "AND t.runId = :runId " +

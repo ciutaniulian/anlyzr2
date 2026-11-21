@@ -15,9 +15,25 @@ public interface DeliveryLogRepository extends JpaRepository<DeliveryLog, String
 
     List<DeliveryLog> findByCampaignIdOrderByCreatedAtDesc(String campaignId);
 
+    @Query("SELECT d FROM DeliveryLog d WHERE d.campaignId = :campaignId ORDER BY d.createdAt DESC")
+    List<DeliveryLog> findPageByCampaignIdOrderByCreatedAtDesc(@Param("campaignId") String campaignId, Pageable pageable);
+
+    @Query("SELECT d FROM DeliveryLog d WHERE d.campaignId = :campaignId " +
+           "AND LOWER(d.toEmail) = LOWER(:toEmail) " +
+           "AND d.status NOT IN ('queued', 'failed') " +
+           "ORDER BY d.createdAt DESC")
+    List<DeliveryLog> findDeliveredByCampaignIdAndToEmailIgnoreCase(
+            @Param("campaignId") String campaignId,
+            @Param("toEmail") String toEmail,
+            Pageable pageable);
+
     /** IDs only: do not load queued entities into the persistence context before taking the row lock. */
     @Query("SELECT d.id FROM DeliveryLog d WHERE d.campaignId = :campaignId AND d.status = 'queued' ORDER BY d.createdAt DESC")
-    List<String> findQueuedIdsByCampaignId(@Param("campaignId") String campaignId);
+    List<String> findQueuedIdsByCampaignId(@Param("campaignId") String campaignId, Pageable pageable);
+
+    default List<String> findQueuedIdsByCampaignId(String campaignId) {
+        return findQueuedIdsByCampaignId(campaignId, org.springframework.data.domain.PageRequest.of(0, 200));
+    }
 
     @Query("SELECT d FROM DeliveryLog d WHERE d.status = 'queued' AND d.attemptCount < :maxAttempts " +
            "AND (:afterId IS NULL OR d.id > :afterId) ORDER BY d.id")

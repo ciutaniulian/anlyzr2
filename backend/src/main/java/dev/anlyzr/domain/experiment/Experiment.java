@@ -67,7 +67,8 @@ public class Experiment {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "experiment_evidence_generated", joinColumns = @JoinColumn(name = "experiment_id"))
     @Column(name = "evidence_id")
     private List<String> evidenceGenerated = new ArrayList<>();

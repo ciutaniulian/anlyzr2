@@ -199,7 +199,7 @@ export function ResearchView({ project, isWorking, onRunResearch, onNavigate }: 
         </div>
       )}
 
-      {onNavigate && project.currentHypothesis.unresolvedQuestion && (
+      {onNavigate && project.currentHypothesis?.unresolvedQuestion && (
         <section className="panel row-between" style={{ padding: "16px 20px", gap: "12px", flexWrap: "wrap" }}>
           <span><strong>Open question</strong> {project.currentHypothesis.unresolvedQuestion}</span>
           <Button variant="secondary" onClick={() => onNavigate("/projects/" + project.id + "/validate")}>Test with buyers</Button>

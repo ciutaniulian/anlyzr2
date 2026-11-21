@@ -2,6 +2,9 @@ package dev.anlyzr.api.publicval;
 
 import dev.anlyzr.api.project.ProjectDtos.PublicValidationPageDto;
 import dev.anlyzr.api.project.ProjectService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,10 +23,10 @@ public class PublicValidationController {
     }
 
     public record PublicCtaReq(
-            String email,
-            String name,
-            String action,
-            String notes
+            @Size(max = 254, message = "Email must be 254 characters or fewer") String email,
+            @Size(max = 255, message = "Name must be 255 characters or fewer") String name,
+            @NotBlank(message = "Action is required") @Size(max = 200, message = "Action must be 200 characters or fewer") String action,
+            @Size(max = 4000, message = "Notes must be 4000 characters or fewer") String notes
     ) {}
 
     @GetMapping("/{slug}")
@@ -44,7 +47,7 @@ public class PublicValidationController {
     @PostMapping("/{slug}/conversion")
     public ResponseEntity<Map<String, Boolean>> recordCtaSubmission(
             @PathVariable("slug") String slug,
-            @RequestBody PublicCtaReq req
+            @Valid @RequestBody PublicCtaReq req
     ) {
         projectService.recordPublicCtaSubmission(slug, req.email(), req.name(), req.action(), req.notes());
         return ResponseEntity.ok(Map.of("success", true));

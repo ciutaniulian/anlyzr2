@@ -42,7 +42,8 @@ public class Branch {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "branch_assumptions_changed", joinColumns = @JoinColumn(name = "branch_id"))
     @Column(name = "assumption")
     private List<String> assumptionsChanged = new ArrayList<>();

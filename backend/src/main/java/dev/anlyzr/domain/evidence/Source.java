@@ -26,6 +26,15 @@ public class Source {
     @Column(name = "captured_at", nullable = false, updatable = false)
     private Instant capturedAt;
 
+    @Transient
+    private String kind;
+    @Transient
+    private String provenance;
+    @Transient
+    private Integer sentimentScore;
+    @Transient
+    private java.util.List<String> objectionTags;
+
     @PrePersist
     protected void onCreate() {
         if (id == null) id = IdGenerator.newId();
@@ -50,4 +59,12 @@ public class Source {
     public void setNote(String note) { this.note = note; }
     public Instant getCapturedAt() { return capturedAt; }
     public void setCapturedAt(Instant capturedAt) { this.capturedAt = capturedAt; }
+    public String getKind() { return kind; }
+    public void setKind(String kind) { this.kind = kind; }
+    public String getProvenance() { return provenance; }
+    public void setProvenance(String provenance) { this.provenance = provenance; }
+    public Integer getSentimentScore() { return sentimentScore; }
+    public void setSentimentScore(Integer sentimentScore) { this.sentimentScore = sentimentScore; }
+    public java.util.List<String> getObjectionTags() { return objectionTags; }
+    public void setObjectionTags(java.util.List<String> objectionTags) { this.objectionTags = objectionTags; }
 }

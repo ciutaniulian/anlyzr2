@@ -48,12 +48,14 @@ public class LandingPage implements org.springframework.data.domain.Persistable<
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "landing_page_trust_elements", joinColumns = @JoinColumn(name = "page_id"))
     @Column(name = "trust_element")
     private List<String> trustElements = new ArrayList<>();
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "landing_page_value_prop_bullets", joinColumns = @JoinColumn(name = "page_id"))
     @Column(name = "bullet")
     private List<String> valuePropBullets = new ArrayList<>();

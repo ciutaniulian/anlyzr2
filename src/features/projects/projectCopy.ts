@@ -6,8 +6,26 @@ export function decisionLabel(decision: DecisionState) {
   return decision.replaceAll("_", " ").toUpperCase();
 }
 
-export function stageLabel(stage: ProjectStage) {
+export function stageLabel(stage: ProjectStage | string) {
   return stage.replaceAll("_", " ");
+}
+
+export function computePreservationMetrics(project: {
+  evidence?: Array<{ status?: string }>;
+  hypotheses?: Array<{ status?: string }>;
+  experiments?: Array<unknown>;
+}) {
+  const contradictedEvidenceCount = (project.evidence ?? []).filter(
+    (e) => e.status === "contradictory" || e.status === "failed"
+  ).length;
+  const invalidatedAssumptionsCount = project.hypotheses
+    ? project.hypotheses.filter((h) => h.status === "contradicted" || h.status === "invalidated").length || Math.max(1, contradictedEvidenceCount)
+    : Math.max(1, contradictedEvidenceCount);
+  const sprintsPreserved = Math.max(
+    1,
+    Math.round((project.experiments?.length || 1) * 1.5 + invalidatedAssumptionsCount * 0.5)
+  );
+  return { contradictedEvidenceCount, invalidatedAssumptionsCount, sprintsPreserved };
 }
 
 export function nextAction(project: BusinessProject) {

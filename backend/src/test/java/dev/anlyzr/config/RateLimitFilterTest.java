@@ -20,16 +20,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RateLimitFilterTest {
     @Test
-    void authenticationAndPublicValidationShareTheGeneralIpBudget() throws Exception {
+    void authenticationUsesDedicatedAuthBudgetIndependentOfPublicValidation() throws Exception {
         RateLimitFilter filter = filter(2, 5, "");
+        ReflectionTestUtils.setField(filter, "maxAuthRequests", 2);
         AtomicInteger passed = new AtomicInteger();
         String ip = "198.51.100.77";
         assertThat(invoke(filter, "/api/auth/login", ip, null, passed).getStatus()).isEqualTo(200);
+        assertThat(invoke(filter, "/api/auth/register", ip, null, passed).getStatus()).isEqualTo(200);
+        MockHttpServletResponse authDenied = invoke(filter, "/api/auth/forgot-password", ip, null, passed);
+        assertThat(authDenied.getStatus()).isEqualTo(429);
+        assertThat(authDenied.getHeader("Retry-After")).isNotBlank();
+        // Public general budget remains independent of auth budget
         assertThat(invoke(filter, "/api/public/v/test", ip, null, passed).getStatus()).isEqualTo(200);
-        MockHttpServletResponse denied = invoke(filter, "/api/auth/register", ip, null, passed);
-        assertThat(denied.getStatus()).isEqualTo(429);
-        assertThat(denied.getHeader("Retry-After")).isNotBlank();
-        assertThat(passed.get()).isEqualTo(2);
+        assertThat(invoke(filter, "/api/public/v/test", ip, null, passed).getStatus()).isEqualTo(200);
+        assertThat(invoke(filter, "/api/public/v/test", ip, null, passed).getStatus()).isEqualTo(429);
+        assertThat(passed.get()).isEqualTo(4);
     }
 
     @Test
@@ -168,9 +173,9 @@ class RateLimitFilterTest {
         String ip = "192.0.2.245";
 
         assertThat(invoke(filter, "/api/projects/one/research", ip, null, passed).getStatus()).isEqualTo(200);
-        assertThat(invoke(filter, "/api/projects/two/research", ip, null, passed).getStatus()).isEqualTo(200);
-        assertThat(invoke(filter, "/api/projects/three/research", ip, null, passed).getStatus()).isEqualTo(200);
-        MockHttpServletResponse researchDenied = invoke(filter, "/api/projects/four/research", ip, null, passed);
+        assertThat(invoke(filter, "/api/projects/two/prospects/discover", ip, null, passed).getStatus()).isEqualTo(200);
+        assertThat(invoke(filter, "/api/projects/three/prospects/p1/draft-message", ip, null, passed).getStatus()).isEqualTo(200);
+        MockHttpServletResponse researchDenied = invoke(filter, "/api/projects/four/reply-synthesis", ip, null, passed);
         assertThat(researchDenied.getStatus()).isEqualTo(429);
         assertThat(researchDenied.getHeader("Retry-After")).isNotBlank();
 
@@ -181,6 +186,47 @@ class RateLimitFilterTest {
         assertThat(boardDenied.getStatus()).isEqualTo(429);
         assertThat(boardDenied.getHeader("Retry-After")).isNotBlank();
         assertThat(passed.get()).isEqualTo(6);
+    }
+
+    @Test
+    void multipleForwardedHeadersAreEvaluatedRightToLeftAndFailClosedOnBlankHeader() throws Exception {
+        RateLimitFilter filter = filter(1, 5, "10.0.0.18");
+        AtomicInteger passed = new AtomicInteger();
+
+        MockHttpServletRequest req1 = new MockHttpServletRequest("POST", "/api/public/v/test");
+        req1.setRemoteAddr("10.0.0.18");
+        req1.addHeader("X-Forwarded-For", "203.0.113.1");
+        req1.addHeader("X-Forwarded-For", "198.51.100.19");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        filter.doFilter(req1, res1, (r, s) -> passed.incrementAndGet());
+        assertThat(res1.getStatus()).isEqualTo(200);
+
+        // Even with a different first header, the rightmost untrusted hop (198.51.100.19) is rate-limited
+        MockHttpServletRequest req2 = new MockHttpServletRequest("POST", "/api/public/v/test");
+        req2.setRemoteAddr("10.0.0.18");
+        req2.addHeader("X-Forwarded-For", "203.0.113.99");
+        req2.addHeader("X-Forwarded-For", "198.51.100.19");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        filter.doFilter(req2, res2, (r, s) -> passed.incrementAndGet());
+        assertThat(res2.getStatus()).isEqualTo(429);
+
+        // Blank rightmost X-Forwarded-For header fails closed to the peer IP rather than trusting leftmost header
+        MockHttpServletRequest req3 = new MockHttpServletRequest("POST", "/api/public/v/test");
+        req3.setRemoteAddr("10.0.0.18");
+        req3.addHeader("X-Forwarded-For", "203.0.113.50");
+        req3.addHeader("X-Forwarded-For", " ");
+        MockHttpServletResponse res3 = new MockHttpServletResponse();
+        filter.doFilter(req3, res3, (r, s) -> passed.incrementAndGet());
+        assertThat(res3.getStatus()).isEqualTo(200);
+
+        MockHttpServletRequest req4 = new MockHttpServletRequest("POST", "/api/public/v/test");
+        req4.setRemoteAddr("10.0.0.18");
+        req4.addHeader("X-Forwarded-For", "203.0.113.51");
+        req4.addHeader("X-Forwarded-For", " ");
+        MockHttpServletResponse res4 = new MockHttpServletResponse();
+        filter.doFilter(req4, res4, (r, s) -> passed.incrementAndGet());
+        assertThat(res4.getStatus()).isEqualTo(429);
+        assertThat(passed.get()).isEqualTo(2);
     }
 
     private RateLimitFilter filter(int generalLimit, int ctaLimit, String trustedProxies) {
@@ -196,6 +242,7 @@ class RateLimitFilterTest {
         ReflectionTestUtils.setField(filter, "maxMcpRequests", 120);
         ReflectionTestUtils.setField(filter, "maxTeamInviteRequests", 5);
         ReflectionTestUtils.setField(filter, "maxTeamAcceptRequests", 10);
+        ReflectionTestUtils.setField(filter, "maxAuthRequests", 10);
         filter.configureTrustedProxies(trustedProxies);
         return filter;
     }

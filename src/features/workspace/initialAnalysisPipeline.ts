@@ -79,7 +79,7 @@ export function setPipelineSectionStatus(
   });
 }
 
-export function markPipelineExecuted(projectId: string): void {
+function markPipelineExecuted(projectId: string): void {
   executedProjectIds.add(projectId);
 }
 

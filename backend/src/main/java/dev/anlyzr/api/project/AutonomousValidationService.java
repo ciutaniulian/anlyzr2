@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,6 +109,33 @@ public class AutonomousValidationService {
         return projectRuns.stream().map(run -> toDto(run,
                 tasksByRunId.getOrDefault(run.getId(), List.of()),
                 artifactsByRunId.getOrDefault(run.getId(), List.of()))).toList();
+    }
+
+    public Map<String, List<AutonomousRunDto>> forProjects(Collection<String> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) {
+            return Map.of();
+        }
+        List<ValidationRun> allRuns = runs.findByProjectIdInAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(projectIds);
+        if (allRuns == null || allRuns.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<ValidationRun>> runsByProject = allRuns.stream()
+                .collect(Collectors.groupingBy(ValidationRun::getProjectId));
+        List<ValidationRun> boundedRuns = runsByProject.values().stream()
+                .flatMap(list -> list.stream().limit(20))
+                .toList();
+        List<String> runIds = boundedRuns.stream().map(ValidationRun::getId).toList();
+        Map<String, List<AgentTask>> tasksByRunId = tasks.findByRunIdInOrderById(runIds).stream()
+                .collect(Collectors.groupingBy(AgentTask::getRunId));
+        Map<String, List<RunArtifact>> artifactsByRunId = artifacts == null ? Map.of()
+                : artifacts.findByRunIdInOrderByCreatedAtAsc(runIds).stream()
+                        .collect(Collectors.groupingBy(RunArtifact::getRunId));
+
+        return boundedRuns.stream()
+                .map(run -> toDto(run,
+                        tasksByRunId.getOrDefault(run.getId(), List.of()),
+                        artifactsByRunId.getOrDefault(run.getId(), List.of())))
+                .collect(Collectors.groupingBy(AutonomousRunDto::projectId));
     }
 
     private AutonomousRunDto toDto(ValidationRun run) {

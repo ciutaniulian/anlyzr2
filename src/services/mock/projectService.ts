@@ -1954,7 +1954,7 @@ export async function createExperiment(
     projectId,
     hypothesisId: payload.hypothesisId,
     type: payload.type,
-    status: payload.status ?? "running",
+    status: payload.status ?? "draft",
     hypothesis: payload.hypothesis,
     method: payload.method,
     audience: payload.audience,
@@ -2519,13 +2519,19 @@ export async function recordLandingPageMetrics(
   return clone(withPivots);
 }
 
+function isPubliclyPublishedPage(lp: ValidationLandingPage): boolean {
+  return lp.state === "published" || lp.state === "published_mock";
+}
+
 export async function getPublicPageBySlug(slug: string): Promise<PublicValidationPageDto | null> {
   await mockDelay(80);
   const matchedProject = projects.find((p) =>
-    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
+    p.landingPages.some((lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp))
   );
   if (!matchedProject) return null;
-  const matchedPage = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
+  const matchedPage = matchedProject.landingPages.find(
+    (lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp)
+  );
   if (!matchedPage) return null;
 
   return {
@@ -2539,10 +2545,12 @@ export async function getPublicPageBySlug(slug: string): Promise<PublicValidatio
 
 export async function recordPublicPageviewBySlug(slug: string): Promise<void> {
   const matchedProject = projects.find((p) =>
-    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
+    p.landingPages.some((lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp))
   );
   if (!matchedProject) return;
-  const page = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
+  const page = matchedProject.landingPages.find(
+    (lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp)
+  );
   if (!page) return;
 
   const updatedLandingPages = matchedProject.landingPages.map((p) =>
@@ -2559,11 +2567,13 @@ export async function recordPublicCtaBySlug(
 ): Promise<void> {
   await mockDelay(160);
   const matchedProject = projects.find((p) =>
-    p.landingPages.some((lp) => lp.slug === slug || lp.id === slug)
+    p.landingPages.some((lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp))
   );
-  if (!matchedProject) return;
-  const page = matchedProject.landingPages.find((lp) => lp.slug === slug || lp.id === slug);
-  if (!page) return;
+  if (!matchedProject) throw new Error("Validation page not found (404).");
+  const page = matchedProject.landingPages.find(
+    (lp) => (lp.slug === slug || lp.id === slug) && isPubliclyPublishedPage(lp)
+  );
+  if (!page) throw new Error("Validation page not found (404).");
 
   const isSignup = Boolean(payload.email && payload.email.trim());
 
@@ -2686,9 +2696,9 @@ export async function getPublicPageByDomain(domain: string): Promise<PublicValid
     : undefined;
 
   if (!matchedPage) {
-    matchedPage = matchedProject.landingPages[0];
+    matchedPage = matchedProject.landingPages.find(isPubliclyPublishedPage);
   }
-  if (!matchedPage) return null;
+  if (!matchedPage || !isPubliclyPublishedPage(matchedPage)) return null;
 
   return {
     page: clone(matchedPage),
@@ -2717,9 +2727,9 @@ export async function recordPublicPageviewByDomain(domain: string): Promise<void
     : undefined;
 
   if (!matchedPage) {
-    matchedPage = matchedProject.landingPages[0];
+    matchedPage = matchedProject.landingPages.find(isPubliclyPublishedPage);
   }
-  if (!matchedPage) return;
+  if (!matchedPage || !isPubliclyPublishedPage(matchedPage)) return;
 
   const updatedLandingPages = matchedProject.landingPages.map((p) =>
     p.id === matchedPage!.id ? { ...p, visitorCount: (p.visitorCount || 0) + 1 } : p
@@ -2735,13 +2745,13 @@ export async function recordPublicCtaByDomain(
 ): Promise<void> {
   await mockDelay(160);
   const cleanDomain = normalizeMockHost(domain);
-  if (!cleanDomain) return;
+  if (!cleanDomain) throw new Error("Validation page not found (404).");
 
   const matchedProject = projects.find((p) =>
     p.customDomains?.some((cd) => normalizeMockHost(cd.domain) === cleanDomain) ||
     p.landingPages?.some((lp) => lp.customDomain && normalizeMockHost(lp.customDomain.domain) === cleanDomain)
   );
-  if (!matchedProject) return;
+  if (!matchedProject) throw new Error("Validation page not found (404).");
 
   const domainObj = matchedProject.customDomains?.find(
     (cd) => normalizeMockHost(cd.domain) === cleanDomain
@@ -2751,9 +2761,9 @@ export async function recordPublicCtaByDomain(
     : undefined;
 
   if (!matchedPage) {
-    matchedPage = matchedProject.landingPages[0];
+    matchedPage = matchedProject.landingPages.find(isPubliclyPublishedPage);
   }
-  if (!matchedPage) return;
+  if (!matchedPage || !isPubliclyPublishedPage(matchedPage)) throw new Error("Validation page not found (404).");
 
   const isSignup = Boolean(payload.email && payload.email.trim());
 

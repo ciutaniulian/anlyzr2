@@ -43,6 +43,7 @@ import dev.anlyzr.domain.timeline.TimelineRepository;
 import dev.anlyzr.research.MarketResearchEngine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,9 +51,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -88,18 +86,11 @@ public class ProjectService {
     @Value("${anlyzr.board.bedrock.model:eu.amazon.nova-lite-v1:0}") private String icpBedrockModel = "eu.amazon.nova-lite-v1:0";
     @Value("${anlyzr.board.bedrock.region:eu-central-1}") private String icpBedrockRegion = "eu-central-1";
     private final ObjectMapper replyJson = new ObjectMapper();
-    private final HttpClient replyHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private static final Set<String> SUBJECT_TYPES = Set.of("IDEA", "EXISTING_BUSINESS");
     private static final Set<String> ANALYSIS_GOALS = Set.of(
             "FIND_GROWTH_OPPORTUNITIES", "ENTER_NEW_MARKET", "LAUNCH_NEW_PRODUCT",
             "VALIDATE_DEMAND", "ANALYZE_POSITIONING", "ANALYZE_COMPETITION", "OTHER");
-    private static final Set<String> PROSPECT_STATES = Set.of("discovered", "qualified", "rejected", "needs_review",
-            "approved", "contacted", "replied", "interested", "interview", "pilot", "waitlist", "not_interested");
-    private static final Set<String> PROSPECT_VERIFICATION_STATES = Set.of("synthetic", "needs_review", "verified", "failed");
-    private static final Set<String> MESSAGE_REVIEW_STATES = Set.of("draft", "needs_review", "approved", "rejected", "ready");
-    private static final Set<String> REPLY_LABELS = Set.of("positive", "negative", "objection", "interview_accepted",
-            "pilot_interest", "wrong_person", "price_concern", "timing_concern");
 
     private final ProjectRepository projectRepository;
     private final CustomDomainRepository customDomainRepository;
@@ -134,6 +125,7 @@ public class ProjectService {
 
     @Autowired(required = false)
     private BedrockRuntimeClient bedrockClient;
+    private boolean ownsBedrockClient = false;
 
     public void setAiCallBudgetService(dev.anlyzr.controlplane.AiCallBudgetService aiCallBudgetService) {
         this.aiCallBudgetService = aiCallBudgetService;
@@ -141,6 +133,19 @@ public class ProjectService {
 
     public void setBedrockClient(BedrockRuntimeClient bedrockClient) {
         this.bedrockClient = bedrockClient;
+        this.ownsBedrockClient = false;
+    }
+
+    private <T> T inTransaction(java.util.function.Supplier<T> action) {
+        return transactions != null ? transactions.execute(status -> action.get()) : action.get();
+    }
+
+    private void inTransactionWithoutResult(Runnable action) {
+        if (transactions != null) {
+            transactions.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
     }
 
     @Autowired(required = false)
@@ -242,15 +247,41 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public List<BusinessProjectDto> listProjects(String userId, boolean includeArchived) {
-        List<Project> projects = new ArrayList<>(includeArchived
-                ? projectRepository.findByUserIdOrderByCreatedAtDesc(userId)
-                : projectRepository.findByUserIdAndIsArchivedFalseOrderByCreatedAtDesc(userId));
-        if (teamAccess != null) for (String ownerId : teamAccess.activeOwnerIds(userId)) {
-            projects.addAll(includeArchived ? projectRepository.findByUserIdOrderByCreatedAtDesc(ownerId)
-                    : projectRepository.findByUserIdAndIsArchivedFalseOrderByCreatedAtDesc(ownerId));
+        return listProjects(userId, includeArchived, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BusinessProjectDto> listProjects(String userId, boolean includeArchived, Integer page, Integer size) {
+        int pageIndex = page == null || page < 0 ? 0 : page;
+        int pageSize = size == null || size <= 0 ? 50 : Math.min(size, 100);
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(pageIndex, pageSize);
+
+        Set<String> ownerIds = new LinkedHashSet<>();
+        ownerIds.add(userId);
+        if (teamAccess != null) {
+            ownerIds.addAll(teamAccess.activeOwnerIds(userId));
         }
-        projects.sort(Comparator.comparing(Project::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
-        return safeList(projects).stream().map(this::toDto).toList();
+
+        List<Project> projects = includeArchived
+                ? projectRepository.findByUserIdInOrderByCreatedAtDesc(ownerIds, pageable)
+                : projectRepository.findByUserIdInAndIsArchivedFalseOrderByCreatedAtDesc(ownerIds, pageable);
+
+        if ((projects == null || projects.isEmpty()) && pageIndex == 0) {
+            List<Project> fallback = new ArrayList<>(includeArchived
+                    ? safeList(projectRepository.findByUserIdOrderByCreatedAtDesc(userId))
+                    : safeList(projectRepository.findByUserIdAndIsArchivedFalseOrderByCreatedAtDesc(userId)));
+            if (teamAccess != null) {
+                for (String ownerId : teamAccess.activeOwnerIds(userId)) {
+                    fallback.addAll(includeArchived
+                            ? safeList(projectRepository.findByUserIdOrderByCreatedAtDesc(ownerId))
+                            : safeList(projectRepository.findByUserIdAndIsArchivedFalseOrderByCreatedAtDesc(ownerId)));
+                }
+            }
+            fallback.sort(Comparator.comparing(Project::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+            projects = fallback.stream().limit(pageSize).toList();
+        }
+
+        return toDtosBatch(safeList(projects));
     }
 
     @Transactional(readOnly = true)
@@ -259,7 +290,7 @@ public class ProjectService {
         return toDto(project);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public BusinessProjectDto createProject(String userId, ProjectDraftReq draft) {
         String ownerId = draft.workspaceOwnerId() == null ? userId : draft.workspaceOwnerId();
         if (!ownerId.equals(userId) && (teamAccess == null || !teamAccess.canAccessOwner(userId, ownerId))) {
@@ -276,7 +307,7 @@ public class ProjectService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A business description or website is required");
         }
         String analysisGoal = normalizeAnalysisGoal(firstPresent(draft.analysisGoal(), draft.primaryGoal()), subjectType);
-        subscriptionService.consumeCredits(ownerId, 1);
+        inTransactionWithoutResult(() -> subscriptionService.consumeCredits(ownerId, 1));
 
         Project project = new Project();
         project.setUserId(ownerId);
@@ -297,43 +328,46 @@ public class ProjectService {
         project.setConfidence(35);
         project.setSynthetic(false);
         autoPopulateIcp(project, true);
-        projectRepository.save(project);
 
-        if (website != null) {
-            Source websiteSource = new Source();
-            websiteSource.setProjectId(project.getId());
-            websiteSource.setTitle(project.getName() + " website");
-            websiteSource.setType("website");
-            websiteSource.setPublisher(project.getName());
-            websiteSource.setUrl(website);
-            websiteSource.setStatus("user_supplied");
-            websiteSource.setNote("Website supplied by the user; its contents have not been independently confirmed.");
-            sourceRepository.save(websiteSource);
-        }
+        return inTransaction(() -> {
+            projectRepository.save(project);
 
-        Hypothesis mainHyp = new Hypothesis();
-        mainHyp.setProjectId(project.getId());
-        mainHyp.setCategory("demand");
-        mainHyp.setStatement(initialHypothesis(project));
-        mainHyp.setTargetCustomer(project.getTargetCustomer());
-        mainHyp.setStatus("untested");
-        mainHyp.setConfidence(40);
-        mainHyp.setUnresolvedQuestion(initialQuestion(project));
-        mainHyp.setCurrent(true);
-        mainHyp.setRiskiest(true);
-        mainHyp.setRiskRationale("Demand from the named target customer is the earliest assumption that can invalidate this idea.");
-        hypothesisRepository.save(mainHyp);
+            if (website != null) {
+                Source websiteSource = new Source();
+                websiteSource.setProjectId(project.getId());
+                websiteSource.setTitle(project.getName() + " website");
+                websiteSource.setType("website");
+                websiteSource.setPublisher(project.getName());
+                websiteSource.setUrl(website);
+                websiteSource.setStatus("user_supplied");
+                websiteSource.setNote("Website supplied by the user; its contents have not been independently confirmed.");
+                sourceRepository.save(websiteSource);
+            }
 
-        if ("IDEA".equals(subjectType)) {
-            createRecommendedValidationExperiment(project, mainHyp);
-        }
+            Hypothesis mainHyp = new Hypothesis();
+            mainHyp.setProjectId(project.getId());
+            mainHyp.setCategory("demand");
+            mainHyp.setStatement(initialHypothesis(project));
+            mainHyp.setTargetCustomer(project.getTargetCustomer());
+            mainHyp.setStatus("untested");
+            mainHyp.setConfidence(40);
+            mainHyp.setUnresolvedQuestion(initialQuestion(project));
+            mainHyp.setCurrent(true);
+            mainHyp.setRiskiest(true);
+            mainHyp.setRiskRationale("Demand from the named target customer is the earliest assumption that can invalidate this idea.");
+            hypothesisRepository.save(mainHyp);
 
-        addTimelineEvent(project.getId(), "Project created", "Initial " + subjectType.toLowerCase().replace('_', ' ') + " context registered for " + analysisGoal.toLowerCase().replace('_', ' ') + ".", "project");
-        evaluateAndApplyVerdict(project);
+            if ("IDEA".equals(subjectType)) {
+                createRecommendedValidationExperiment(project, mainHyp);
+            }
 
-        BusinessProjectDto result = toDto(projectRepository.save(project));
-        recordAudit(userId, project.getId(), "PROJECT_CREATED");
-        return result;
+            addTimelineEvent(project.getId(), "Project created", "Initial " + subjectType.toLowerCase().replace('_', ' ') + " context registered for " + analysisGoal.toLowerCase().replace('_', ' ') + ".", "project");
+            evaluateAndApplyVerdict(project);
+
+            BusinessProjectDto result = toDto(projectRepository.save(project));
+            recordAudit(userId, project.getId(), "PROJECT_CREATED");
+            return result;
+        });
     }
 
     @Transactional
@@ -580,14 +614,16 @@ public class ProjectService {
         if ("external_research".equals(manualKind) && (req.sourceUrl() == null || req.sourceUrl().isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "External research requires a source URL");
         }
-        if (req.sourceUrl() != null && !req.sourceUrl().isBlank()) normalizeWebsite(req.sourceUrl());
+        String normalizedUrl = (req.sourceUrl() != null && !req.sourceUrl().isBlank())
+                ? normalizeWebsite(req.sourceUrl())
+                : null;
 
         Source s = new Source();
         s.setProjectId(projectId);
         s.setTitle(req.sourceTitle());
         s.setType(req.sourceType());
         s.setPublisher(req.sourcePublisher());
-        s.setUrl(req.sourceUrl());
+        s.setUrl(normalizedUrl);
         s.setStatus("user_supplied");
         s.setNote("User supplied evidence source.");
         sourceRepository.save(s);
@@ -607,7 +643,7 @@ public class ProjectService {
         e.setSummary(req.summary());
         // A manually logged note is useful provenance, but is not independently verified.
         e.setStatus(normalizeManualEvidenceStatus(req.status()));
-        e.setStrength(req.strength());
+        e.setStrength(req.strength() != null && !req.strength().isBlank() ? req.strength().trim() : "medium");
         e.setDimension(req.dimension());
         e.setEvidenceKind(manualKind);
         evidenceRepository.save(e);
@@ -842,45 +878,53 @@ public class ProjectService {
     // BRANCHES
     // ==========================================
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BusinessProjectDto createBranch(String userId, String projectId, CreateBranchReq req) {
-        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Project initialProject = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         if (req.parentBranchId() != null && !req.parentBranchId().isBlank()) {
             branchRepository.findByIdAndProjectId(req.parentBranchId(), projectId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Parent branch not found in project"));
         }
         boolean activateImmediately = Boolean.TRUE.equals(req.activateImmediately());
-        if (activateImmediately) {
-            project = projectRepository.findByIdForUpdate(projectId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
-            List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
-            ensureBaselineBranch(project, existing);
-        }
-        Branch b = new Branch();
-        b.setId(IdGenerator.newId());
-        b.setCreatedAt(Instant.now());
-        b.setProjectId(projectId);
-        b.setParentBranchId(req.parentBranchId());
-        b.setName(req.name());
-        b.setReason(req.reason());
-        b.setAssumptionsChanged(req.assumptionsChanged() != null ? req.assumptionsChanged() : List.of());
-        b.setChangedTargetCustomer(req.changedTargetCustomer());
-        b.setChangedValueProp(req.changedValueProposition());
-        b.setUnresolvedQuestion(req.unresolvedQuestion());
-        b.setIntendedExperiment(req.intendedExperiment());
-        b.setPivotType(req.pivotType() != null && !req.pivotType().isBlank() ? req.pivotType() : "custom");
-        boolean isUnspecifiedDraft = b.getAssumptionsChanged().isEmpty()
-                && (b.getChangedTargetCustomer() == null || b.getChangedTargetCustomer().isBlank())
-                && (b.getChangedValueProp() == null || b.getChangedValueProp().isBlank());
-        b.setStatus(isUnspecifiedDraft && !activateImmediately ? "paused" : "active");
-        b.setConfidence(isUnspecifiedDraft ? 0 : 40);
-        branchRepository.save(b);
+        IcpProfileDto preExtractedIcp = activateImmediately
+                ? extractIcpWithBedrock(buildBranchProbeProject(initialProject, req.changedTargetCustomer(), req.changedValueProposition()))
+                : null;
 
-        addTimelineEvent(projectId, "Strategic branch created", "Created branch: " + b.getName(), "branch");
-        recordAudit(userId, projectId, "BRANCH_CREATED");
-        if (activateImmediately) {
-            return activateBranchInternal(userId, project, b);
-        }
-        return toDto(project);
+        return inTransaction(() -> {
+            Project project = initialProject;
+            if (activateImmediately) {
+                project = projectRepository.findByIdForUpdate(projectId)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+                List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+                ensureBaselineBranch(project, existing);
+            }
+            Branch b = new Branch();
+            b.setId(IdGenerator.newId());
+            b.setCreatedAt(Instant.now());
+            b.setProjectId(projectId);
+            b.setParentBranchId(req.parentBranchId());
+            b.setName(req.name());
+            b.setReason(req.reason());
+            b.setAssumptionsChanged(req.assumptionsChanged() != null ? req.assumptionsChanged() : List.of());
+            b.setChangedTargetCustomer(req.changedTargetCustomer());
+            b.setChangedValueProp(req.changedValueProposition());
+            b.setUnresolvedQuestion(req.unresolvedQuestion());
+            b.setIntendedExperiment(req.intendedExperiment());
+            b.setPivotType(req.pivotType() != null && !req.pivotType().isBlank() ? req.pivotType() : "custom");
+            boolean isUnspecifiedDraft = b.getAssumptionsChanged().isEmpty()
+                    && (b.getChangedTargetCustomer() == null || b.getChangedTargetCustomer().isBlank())
+                    && (b.getChangedValueProp() == null || b.getChangedValueProp().isBlank());
+            b.setStatus(isUnspecifiedDraft && !activateImmediately ? "paused" : "active");
+            b.setConfidence(isUnspecifiedDraft ? 0 : 40);
+            branchRepository.save(b);
+
+            addTimelineEvent(projectId, "Strategic branch created", "Created branch: " + b.getName(), "branch");
+            recordAudit(userId, projectId, "BRANCH_CREATED");
+            if (activateImmediately) {
+                return activateBranchInternal(userId, project, b, preExtractedIcp);
+            }
+            return toDto(project);
+        });
     }
 
     public BusinessProjectDto updateBranch(String userId, String projectId, String bId, UpdateBranchReq req) {
@@ -935,6 +979,9 @@ public class ProjectService {
                 || b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A previously promoted branch cannot be promoted again; create a new branch.");
         }
+        if ("rejected".equals(b.getStatus()) || "archived".equals(b.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A rejected or archived branch cannot be promoted.");
+        }
         List<Branch> allBranches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
         ensureBaselineBranch(project, allBranches);
         if (req == null || req.experimentId() == null || req.experimentId().isBlank()
@@ -976,24 +1023,55 @@ public class ProjectService {
         return toDto(projectRepository.save(project));
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public BusinessProjectDto selectBranch(String userId, String projectId, String bId) {
-        getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
-        Project project = projectRepository.findByIdForUpdate(projectId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
-        Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
+        Project initialProject = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        Branch initialBranch = branchRepository.findByIdAndProjectId(bId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
+        validateBranchSelectable(initialBranch);
+
+        IcpProfileDto preExtractedIcp = extractIcpWithBedrock(
+                buildBranchProbeProject(initialProject, initialBranch.getChangedTargetCustomer(), initialBranch.getChangedValueProp()));
+
+        return inTransaction(() -> {
+            Project project = projectRepository.findByIdForUpdate(projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+            Branch b = branchRepository.findByIdAndProjectId(bId, projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found"));
+            validateBranchSelectable(b);
+            List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+            ensureBaselineBranch(project, existing);
+            return activateBranchInternal(userId, project, b, preExtractedIcp);
+        });
+    }
+
+    private void validateBranchSelectable(Branch b) {
         if ("baseline".equals(b.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Baseline snapshot is historical and cannot be activated directly; create a new branch.");
         }
         if ("promoted".equals(b.getStatus()) && (b.getSupportingExperimentId() != null || b.getSupportingEvidenceId() != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A previously promoted branch cannot be re-activated; create a new branch.");
         }
-        List<Branch> existing = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
-        ensureBaselineBranch(project, existing);
-        return activateBranchInternal(userId, project, b);
+        if ("rejected".equals(b.getStatus()) || "archived".equals(b.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A rejected or archived branch cannot be activated directly; restore its status or create a new branch.");
+        }
     }
 
-    private BusinessProjectDto activateBranchInternal(String userId, Project project, Branch b) {
+    private Project buildBranchProbeProject(Project base, String changedTargetCustomer, String changedValueProp) {
+        Project probe = new Project();
+        probe.setName(base.getName());
+        probe.setGeography(base.getGeography());
+        probe.setBusinessCategory(base.getBusinessCategory());
+        probe.setTargetCustomer(changedTargetCustomer != null && !changedTargetCustomer.isBlank()
+                ? changedTargetCustomer.trim() : base.getTargetCustomer());
+        String idea = changedValueProp != null && !changedValueProp.isBlank()
+                ? changedValueProp.trim() : base.getOriginalIdea();
+        probe.setOriginalIdea(idea);
+        probe.setSubjectDescription(idea);
+        return probe;
+    }
+
+    private BusinessProjectDto activateBranchInternal(String userId, Project project, Branch b, IcpProfileDto preExtractedIcp) {
         String projectId = project.getId();
         List<Branch> allBranches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
         for (Branch sibling : allBranches) {
@@ -1026,7 +1104,7 @@ public class ProjectService {
         project.setIcpTriggerSignals(null);
         project.setIcpLikelyPain(null);
         project.setIcpBuyerRole(null);
-        autoPopulateIcp(project, true);
+        autoPopulateIcpWithExtracted(project, preExtractedIcp);
 
         // Create new current and riskiest Hypothesis
         hypothesisRepository.clearCurrentForProject(projectId);
@@ -1064,12 +1142,12 @@ public class ProjectService {
         setDecisionRule(exp, BigDecimal.valueOf(15), BigDecimal.valueOf(5), 20, "percent");
         experimentRepository.save(exp);
 
-        // Refresh draft/active ValidationLandingPage copy or create a new draft aligned with the selected branch
+        // Refresh an existing draft ValidationLandingPage copy or create a new draft aligned with the selected branch (preserving published/completed pages)
         List<LandingPage> pages = safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
         LandingPage page = pages.stream()
-                .filter(p -> "draft".equals(p.getState()) || "published".equals(p.getState()))
+                .filter(p -> "draft".equals(p.getState()))
                 .findFirst()
-                .orElse(pages.stream().findFirst().orElse(null));
+                .orElse(null);
         if (page == null) {
             page = new LandingPage();
             page.setId(IdGenerator.newId());
@@ -1313,11 +1391,6 @@ public class ProjectService {
         return toDto(project);
     }
 
-    public BusinessProjectDto bulkUpdateProspects(String userId, String projectId, BulkUpdateProspectsReq req) {
-        Project project = getProjectOutreachService().bulkUpdateProspects(userId, projectId, req);
-        return toDto(project);
-    }
-
     public BusinessProjectDto saveOutreachMessage(String userId, String projectId, SaveOutreachMessageReq req) {
         Project project = getProjectOutreachService().saveOutreachMessage(userId, projectId, req);
         return toDto(project);
@@ -1328,16 +1401,7 @@ public class ProjectService {
         return toDto(project);
     }
 
-    public BusinessProjectDto approveCampaign(String userId, String projectId, String campaignId) {
-        Project project = getProjectOutreachService().approveCampaign(userId, projectId, campaignId);
-        return toDto(project);
-    }
-
-    public BusinessProjectDto createCampaign(String userId, String projectId, ProjectController.CreateCampaignReq req) {
-        Project project = getProjectOutreachService().createCampaign(userId, projectId, req);
-        return toDto(project);
-    }
-
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectController.DraftOutreachMessageRes draftOutreachMessage(
             String userId,
             String projectId,
@@ -1358,6 +1422,25 @@ public class ProjectService {
                     .filter(c -> c.getStatus() != null && Set.of("draft", "ready", "paused").contains(c.getStatus().toLowerCase(Locale.ROOT)))
                     .findFirst()
                     .orElse(null);
+        }
+
+        if (researchLimiter != null) {
+            SharedRateLimiter.Decision decision = researchLimiter.consume(
+                    "research-workspace:" + project.getUserId(), maxResearchPerWorkspace);
+            if (!decision.allowed()) {
+                HttpHeaders headers = new HttpHeaders();
+                headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Research limit reached. Retry in " + decision.retryAfterSeconds() + " seconds.") {
+                    @Override
+                    public HttpHeaders getHeaders() {
+                        return headers;
+                    }
+                };
+            }
+        }
+        if (subscriptionService != null) {
+            inTransactionWithoutResult(() -> subscriptionService.consumeCredits(project.getUserId(), 1));
         }
 
         Hypothesis activeHyp = hypothesisRepository.findCurrentByProjectId(projectId)
@@ -1619,8 +1702,10 @@ public class ProjectService {
     public BusinessProjectDto synthesizeReplies(String userId, String projectId) {
         Project project = getReplySynthesisService().synthesizeReplies(
                 userId, projectId, replyAiKey, replyAiModel, replyAiUrl, outreachEnabled, aiCallBudgetService);
-        maybeGeneratePivotBranches(project, "reply_synthesis", null);
-        return toDto(projectRepository.save(project));
+        return inTransaction(() -> {
+            maybeGeneratePivotBranches(project, "reply_synthesis", null);
+            return toDto(projectRepository.save(project));
+        });
     }
 
     // ==========================================
@@ -1636,7 +1721,7 @@ public class ProjectService {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Landing page not found");
             }
             Subscription sub = subscriptionRepository.findByUserId(project.getUserId()).orElse(null);
-            if (sub == null || "free".equalsIgnoreCase(sub.getTier())) {
+            if (sub == null || "free".equalsIgnoreCase(sub.getTier()) || !dev.anlyzr.api.subscription.SubscriptionService.isEntitlementActive(sub)) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Creating landing pages requires a Builder subscription or higher.");
             }
             subscriptionService.consumeCredits(project.getUserId(), 1);
@@ -1681,7 +1766,7 @@ public class ProjectService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Landing page not found"));
 
         Subscription sub = subscriptionRepository.findByUserId(project.getUserId()).orElse(null);
-        if (sub == null || "free".equalsIgnoreCase(sub.getTier())) {
+        if (sub == null || "free".equalsIgnoreCase(sub.getTier()) || !dev.anlyzr.api.subscription.SubscriptionService.isEntitlementActive(sub)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Publishing landing pages requires a Builder subscription or higher.");
         }
 
@@ -1716,11 +1801,24 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public List<PublicCtaSubmissionDto> getLandingPageSubmissions(String userId, String projectId, String pageId) {
-        getProjectOrThrow(userId, projectId);
+        return getLandingPageSubmissions(userId, projectId, pageId, 200);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicCtaSubmissionDto> getLandingPageSubmissions(String userId, String projectId, String pageId, int limit) {
+        getProjectForPermission(userId, projectId, TeamPermission.PROJECT_READ);
         LandingPage page = landingPageRepository.findByIdAndProjectId(pageId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Landing page not found"));
 
-        return ctaSubmissionRepository.findByPageId(page.getId()).stream()
+        int boundedLimit = Math.max(1, Math.min(limit, 500));
+        List<PublicCtaSubmission> submissions = ctaSubmissionRepository.findByPageIdOrderByCreatedAtDesc(
+                page.getId(), org.springframework.data.domain.PageRequest.of(0, boundedLimit));
+        if (submissions == null || submissions.isEmpty()) {
+            List<PublicCtaSubmission> fallback = ctaSubmissionRepository.findByPageId(page.getId());
+            submissions = fallback == null ? List.of() : fallback.stream().limit(boundedLimit).toList();
+        }
+
+        return submissions.stream()
                 .map(s -> new PublicCtaSubmissionDto(
                         s.getId(),
                         s.getPageId(),
@@ -1735,13 +1833,91 @@ public class ProjectService {
 
     public BusinessProjectDto recordLandingPageMetrics(String userId, String projectId, String pageId, LandingMetricsReq metrics) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        if (metrics == null || metrics.visitors() < 0 || metrics.signups() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Visitors and signups must be 0 or greater");
+        }
         LandingPage page = landingPageRepository.findByIdAndProjectId(pageId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Landing page not found"));
 
-        page.setVisitorCount(page.getVisitorCount() + metrics.visitors());
-        page.setSignupCount(page.getSignupCount() + metrics.signups());
+        page.setVisitorCount(metrics.visitors());
+        page.setSignupCount(metrics.signups());
+        page.setState("complete");
         landingPageRepository.save(page);
 
+        double conversionRate = metrics.visitors() > 0 ? (metrics.signups() * 100.0) / metrics.visitors() : 0.0;
+        String formattedRate = String.format(Locale.ROOT, "%.1f", conversionRate);
+        String resolvedStatus = (metrics.status() != null && !metrics.status().isBlank())
+                ? metrics.status().trim()
+                : (conversionRate < 1.5 ? "contradictory" : "verified");
+        String resolvedDimension = (metrics.dimension() != null && !metrics.dimension().isBlank())
+                ? metrics.dimension().trim()
+                : (page.getPricingSignal() != null && !page.getPricingSignal().isBlank() ? "willingness_to_pay" : "demand");
+        String headlineLabel = page.getHeadline() != null && !page.getHeadline().isBlank()
+                ? page.getHeadline()
+                : "Validation Landing Page";
+        String resolvedClaimText = (metrics.claimText() != null && !metrics.claimText().isBlank())
+                ? metrics.claimText().trim()
+                : "Landing page test for \"" + headlineLabel + "\" yielded " + metrics.signups()
+                  + " signups from " + metrics.visitors() + " visitors (" + formattedRate + "% conversion rate).";
+
+        Instant now = Instant.now();
+        Source src = new Source();
+        src.setId(IdGenerator.newId());
+        src.setCapturedAt(now);
+        src.setProjectId(projectId);
+        src.setTitle("Landing Page Results (" + headlineLabel + ")");
+        src.setType("analytics_event");
+        src.setPublisher("Validation Landing Page Experiment");
+        src.setStatus(resolvedStatus);
+        src.setKind("observed_behavior");
+        src.setProvenance("real_observed");
+        src.setNote(metrics.notes() != null && !metrics.notes().isBlank()
+                ? metrics.notes().trim()
+                : metrics.signups() + " signups out of " + metrics.visitors() + " visitors (" + formattedRate + "% conversion rate).");
+        Source savedSrc = sourceRepository.save(src);
+        String srcId = savedSrc != null && savedSrc.getId() != null ? savedSrc.getId() : src.getId();
+
+        Claim cl = new Claim();
+        cl.setId(IdGenerator.newId());
+        cl.setProjectId(projectId);
+        cl.setText(resolvedClaimText);
+        cl.setAssumptionType(resolvedDimension);
+        cl.setConfidence("verified".equals(resolvedStatus) ? 80 : 30);
+        cl.setStatus(resolvedStatus);
+        Claim savedCl = claimRepository.save(cl);
+        String clId = savedCl != null && savedCl.getId() != null ? savedCl.getId() : cl.getId();
+
+        Evidence ev = new Evidence();
+        ev.setId(IdGenerator.newId());
+        ev.setCapturedAt(now);
+        ev.setProjectId(projectId);
+        ev.setClaimId(clId);
+        ev.setSourceId(srcId);
+        ev.setSummary(resolvedClaimText + " (" + formattedRate + "% conversion rate).");
+        ev.setStatus(resolvedStatus);
+        ev.setStrength("strong");
+        ev.setDimension(resolvedDimension);
+        ev.setEvidenceKind("observed_behavior");
+        ev.setProvenance("real_observed");
+        Evidence savedEv = evidenceRepository.save(ev);
+        String evId = savedEv != null && savedEv.getId() != null ? savedEv.getId() : ev.getId();
+
+        String targetHypId = page.getHypothesisId();
+        if (targetHypId == null || targetHypId.isBlank()) {
+            targetHypId = hypothesisRepository.findCurrentByProjectId(projectId).map(Hypothesis::getId).orElse(null);
+        }
+        if (targetHypId != null && !targetHypId.isBlank() && linkRepository != null
+                && !linkRepository.existsByHypothesisIdAndEvidenceId(targetHypId, evId)) {
+            HypothesisEvidenceLink link = new HypothesisEvidenceLink();
+            link.setHypothesisId(targetHypId);
+            link.setEvidenceId(evId);
+            link.setRelationship("contradictory".equals(resolvedStatus) ? "contradicts" : "supports");
+            linkRepository.save(link);
+        }
+
+        addTimelineEvent(projectId, "Landing page validation completed",
+                "Recorded result: " + metrics.signups() + "/" + metrics.visitors() + " signups (" + formattedRate
+                        + "% conversion). Evidence status set to " + resolvedStatus + ".", "experiment");
         evaluateAndApplyVerdict(project);
         maybeGeneratePivotBranches(project, "landing_page_metrics", null);
         recordAudit(userId, projectId, "LANDING_METRICS_RECORDED");
@@ -1805,15 +1981,17 @@ public class ProjectService {
         );
     }
 
+    @Transactional
     public void recordPublicPageView(String slug) {
-        LandingPage p = publicPageOrThrow(slug);
+        LandingPage p = publicPageForUpdateOrThrow(slug);
         p.setVisitorCount(p.getVisitorCount() + 1);
         landingPageRepository.save(p);
         syncLandingPageOutcomeToExperiments(p);
     }
 
+    @Transactional
     public void recordPublicCtaSubmission(String slug, String email, String name, String action, String notes) {
-        LandingPage p = publicPageOrThrow(slug);
+        LandingPage p = publicPageForUpdateOrThrow(slug);
         String normalizedEmail = PublicCtaEmail.normalize(email);
             p.setCtaClickCount(p.getCtaClickCount() + 1);
             if (normalizedEmail != null) {
@@ -1830,22 +2008,31 @@ public class ProjectService {
             sub.setNotes(notes);
             ctaSubmissionRepository.save(sub);
 
-            projectRepository.findById(p.getProjectId()).ifPresent(project -> {
-                String label = normalizedEmail != null ? normalizedEmail : "Anonymous visitor";
-                addTimelineEvent(project.getId(), "Public conversion", "Visitor converted on /v/" + slug + " (" + label + ")", "experiment");
+            projectRepository.findByIdForUpdate(p.getProjectId())
+                    .or(() -> projectRepository.findById(p.getProjectId()))
+                    .ifPresent(project -> {
+                addTimelineEvent(project.getId(), "Public conversion",
+                        "Visitor converted on /v/" + slug + "; contact details are stored separately.", "experiment");
 
                 if (normalizedEmail != null) {
-                    Source src = new Source();
-                    src.setId(dev.anlyzr.common.IdGenerator.newId());
-                    src.setProjectId(project.getId());
-                    src.setTitle("Landing Page Conversion: " + p.getHeadline());
-                    src.setType("analytics_event");
-                    src.setPublisher("Public Landing Page (/v/" + slug + ")");
-                    src.setStatus("user_supplied");
-                    src.setNote("Unverified public form submission via '" + action + "'; contact details are stored separately.");
-                    src.setUrl("/v/" + slug);
-                    Source savedSrc = sourceRepository.save(src);
-                    String srcId = savedSrc != null && savedSrc.getId() != null ? savedSrc.getId() : src.getId();
+                    String sourceUrl = "/v/" + slug;
+                    Source existingSrc = sourceRepository.findByProjectIdAndUrl(project.getId(), sourceUrl).orElse(null);
+                    String srcId;
+                    if (existingSrc != null && existingSrc.getId() != null) {
+                        srcId = existingSrc.getId();
+                    } else {
+                        Source src = new Source();
+                        src.setId(dev.anlyzr.common.IdGenerator.newId());
+                        src.setProjectId(project.getId());
+                        src.setTitle("Landing Page Conversion: " + p.getHeadline());
+                        src.setType("analytics_event");
+                        src.setPublisher("Public Landing Page (" + sourceUrl + ")");
+                        src.setStatus("user_supplied");
+                        src.setNote("Unverified public form submission via '" + action + "'; contact details are stored separately.");
+                        src.setUrl(sourceUrl);
+                        Source savedSrc = sourceRepository.save(src);
+                        srcId = savedSrc != null && savedSrc.getId() != null ? savedSrc.getId() : src.getId();
+                    }
 
                     Claim cl = new Claim();
                     cl.setId(dev.anlyzr.common.IdGenerator.newId());
@@ -1875,6 +2062,13 @@ public class ProjectService {
                 projectRepository.save(project);
             });
         recordAudit(null, p.getProjectId(), "PUBLIC_CONVERSION_RECORDED");
+    }
+
+    private LandingPage publicPageForUpdateOrThrow(String slug) {
+        return landingPageRepository.findBySlugForUpdate(slug)
+                .or(() -> landingPageRepository.findBySlug(slug))
+                .filter(ProjectService::isPubliclyPublished)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Validation page not found"));
     }
 
     private LandingPage publicPageOrThrow(String slug) {
@@ -1950,7 +2144,7 @@ public class ProjectService {
                 .distinct().limit(30).toList();
     }
 
-    private void syncLandingPageOutcomeToExperiments(LandingPage page) {
+    public void syncLandingPageOutcomeToExperiments(LandingPage page) {
         if (page == null || page.getProjectId() == null) return;
         List<Experiment> projectExperiments = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(page.getProjectId()));
         if (projectExperiments.isEmpty()) return;
@@ -1980,8 +2174,13 @@ public class ProjectService {
 
     private void autoPopulateIcp(Project project, boolean allowBedrock) {
         if (project == null) return;
+        IcpProfileDto extracted = (allowBedrock && needsIcpAutoPopulate(project)) ? extractIcpWithBedrock(project) : null;
+        autoPopulateIcpWithExtracted(project, extracted);
+    }
+
+    private void autoPopulateIcpWithExtracted(Project project, IcpProfileDto extracted) {
+        if (project == null) return;
         if (needsIcpAutoPopulate(project)) {
-            IcpProfileDto extracted = allowBedrock ? extractIcpWithBedrock(project) : null;
             IcpProfileDto fallback = extractIcpDeterministically(project);
 
             if (isBlankList(project.getIcpIndustries())) {
@@ -2160,6 +2359,13 @@ public class ProjectService {
         }
     }
 
+    @jakarta.annotation.PreDestroy
+    public void closeBedrockClient() {
+        if (ownsBedrockClient && bedrockClient != null) {
+            bedrockClient.close();
+        }
+    }
+
     private BedrockRuntimeClient resolveBedrockClient() {
         if (!"bedrock".equalsIgnoreCase(boardProvider)) {
             if (bedrockClient == null) return null;
@@ -2177,6 +2383,7 @@ public class ProjectService {
                     .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(15))
                             .retryPolicy(RetryPolicy.builder(software.amazon.awssdk.core.retry.RetryMode.ADAPTIVE).numRetries(2).build()))
                     .build();
+            ownsBedrockClient = true;
             return bedrockClient;
         } catch (Exception ex) {
             log.warn("Unable to initialize BedrockRuntimeClient for ICP extraction: {}", ex.getMessage());
@@ -2709,24 +2916,162 @@ public class ProjectService {
     }
 
     private <T> List<T> safeList(List<T> list) {
-        return list != null ? list : Collections.emptyList();
+        return list != null ? new ArrayList<>(list) : Collections.emptyList();
+    }
+
+    private record ProjectRelations(
+            List<Hypothesis> hypotheses,
+            List<Source> sources,
+            List<Claim> claims,
+            List<Evidence> evidenceList,
+            List<Experiment> experiments,
+            List<HypothesisEvidenceLink> allLinks,
+            List<LandingPage> landingPages,
+            List<dev.anlyzr.domain.customdomain.CustomDomain> customDomains,
+            List<Prospect> prospects,
+            List<OutreachMessage> messages,
+            List<Campaign> campaigns,
+            List<Branch> branches,
+            List<BusinessMetric> metrics,
+            List<TimelineEvent> timeline,
+            List<ReplyInsight> replyInsights,
+            List<MarketingIteration> marketingIterations,
+            String subscriptionTier,
+            List<AutonomousRunDto> autonomousRuns
+    ) {}
+
+    private List<BusinessProjectDto> toDtosBatch(List<Project> projects) {
+        if (projects == null || projects.isEmpty()) {
+            return List.of();
+        }
+        if (projects.size() == 1) {
+            return List.of(toDto(projects.get(0)));
+        }
+        List<String> projectIds = projects.stream().map(Project::getId).filter(Objects::nonNull).toList();
+        Set<String> ownerIds = projects.stream().map(Project::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+
+        Map<String, List<Hypothesis>> hypByProject = safeList(hypothesisRepository.findByProjectIdInOrderByCreatedAtAsc(projectIds))
+                .stream().collect(Collectors.groupingBy(Hypothesis::getProjectId));
+        List<String> allHypIds = hypByProject.values().stream().flatMap(List::stream).map(Hypothesis::getId).toList();
+        Map<String, List<HypothesisEvidenceLink>> linksByHypId = allHypIds.isEmpty() ? Map.of()
+                : safeList(linkRepository.findByHypothesisIdIn(allHypIds))
+                        .stream().collect(Collectors.groupingBy(HypothesisEvidenceLink::getHypothesisId));
+
+        Map<String, List<Source>> sourcesByProject = safeList(sourceRepository.findByProjectIdInOrderByCapturedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Source::getProjectId));
+        Map<String, List<Claim>> claimsByProject = safeList(claimRepository.findByProjectIdIn(projectIds))
+                .stream().collect(Collectors.groupingBy(Claim::getProjectId));
+        Map<String, List<Evidence>> evidenceByProject = safeList(evidenceRepository.findByProjectIdInOrderByCapturedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Evidence::getProjectId));
+        Map<String, List<Experiment>> experimentsByProject = safeList(experimentRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Experiment::getProjectId));
+        Map<String, List<LandingPage>> pagesByProject = safeList(landingPageRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(LandingPage::getProjectId));
+        Map<String, List<dev.anlyzr.domain.customdomain.CustomDomain>> domainsByProject = customDomainRepository == null ? Map.of()
+                : safeList(customDomainRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                        .stream().collect(Collectors.groupingBy(dev.anlyzr.domain.customdomain.CustomDomain::getProjectId));
+        Map<String, List<Prospect>> prospectsByProject = safeList(prospectRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Prospect::getProjectId));
+        Map<String, List<OutreachMessage>> messagesByProject = safeList(outreachMessageRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(OutreachMessage::getProjectId));
+        Map<String, List<Campaign>> campaignsByProject = safeList(campaignRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Campaign::getProjectId));
+        Map<String, List<Branch>> branchesByProject = safeList(branchRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(Branch::getProjectId));
+        Map<String, List<BusinessMetric>> metricsByProject = safeList(metricRepository.findByProjectIdInOrderByLabelAsc(projectIds))
+                .stream().collect(Collectors.groupingBy(BusinessMetric::getProjectId));
+        Map<String, List<TimelineEvent>> timelineByProject = safeList(timelineRepository.findByProjectIdInOrderByTimestampDesc(projectIds))
+                .stream().collect(Collectors.groupingBy(TimelineEvent::getProjectId));
+        Map<String, List<ReplyInsight>> replyInsightsByProject = safeList(replyInsightRepository.findByProjectIdIn(projectIds))
+                .stream().collect(Collectors.groupingBy(ReplyInsight::getProjectId));
+        Map<String, List<MarketingIteration>> marketingByProject = marketingIterationRepository == null ? Map.of()
+                : safeList(marketingIterationRepository.findByProjectIdInOrderByCreatedAtDesc(projectIds))
+                        .stream().collect(Collectors.groupingBy(MarketingIteration::getProjectId));
+        Map<String, String> tierByUser = ownerIds.isEmpty() ? Map.of()
+                : safeList(subscriptionRepository.findByUserIdIn(ownerIds)).stream()
+                        .collect(Collectors.toMap(Subscription::getUserId, Subscription::getTier, (a, b) -> a));
+        Map<String, List<AutonomousRunDto>> autonomousByProject = autonomousValidationService == null ? Map.of()
+                : autonomousValidationService.forProjects(projectIds);
+
+        List<BusinessProjectDto> dtos = new ArrayList<>(projects.size());
+        for (Project p : projects) {
+            String pid = p.getId();
+            List<Hypothesis> pHyps = hypByProject.getOrDefault(pid, List.of());
+            List<HypothesisEvidenceLink> pLinks = pHyps.stream()
+                    .flatMap(h -> linksByHypId.getOrDefault(h.getId(), List.of()).stream())
+                    .toList();
+            String tier = tierByUser.getOrDefault(p.getUserId(),
+                    subscriptionRepository.findByUserId(p.getUserId()).map(Subscription::getTier).orElse("free"));
+            ProjectRelations rel = new ProjectRelations(
+                    pHyps,
+                    sourcesByProject.getOrDefault(pid, List.of()),
+                    claimsByProject.getOrDefault(pid, List.of()),
+                    evidenceByProject.getOrDefault(pid, List.of()),
+                    experimentsByProject.getOrDefault(pid, List.of()),
+                    pLinks,
+                    pagesByProject.getOrDefault(pid, List.of()),
+                    domainsByProject.getOrDefault(pid, List.of()),
+                    prospectsByProject.getOrDefault(pid, List.of()),
+                    messagesByProject.getOrDefault(pid, List.of()),
+                    campaignsByProject.getOrDefault(pid, List.of()),
+                    branchesByProject.getOrDefault(pid, List.of()),
+                    metricsByProject.getOrDefault(pid, List.of()),
+                    timelineByProject.getOrDefault(pid, List.of()),
+                    replyInsightsByProject.getOrDefault(pid, List.of()),
+                    marketingByProject.getOrDefault(pid, List.of()),
+                    tier,
+                    autonomousByProject.getOrDefault(pid, List.of())
+            );
+            dtos.add(toDto(p, rel));
+        }
+        return dtos;
     }
 
     private BusinessProjectDto toDto(Project p) {
         List<Hypothesis> hypList = safeList(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc(p.getId()));
+        List<String> hypIds = hypList.stream().map(Hypothesis::getId).toList();
+        List<HypothesisEvidenceLink> allLinks = hypIds.isEmpty() ? List.of() : safeList(linkRepository.findByHypothesisIdIn(hypIds));
+        ProjectRelations rel = new ProjectRelations(
+                hypList,
+                safeList(sourceRepository.findByProjectIdOrderByCapturedAtDesc(p.getId())),
+                safeList(claimRepository.findByProjectId(p.getId())),
+                safeList(evidenceRepository.findByProjectIdOrderByCapturedAtDesc(p.getId())),
+                safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                allLinks,
+                safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                customDomainRepository == null ? List.of() : safeList(customDomainRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                safeList(prospectRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                safeList(outreachMessageRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                safeList(campaignRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                safeList(metricRepository.findByProjectIdOrderByLabelAsc(p.getId())),
+                safeList(timelineRepository.findByProjectIdOrderByTimestampDesc(p.getId())),
+                safeList(replyInsightRepository.findByProjectId(p.getId())),
+                marketingIterationRepository == null ? List.of()
+                        : safeList(marketingIterationRepository.findByProjectIdOrderByCreatedAtDesc(p.getId())),
+                subscriptionRepository.findByUserId(p.getUserId()).map(Subscription::getTier).orElse("free"),
+                autonomousValidationService == null ? List.of() : autonomousValidationService.forProject(p.getUserId(), p.getId())
+        );
+        return toDto(p, rel);
+    }
+
+    private BusinessProjectDto toDto(Project p, ProjectRelations rel) {
+        List<Hypothesis> hypList = rel.hypotheses();
         Hypothesis currentHyp = hypList.stream().filter(Hypothesis::isCurrent).findFirst()
                 .orElse(hypList.isEmpty() ? null : hypList.get(0));
 
-        List<Source> sources = safeList(sourceRepository.findByProjectIdOrderByCapturedAtDesc(p.getId()));
-        List<Claim> claims = safeList(claimRepository.findByProjectId(p.getId()));
-        List<Evidence> evidenceList = safeList(evidenceRepository.findByProjectIdOrderByCapturedAtDesc(p.getId()));
-        List<Experiment> experiments = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
+        List<Source> sources = rel.sources();
+        Map<String, Source> sourceById = sources.stream()
+                .filter(s -> s.getId() != null)
+                .collect(Collectors.toMap(Source::getId, s -> s, (a, b) -> a));
+        List<Claim> claims = rel.claims();
+        List<Evidence> evidenceList = rel.evidenceList();
+        List<Experiment> experiments = rel.experiments();
         Map<String, List<Experiment>> experimentsByHypothesis = experiments.stream()
                 .filter(ex -> ex.getHypothesisId() != null)
                 .collect(Collectors.groupingBy(Experiment::getHypothesisId));
 
-        List<String> hypIds = hypList.stream().map(Hypothesis::getId).toList();
-        List<HypothesisEvidenceLink> allLinks = hypIds.isEmpty() ? List.of() : safeList(linkRepository.findByHypothesisIdIn(hypIds));
+        List<HypothesisEvidenceLink> allLinks = rel.allLinks();
         Map<String, List<HypothesisEvidenceLink>> linksByHypothesis = allLinks.stream()
                 .collect(Collectors.groupingBy(HypothesisEvidenceLink::getHypothesisId));
 
@@ -2747,16 +3092,19 @@ public class ProjectService {
         List<HypothesisDto> hypothesisDtos = new ArrayList<>(hypDtoMap.values());
         HypothesisDto currentHypDto = currentHyp != null ? hypDtoMap.get(currentHyp.getId()) : null;
 
-        List<LandingPage> landingPages = safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        List<Prospect> prospects = safeList(prospectRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        List<OutreachMessage> messages = safeList(outreachMessageRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        List<Campaign> campaigns = safeList(campaignRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        List<Branch> branches = safeList(branchRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
-        List<BusinessMetric> metrics = safeList(metricRepository.findByProjectIdOrderByLabelAsc(p.getId()));
-        List<TimelineEvent> timeline = safeList(timelineRepository.findByProjectIdOrderByTimestampDesc(p.getId()));
-        List<ReplyInsight> replyInsights = safeList(replyInsightRepository.findByProjectId(p.getId()));
-        List<MarketingIteration> marketingIterations = marketingIterationRepository == null ? List.of()
-                : safeList(marketingIterationRepository.findByProjectIdOrderByCreatedAtDesc(p.getId()));
+        List<LandingPage> landingPages = rel.landingPages();
+        List<dev.anlyzr.domain.customdomain.CustomDomain> customDomains = rel.customDomains();
+        List<dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto> customDomainDtos = customDomains.stream()
+                .map(this::toCustomDomainDto)
+                .toList();
+        List<Prospect> prospects = rel.prospects();
+        List<OutreachMessage> messages = rel.messages();
+        List<Campaign> campaigns = rel.campaigns();
+        List<Branch> branches = rel.branches();
+        List<BusinessMetric> metrics = rel.metrics();
+        List<TimelineEvent> timeline = rel.timeline();
+        List<ReplyInsight> replyInsights = rel.replyInsights();
+        List<MarketingIteration> marketingIterations = rel.marketingIterations();
 
         DecisionProvenanceDto sysProv = new DecisionProvenanceDto(
                 p.getVerdictReason(),
@@ -2782,11 +3130,23 @@ public class ProjectService {
                         !"complete".equals(ex.getStatus())).findFirst().map(ex -> List.of(ex.getMethod())).orElse(List.of())
         );
 
+        List<LandingPageDto> landingPageDtos = new ArrayList<>(landingPages.size());
+        for (int i = 0; i < landingPages.size(); i++) {
+            LandingPage lp = landingPages.get(i);
+            final int pageIdx = i;
+            dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto linkedDomain = customDomainDtos.stream()
+                    .filter(d -> (d.landingPageId() != null && d.landingPageId().equals(lp.getId()))
+                            || (d.landingPageId() == null && pageIdx == 0))
+                    .findFirst()
+                    .orElse(null);
+            landingPageDtos.add(toLandingPageDto(lp, resolvedTargetCustomer, p.getGeography(), linkedDomain));
+        }
+
         boolean unsupportedHistoricalBuild = "build".equals(p.getUserDecision()) && !"build".equals(p.getRecommendedDecision());
         return new BusinessProjectDto(
                 p.getId(),
                 p.getUserId(),
-                subscriptionRepository.findByUserId(p.getUserId()).map(Subscription::getTier).orElse("free"),
+                rel.subscriptionTier(),
                 p.getName(),
                 p.getOriginalIdea(),
                 resolvedTargetCustomer,
@@ -2805,18 +3165,16 @@ public class ProjectService {
                 p.getUserDecision(),
                 userProv,
                 p.getConfidence(),
-                List.of(new EvidenceScoreDto("demand",
-                        (int) evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).count(),
-                        evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).map(Evidence::getId).toList(),
-                        currentHyp != null ? currentHyp.getUnresolvedQuestion() : "Which buyer will commit before a product exists?")),
+                computeEvidenceStrengthScores(evidenceList, currentHyp),
                 validationRisks(hypothesisDtos, experimentsByHypothesis, resolvedTargetCustomer),
                 p.getHealth(),
                 route,
                 claims.stream().map(this::toClaimDto).toList(),
-                evidenceList.stream().map(this::toEvidenceDto).toList(),
+                evidenceList.stream().map(e -> toEvidenceDto(e, sourceById.get(e.getSourceId()))).toList(),
                 sources.stream().map(this::toSourceDto).toList(),
                 experiments.stream().map(ex -> toExperimentDto(ex, resolvedTargetCustomer, p.getGeography())).toList(),
-                landingPages.stream().map(lp -> toLandingPageDto(lp, resolvedTargetCustomer, p.getGeography())).toList(),
+                landingPageDtos,
+                customDomainDtos,
                 resolvedIcp,
                 prospects.stream().map(this::toProspectDto).toList(),
                 messages.stream().map(this::toOutreachMessageDto).toList(),
@@ -2824,7 +3182,7 @@ public class ProjectService {
                 replyInsights.stream().map(this::toReplyInsightDto).toList(),
                 p.getReplySynthesis() == null ? null : new ReplySynthesisDto(p.getReplySynthesis(), p.getReplyIdeaAdjustment(), p.getReplySynthesisCount()),
                 branches.stream().map(this::toBranchDto).toList(),
-                autonomousValidationService == null ? List.of() : autonomousValidationService.forProject(p.getUserId(), p.getId()),
+                rel.autonomousRuns(),
                 marketingIterations.stream().map(iteration -> toMarketingIterationDto(iteration, experiments)).toList(),
                 metrics.stream().map(m -> new MetricDto(m.getLabel(), m.getValue(), m.getState())).toList(),
                 timeline.stream().map(t -> new TimelineEventDto(t.getId(), t.getProjectId(), t.getTimestamp().toString(), t.getLabel(), t.getDetail(), t.getType())).toList(),
@@ -2842,6 +3200,76 @@ public class ProjectService {
                         sources.stream().filter(s -> "user_supplied".equals(s.getStatus())).map(Source::getTitle).toList(),
                         sources.stream().filter(s -> "retrieved".equals(s.getStatus())).map(Source::getTitle).toList()
                 )
+        );
+    }
+
+    private List<EvidenceScoreDto> computeEvidenceStrengthScores(List<Evidence> evidenceList, Hypothesis currentHyp) {
+        String demandQuestion = currentHyp != null && currentHyp.getUnresolvedQuestion() != null
+                ? currentHyp.getUnresolvedQuestion()
+                : "Which buyer will commit before a product exists?";
+        Set<String> dims = new LinkedHashSet<>();
+        dims.add("demand");
+        for (Evidence e : evidenceList) {
+            if (e.getDimension() != null && !e.getDimension().isBlank()) {
+                dims.add(e.getDimension().trim());
+            }
+        }
+        List<EvidenceScoreDto> scores = new ArrayList<>();
+        for (String dim : dims) {
+            List<Evidence> dimEvidence = evidenceList.stream()
+                    .filter(e -> dim.equals(e.getDimension()))
+                    .toList();
+            List<Evidence> observedDemand = "demand".equals(dim)
+                    ? evidenceList.stream().filter(e -> "observed_behavior".equals(e.getEvidenceKind()) || "committed_value".equals(e.getEvidenceKind())).toList()
+                    : List.of();
+            int score;
+            List<String> evIds;
+            if ("demand".equals(dim) && dimEvidence.isEmpty()) {
+                score = observedDemand.size();
+                evIds = observedDemand.stream().map(Evidence::getId).toList();
+            } else {
+                evIds = dimEvidence.stream().map(Evidence::getId).toList();
+                int computed = 35;
+                boolean hasRealObserved = false;
+                for (Evidence ev : dimEvidence) {
+                    boolean real = "observed_behavior".equals(ev.getEvidenceKind())
+                            || "committed_value".equals(ev.getEvidenceKind())
+                            || ("customer_statement".equals(ev.getEvidenceKind()) && !"synthetic".equals(ev.getStatus()));
+                    if (real) hasRealObserved = true;
+                    if ("contradictory".equals(ev.getStatus())) {
+                        computed -= "strong".equals(ev.getStrength()) ? 16 : "medium".equals(ev.getStrength()) ? 12 : 8;
+                    } else if (real) {
+                        computed += "strong".equals(ev.getStrength()) ? 18 : "medium".equals(ev.getStrength()) ? 14 : 10;
+                    } else {
+                        computed += "strong".equals(ev.getStrength()) ? 12 : "medium".equals(ev.getStrength()) ? 9 : 6;
+                    }
+                }
+                int cap = hasRealObserved ? 95 : 70;
+                score = dimEvidence.isEmpty() ? 0 : Math.min(cap, Math.max(5, computed));
+            }
+            String question = "demand".equals(dim)
+                    ? demandQuestion
+                    : "Validate " + dim.replace('_', ' ') + " with real observed customer behavior.";
+            scores.add(new EvidenceScoreDto(dim, score, evIds, question));
+        }
+        return scores;
+    }
+
+    private dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto toCustomDomainDto(dev.anlyzr.domain.customdomain.CustomDomain d) {
+        if (d == null) return null;
+        return new dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto(
+                d.getId(),
+                d.getProjectId(),
+                d.getLandingPageId(),
+                d.getDomain(),
+                d.getVerificationStatus(),
+                d.getVerificationToken(),
+                d.getCnameTarget(),
+                d.getCreatedAt() != null ? d.getCreatedAt().toString() : null,
+                d.getVerifiedAt() != null ? d.getVerifiedAt().toString() : null,
+                d.getLastCheckedAt() != null ? d.getLastCheckedAt().toString() : null,
+                d.getErrorMessage(),
+                "simulated".equalsIgnoreCase(d.getVerificationStatus())
         );
     }
 
@@ -2939,20 +3367,86 @@ public class ProjectService {
         return new ClaimDto(c.getId(), c.getProjectId(), c.getText(), c.getAssumptionType(), c.getConfidence(), c.getStatus(), List.of());
     }
 
-    private EvidenceDto toEvidenceDto(Evidence e) {
+    private EvidenceDto toEvidenceDto(Evidence e, Source linkedSource) {
         String kind = e.getEvidenceKind();
         if (kind == null || "manual_observation".equals(kind)) {
-            kind = switch (e.getStatus()) {
+            kind = switch (e.getStatus() != null ? e.getStatus() : "unverified") {
                 case "synthetic", "inferred", "discovered" -> "assumption";
                 case "retrieved" -> "external_research";
                 default -> "customer_statement";
             };
         }
-        return new EvidenceDto(e.getId(), e.getProjectId(), e.getClaimId(), e.getSummary(), e.getSourceId(), e.getStatus(), e.getStrength(), e.getDimension(), e.getCapturedAt().toString(), kind, kind);
+        String provenance = e.getProvenance();
+        if (provenance == null && linkedSource != null) {
+            provenance = linkedSource.getProvenance();
+        }
+        if (provenance == null) {
+            boolean isRealObserved = "observed_behavior".equals(kind)
+                    || "committed_value".equals(kind)
+                    || ("customer_statement".equals(kind)
+                        && !"synthetic".equals(e.getStatus())
+                        && !"inferred".equals(e.getStatus())
+                        && !"discovered".equals(e.getStatus()));
+            provenance = isRealObserved ? "real_observed" : "desk_research";
+        }
+        Integer sentimentScore = e.getSentimentScore();
+        List<String> objectionTags = e.getObjectionTags();
+        if (sentimentScore == null && linkedSource != null) {
+            sentimentScore = linkedSource.getSentimentScore();
+        }
+        if (objectionTags == null && linkedSource != null) {
+            objectionTags = linkedSource.getObjectionTags();
+        }
+        if (linkedSource != null && "outreach_reply".equals(linkedSource.getType())) {
+            String replyLabel = extractReplyLabelFromSourceTitle(linkedSource.getTitle());
+            if (sentimentScore == null && replyLabel != null) {
+                sentimentScore = ProjectOutreachService.defaultSentimentForLabel(replyLabel);
+            }
+            if (objectionTags == null && replyLabel != null) {
+                objectionTags = ProjectOutreachService.defaultObjectionTagsForLabel(replyLabel);
+            }
+        }
+        String capturedAt = e.getCapturedAt() != null ? e.getCapturedAt().toString() : Instant.now().toString();
+        return new EvidenceDto(e.getId(), e.getProjectId(), e.getClaimId(), e.getSummary(), e.getSourceId(), e.getStatus(), e.getStrength(), e.getDimension(), capturedAt, kind, kind, provenance, sentimentScore, objectionTags);
     }
 
     private SourceDto toSourceDto(Source s) {
-        return new SourceDto(s.getId(), s.getProjectId(), s.getTitle(), s.getType(), s.getPublisher(), s.getUrl(), s.getStatus(), s.getNote(), s.getCapturedAt().toString());
+        String kind = s.getKind();
+        if (kind == null) {
+            kind = switch (s.getType() != null ? s.getType() : "") {
+                case "interview", "outreach_reply", "user_observation" -> "customer_statement";
+                case "analytics_event" -> "observed_behavior";
+                case "market_report", "website", "dataset", "uploaded_document" -> "external_research";
+                default -> "synthetic".equals(s.getStatus()) ? "assumption" : "external_research";
+            };
+        }
+        String provenance = s.getProvenance();
+        if (provenance == null) {
+            boolean isReal = ("observed_behavior".equals(kind) || "committed_value".equals(kind) || "customer_statement".equals(kind))
+                    && !"synthetic".equals(s.getStatus()) && !"inferred".equals(s.getStatus()) && !"discovered".equals(s.getStatus());
+            provenance = isReal ? "real_observed" : "desk_research";
+        }
+        Integer sentimentScore = s.getSentimentScore();
+        List<String> objectionTags = s.getObjectionTags();
+        if ("outreach_reply".equals(s.getType())) {
+            String replyLabel = extractReplyLabelFromSourceTitle(s.getTitle());
+            if (sentimentScore == null && replyLabel != null) {
+                sentimentScore = ProjectOutreachService.defaultSentimentForLabel(replyLabel);
+            }
+            if (objectionTags == null && replyLabel != null) {
+                objectionTags = ProjectOutreachService.defaultObjectionTagsForLabel(replyLabel);
+            }
+        }
+        String capturedAt = s.getCapturedAt() != null ? s.getCapturedAt().toString() : Instant.now().toString();
+        return new SourceDto(s.getId(), s.getProjectId(), s.getTitle(), s.getType(), s.getPublisher(), s.getUrl(), s.getStatus(), s.getNote(), capturedAt, kind, provenance, sentimentScore, objectionTags);
+    }
+
+    private String extractReplyLabelFromSourceTitle(String title) {
+        if (title == null) return null;
+        for (String label : List.of("pilot_interest", "interview_accepted", "price_concern", "timing_concern", "wrong_person", "objection", "negative", "positive")) {
+            if (title.contains(label)) return label;
+        }
+        return null;
     }
 
     private ExperimentDto toExperimentDto(Experiment ex) {
@@ -2963,6 +3457,25 @@ public class ProjectService {
         String audience = !isGenericOrBlankAudience(ex.getAudience(), projectGeography)
                 ? ex.getAudience().trim()
                 : firstNonBlank(fallbackAudience, "Operations & Product Lead");
+        String metricLabel = ex.getTargetMetricLabel() != null && !ex.getTargetMetricLabel().isBlank()
+                ? ex.getTargetMetricLabel().trim()
+                : "Target Outcome Rate";
+        String unitSuffix = "percent".equalsIgnoreCase(ex.getMetricUnit()) ? "%" : "";
+        String metricTarget = ex.getTargetMetricValue() != null && !ex.getTargetMetricValue().isBlank()
+                ? ex.getTargetMetricValue().trim()
+                : (ex.getSuccessThreshold() != null
+                        ? ex.getSuccessThreshold().stripTrailingZeros().toPlainString() + unitSuffix
+                        : "10%");
+        String metricCurrent = ex.getActualValue() != null
+                ? ex.getActualValue().stripTrailingZeros().toPlainString() + unitSuffix
+                : ("percent".equalsIgnoreCase(ex.getMetricUnit()) ? "0%" : "0");
+        String metricState = switch (ex.getResultOutcome() != null ? ex.getResultOutcome() : "") {
+            case "success" -> "met";
+            case "failure" -> "missed";
+            case "inconclusive" -> "behind";
+            default -> "running".equals(ex.getStatus()) ? "on_track" : "unknown";
+        };
+        List<MetricDto> expMetrics = List.of(new MetricDto(metricLabel, metricTarget, metricCurrent, metricState));
         return new ExperimentDto(
                 ex.getId(),
                 ex.getProjectId(),
@@ -2974,7 +3487,7 @@ public class ProjectService {
                 ex.getExpectedOutcome(),
                 ex.getActualOutcome(),
                 ex.getStartDate() != null ? ex.getStartDate().toString() : null,
-                List.of(),
+                expMetrics,
                 safeList(ex.getEvidenceGenerated()),
                 ex.getInterpretation(),
                 ex.getDecision(),
@@ -2997,14 +3510,19 @@ public class ProjectService {
     }
 
     private LandingPageDto toLandingPageDto(LandingPage lp) {
-        return toLandingPageDto(lp, null, null);
+        return toLandingPageDto(lp, null, null, null);
     }
 
     private LandingPageDto toLandingPageDto(LandingPage lp, String fallbackAudience) {
-        return toLandingPageDto(lp, fallbackAudience, null);
+        return toLandingPageDto(lp, fallbackAudience, null, null);
     }
 
     private LandingPageDto toLandingPageDto(LandingPage lp, String fallbackAudience, String projectGeography) {
+        return toLandingPageDto(lp, fallbackAudience, projectGeography, null);
+    }
+
+    private LandingPageDto toLandingPageDto(LandingPage lp, String fallbackAudience, String projectGeography,
+                                            dev.anlyzr.api.customdomain.CustomDomainDtos.CustomDomainDto customDomain) {
         String audience = !isGenericOrBlankAudience(lp.getAudience(), projectGeography)
                 ? lp.getAudience().trim()
                 : firstNonBlank(fallbackAudience, "Operations & Product Lead");
@@ -3028,11 +3546,32 @@ public class ProjectService {
                 lp.getVisitorCount(),
                 lp.getCtaClickCount(),
                 lp.getSignupCount(),
-                lp.getPublishedAt() != null ? lp.getPublishedAt().toString() : null
+                lp.getPublishedAt() != null ? lp.getPublishedAt().toString() : null,
+                customDomain
         );
     }
 
     private ProspectDto toProspectDto(Prospect p) {
+        List<ContactDto> contacts = List.of();
+        String buyer = p.getSuggestedBuyer();
+        if (buyer != null && !buyer.isBlank()) {
+            String trimmedBuyer = buyer.trim();
+            String contactName = trimmedBuyer;
+            String contactRole = trimmedBuyer;
+            int paren = trimmedBuyer.indexOf('(');
+            if (paren > 0) {
+                contactName = trimmedBuyer.substring(0, paren).trim();
+                int closeParen = trimmedBuyer.lastIndexOf(')');
+                contactRole = closeParen > paren
+                        ? trimmedBuyer.substring(paren + 1, closeParen).trim()
+                        : trimmedBuyer.substring(paren + 1).trim();
+            }
+            String conf = "verified".equalsIgnoreCase(p.getVerificationState()) ? "high" : "medium";
+            contacts = List.of(new ContactDto("contact-" + p.getId(), contactName, contactRole, conf));
+        }
+        String channel = (p.getRecipientEmail() != null && !p.getRecipientEmail().isBlank())
+                ? "Email"
+                : ((p.getWebsite() != null && !p.getWebsite().isBlank()) ? "Web / LinkedIn" : "Direct Outreach");
         return new ProspectDto(
                 p.getId(),
                 p.getProjectId(),
@@ -3042,13 +3581,14 @@ public class ProjectService {
                 p.getLocation(),
                 p.getEmployeeCount(),
                 p.getFitScore(),
-                p.getReasonForFit(),
+                p.getReasonForFit() != null ? p.getReasonForFit() : "",
                 p.getProbablePain(),
                 p.getSuggestedBuyer(),
                 p.getRecipientEmail(),
-                List.of(),
+                contacts,
                 p.getState(),
-                p.getVerificationState()
+                p.getVerificationState(),
+                channel
         );
     }
 

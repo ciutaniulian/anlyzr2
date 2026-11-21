@@ -111,4 +111,24 @@ class GlobalExceptionHandlerTest {
         assertThat(body.status()).isEqualTo(409);
         assertThat(body.error()).isEqualTo("Email already registered");
     }
+
+    @Test
+    @DisplayName("ResponseStatusException forwards custom headers such as Retry-After")
+    void handleResponseStatus_ForwardsHeaders() {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("Retry-After", "42");
+        ResponseStatusException ex = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Rate limit exceeded") {
+            @Override
+            public org.springframework.http.HttpHeaders getHeaders() {
+                return headers;
+            }
+        };
+
+        ResponseEntity<ApiError> response = handler.handleResponseStatus(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("42");
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(429);
+    }
 }

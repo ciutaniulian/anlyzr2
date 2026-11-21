@@ -39,6 +39,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiError> handleResponseStatus(ResponseStatusException ex) {
         return ResponseEntity.status(ex.getStatusCode())
+                .headers(ex.getHeaders())
                 .body(ApiError.of(ex.getStatusCode().value(), ex.getReason() != null ? ex.getReason() : "Error",
                         ex.getMessage().contains(":") ? ex.getMessage().substring(ex.getMessage().indexOf(':') + 2) : ex.getMessage()));
     }

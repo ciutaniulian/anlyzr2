@@ -1,5 +1,5 @@
 import { TEAM_PERMISSIONS, type TeamPermission } from "../../services/teamContracts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Sparkles } from "lucide-react";
 import type {
   BusinessMetric,
@@ -33,18 +33,19 @@ import type {
 } from "../../services/contracts";
 import { LIFECYCLE_STAGES, getStageForTab, projectTabs, type ProjectTab } from "../../app/routes";
 import { ProjectOverviewView } from "./ProjectOverviewView";
-import { ResearchView } from "../research/ResearchView";
-import { EvidenceLedgerView } from "../evidence/EvidenceLedgerView";
-import { ValidationView } from "../validation/ValidationView";
-import { BranchesView } from "../branches/BranchesView";
-import { DiagnosisView } from "../diagnosis/DiagnosisView";
-import { HistoryView } from "../history/HistoryView";
-import { ValidationBoardView } from "../board/ValidationBoardView";
-import { ValidationDossierView } from "../dossier/ValidationDossierView";
-import { decisionLabel } from "./projectCopy";
+import { decisionLabel, stageLabel } from "./projectCopy";
 import { DecisionLoopRail } from "../../components/ui/DecisionLoopRail";
 import { DecisionRecordModal } from "./components/DecisionRecordModal";
 import { Button } from "../../components/ui/Button";
+
+const ResearchView = lazy(() => import("../research/ResearchView").then((m) => ({ default: m.ResearchView })));
+const EvidenceLedgerView = lazy(() => import("../evidence/EvidenceLedgerView").then((m) => ({ default: m.EvidenceLedgerView })));
+const ValidationView = lazy(() => import("../validation/ValidationView").then((m) => ({ default: m.ValidationView })));
+const BranchesView = lazy(() => import("../branches/BranchesView").then((m) => ({ default: m.BranchesView })));
+const DiagnosisView = lazy(() => import("../diagnosis/DiagnosisView").then((m) => ({ default: m.DiagnosisView })));
+const HistoryView = lazy(() => import("../history/HistoryView").then((m) => ({ default: m.HistoryView })));
+const ValidationBoardView = lazy(() => import("../board/ValidationBoardView").then((m) => ({ default: m.ValidationBoardView })));
+const ValidationDossierView = lazy(() => import("../dossier/ValidationDossierView").then((m) => ({ default: m.ValidationDossierView })));
 
 interface ProjectPageProps {
   project: BusinessProject;
@@ -72,7 +73,10 @@ interface ProjectPageProps {
   onRecordDecision?: (projectId: string, payload: RecordDecisionPayload) => Promise<BusinessProject>;
 
   // Research & Evidence
-  onRunResearch: (projectId: string) => Promise<BusinessProject>;
+  onRunResearch: (
+    projectId: string,
+    options?: { provider?: "synthetic" | "verified"; focus?: string; isInitialPipeline?: boolean }
+  ) => Promise<BusinessProject>;
   onAddEvidence?: (projectId: string, payload: AddEvidencePayload) => Promise<BusinessProject>;
   onAttachEvidenceToHypothesis?: (
     projectId: string,
@@ -212,10 +216,6 @@ export function ProjectPage({
   onNotice,
 }: ProjectPageProps) {
   const can = (permission: TeamPermission) => permissions.includes(permission);
-
-  function stageLabel(stage: string) {
-    return stage.replaceAll("_", " ");
-  }
 
   const [isDecisionModalOpen, setIsDecisionModalOpen] = useState(false);
   const [tabTransition, setTabTransition] = useState<{ prevTabId: ProjectTab; direction: string }>({
@@ -429,6 +429,7 @@ export function ProjectPage({
         />
       )}
 
+      <Suspense fallback={<div className="loading-state"><strong>Loading section...</strong></div>}>
       <div key={tab} className={transitionDirection}>
         {tab === "overview" && (
           <ProjectOverviewView
@@ -542,6 +543,7 @@ export function ProjectPage({
         )}
         {tab === "history" && <HistoryView project={project} onNavigate={onNavigate} />}
       </div>
+      </Suspense>
 
       {isDecisionModalOpen && onRecordDecision && (
         <DecisionRecordModal

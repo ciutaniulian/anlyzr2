@@ -20,8 +20,6 @@ import {
   runInitialAnalysisPipeline,
 } from "../features/workspace/initialAnalysisPipeline";
 import { ProjectsListView } from "../features/projects/ProjectsListView";
-import { PublicValidationPage } from "../features/public/PublicValidationPage";
-import { PublicLandingPage } from "../features/public/PublicLandingPage";
 import { KeyboardShortcutsModal } from "../components/ui/KeyboardShortcutsModal";
 import { buildEightDimensionCertaintyBaseline } from "../domain/certainty";
 import { activeAuthService, isDemoMode, usesMockServices } from "../services/serviceFactory";
@@ -32,6 +30,8 @@ import { captureTeamInviteToken, clearTeamInviteToken, readTeamInviteToken } fro
 import { pivotDraftPayload } from "../services/pivotBranch";
 
 // Lazily loaded — deferred until the route is first visited
+const PublicValidationPage = lazy(() => import("../features/public/PublicValidationPage").then(m => ({ default: m.PublicValidationPage })));
+const PublicLandingPage = lazy(() => import("../features/public/PublicLandingPage").then(m => ({ default: m.PublicLandingPage })));
 const ProjectPage = lazy(() => import("../features/projects/ProjectPage").then(m => ({ default: m.ProjectPage })));
 const SettingsView = lazy(() => import("../features/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 const TeamInviteView = lazy(() => import("../features/settings/TeamInviteView").then(m => ({ default: m.TeamInviteView })));
@@ -289,10 +289,10 @@ export function App() {
     return <Suspense fallback={<LoadingState />}><SharedReportPage /></Suspense>;
   }
   if (route.name === "public_validation") {
-    return <PublicValidationPage slug={route.slug} onNavigate={navigate} />;
+    return <Suspense fallback={<LoadingState />}><PublicValidationPage slug={route.slug} onNavigate={navigate} /></Suspense>;
   }
   if (route.name === "public_custom_domain") {
-    return <PublicValidationPage domain={route.domain} onNavigate={navigate} />;
+    return <Suspense fallback={<LoadingState />}><PublicValidationPage domain={route.domain} onNavigate={navigate} /></Suspense>;
   }
 
   // 2. Initial Auth Loading State
@@ -384,14 +384,16 @@ export function App() {
   const isUnauthenticatedGuestOnRoot = route.name === "home" && !auth.isAuthenticated && !usesMockServices;
   if (route.name === "landing" || route.name === "pricing" || isUnauthenticatedGuestOnRoot) {
     return (
-      <PublicLandingPage
-        isAuthenticated={auth.isAuthenticated}
-        onNavigate={navigate}
-        pendingDraft={pendingDraft}
-        onPendingDraftSubmit={handlePendingDraftSubmit}
-        onCreateProject={handleCreateProject}
-        onBeginCheckout={beginCheckout}
-      />
+      <Suspense fallback={<LoadingState />}>
+        <PublicLandingPage
+          isAuthenticated={auth.isAuthenticated}
+          onNavigate={navigate}
+          pendingDraft={pendingDraft}
+          onPendingDraftSubmit={handlePendingDraftSubmit}
+          onCreateProject={handleCreateProject}
+          onBeginCheckout={beginCheckout}
+        />
+      </Suspense>
     );
   }
 

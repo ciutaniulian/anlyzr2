@@ -30,7 +30,7 @@ export function HypothesisModal({
   );
   const [unresolvedQuestion, setUnresolvedQuestion] = useState(hypothesis?.unresolvedQuestion ?? "");
   const [status, setStatus] = useState<HypothesisStatus>(
-    hypothesis?.status ?? ("testing" as unknown as HypothesisStatus)
+    hypothesis?.status ?? "untested"
   );
 
   const fallbackTarget = resolveAudienceLabel(defaultTargetCustomer);
@@ -63,7 +63,7 @@ export function HypothesisModal({
         statement: cleanStatement,
         targetCustomer: finalTargetCustomer,
         unresolvedQuestion: finalQuestion,
-        initialStatus: "testing" as unknown as HypothesisStatus,
+        initialStatus: "untested",
       });
     }
   }

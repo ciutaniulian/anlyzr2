@@ -11,7 +11,7 @@ spring:
 server:
   port: 8080
   shutdown: graceful
-  forward-headers-strategy: framework
+  forward-headers-strategy: none
   error:
     include-message: never
     include-stacktrace: never
@@ -39,6 +39,12 @@ anlyzr:
     rate-limit:
       max-requests: 60
       cta-max-requests: 5
+      trusted-proxies: ${ANLYZR_TRUSTED_PROXY_IPS:}
+  auth:
+    rate-limit:
+      max-requests: ${ANLYZR_AUTH_RATE_LIMIT_PER_MINUTE:10}
+      per-account-login-max-requests: ${ANLYZR_AUTH_LOGIN_RATE_LIMIT_PER_ACCOUNT:5}
+      per-account-forgot-password-max-requests: ${ANLYZR_AUTH_FORGOT_PASSWORD_RATE_LIMIT_PER_ACCOUNT:3}
   board:
     # Default is local deterministic provider for development; production profile overrides this to disabled.
     provider: ${ANLYZR_BOARD_PROVIDER:local}

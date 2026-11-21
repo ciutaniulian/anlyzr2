@@ -55,10 +55,15 @@ public class ReportShareService {
         snapshot.set("validationRoute", fields(project.path("validationRoute"), "category"));
         snapshot.set("evidence", json.createArrayNode());
         project.path("evidence").forEach(item -> snapshot.withArray("evidence")
-                .add(fields(item, "id", "summary", "status", "dimension", "capturedAt")));
+                .add(fields(item, "id", "summary", "status", "dimension", "capturedAt", "kind", "provenance")));
         snapshot.set("landingPages", json.createArrayNode());
-        project.path("landingPages").forEach(item -> snapshot.withArray("landingPages")
-                .add(fields(item, "id", "headline", "visitorCount", "signupCount")));
+        project.path("landingPages").forEach(item -> {
+            String state = item.path("state").asText();
+            boolean isPublicSlug = "published".equals(state) || "published_mock".equals(state);
+            snapshot.withArray("landingPages").add(isPublicSlug
+                    ? fields(item, "id", "headline", "visitorCount", "signupCount", "slug")
+                    : fields(item, "id", "headline", "visitorCount", "signupCount"));
+        });
         snapshot.set("replyInsights", json.createArrayNode());
         project.path("replyInsights").forEach(item -> snapshot.withArray("replyInsights").add(fields(item, "count")));
         snapshot.set("experiments", json.createArrayNode());

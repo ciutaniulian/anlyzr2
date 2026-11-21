@@ -44,8 +44,24 @@ public class OutreachDeliveryAttemptService {
         if (delivery == null || delivery.getStatus() != DeliveryLog.Status.queued ||
                 !projectId.equals(delivery.getProjectId())) return 0;
 
-        Long approved = jdbc.queryForObject("SELECT COUNT(*) FROM outreach_messages m JOIN prospects p ON p.id = m.prospect_id WHERE m.id = ? AND m.project_id = ? AND m.campaign_id = ? AND m.review_state = 'approved' AND m.subject = ? AND m.body = ? AND p.project_id = ? AND p.verification_state = 'verified' AND p.recipient_email = ?", Long.class,
-                delivery.getOutreachMessageId(), projectId, delivery.getCampaignId(), delivery.getApprovedSubject(), delivery.getApprovedBody(), projectId, delivery.getToEmail());
+        Long approved = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outreach_messages m JOIN prospects p ON p.id = m.prospect_id " +
+                "WHERE m.id = ? AND m.project_id = ? AND m.campaign_id = ? AND m.review_state = 'approved' " +
+                "AND m.subject = ? AND m.body = ? AND p.project_id = ? AND p.verification_state = 'verified' " +
+                "AND p.recipient_email = ? AND p.state NOT IN ('not_interested', 'bounced', 'unsubscribed')",
+                Long.class,
+                delivery.getOutreachMessageId(), projectId, delivery.getCampaignId(),
+                delivery.getApprovedSubject(), delivery.getApprovedBody(), projectId, delivery.getToEmail());
+        String normalizedEmail = dev.anlyzr.domain.outreach.EmailSuppression.normalizeEmail(delivery.getToEmail());
+        Long suppressed = normalizedEmail == null ? 0L : jdbc.queryForObject(
+                "SELECT COUNT(*) FROM email_suppressions WHERE email = ?",
+                Long.class, normalizedEmail);
+        if (suppressed != null && suppressed > 0) {
+            delivery.setStatus(DeliveryLog.Status.failed);
+            delivery.setErrorMessage("Recipient email is suppressed (unsubscribed, bounced, or complained); delivery aborted.");
+            deliveries.saveAndFlush(delivery);
+            return -1;
+        }
         if (delivery.getApprovedSubject() == null || delivery.getApprovedBody() == null || approved == null || approved != 1) {
             delivery.setStatus(DeliveryLog.Status.failed);
             delivery.setErrorMessage("Approved content or verified recipient no longer matches this queued email; review and create a new message before sending.");
@@ -67,6 +83,15 @@ public class OutreachDeliveryAttemptService {
         jdbc.update("INSERT INTO outreach_send_attempts (id, delivery_id, project_id, reserved_at) VALUES (?, ?, ?, ?)",
                 UUID.randomUUID().toString(), deliveryId, projectId, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
         return delivery.getAttemptCount();
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void failSuppressed(String deliveryId) {
+        DeliveryLog delivery = deliveries.findByIdForUpdate(deliveryId).orElse(null);
+        if (delivery == null || delivery.getStatus() != DeliveryLog.Status.queued) return;
+        delivery.setStatus(DeliveryLog.Status.failed);
+        delivery.setErrorMessage("Recipient email is suppressed (unsubscribed, bounced, or complained); delivery aborted.");
+        deliveries.saveAndFlush(delivery);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -132,6 +157,13 @@ public class OutreachDeliveryAttemptService {
                 delivery.getAttemptCount() != attemptCount || attemptCount >= maxAttempts)
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Only the current provider-confirmed unsent delivery below the attempt limit can be retried");
+        String normalizedEmail = dev.anlyzr.domain.outreach.EmailSuppression.normalizeEmail(delivery.getToEmail());
+        Long suppressed = normalizedEmail == null ? 0L : jdbc.queryForObject(
+                "SELECT COUNT(*) FROM email_suppressions WHERE email = ?",
+                Long.class, normalizedEmail);
+        if (suppressed != null && suppressed > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Recipient email is suppressed and cannot be retried");
+        }
         // Claim revalidates the approved snapshot and recipient before reserving any send.
         delivery.setStatus(DeliveryLog.Status.queued);
         delivery.setConfirmedNotSent(false);

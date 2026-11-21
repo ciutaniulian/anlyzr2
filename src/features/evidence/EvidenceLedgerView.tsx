@@ -70,7 +70,7 @@ function resolveQuickHypothesisId(project: BusinessProject, dimension: EvidenceD
   const matched = project.hypotheses?.find(
     (h) => h.category === targetCategory || (h.category as string) === dimension
   );
-  return matched?.id ?? project.currentHypothesis.id;
+  return matched?.id ?? project.currentHypothesis?.id ?? project.hypotheses?.[0]?.id ?? "";
 }
 
 export function EvidenceLedgerView({
@@ -260,7 +260,7 @@ export function EvidenceLedgerView({
     try {
       setIsReplySynthesizing(true);
       if (onRecordCampaignReplies) {
-        const campaignId = project.campaigns[0]?.id || "campaign-primary";
+        const campaignId = project.campaigns[0]?.id ?? "";
         await onRecordCampaignReplies(project.id, campaignId, [
           {
             label: parsed.label,

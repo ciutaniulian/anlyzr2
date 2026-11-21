@@ -194,7 +194,7 @@ export function RecordLandingPageMetricsModal({
                   <option value="demand">Demand</option>
                   <option value="willingness_to_pay">Willingness to pay</option>
                   <option value="customer_problem">Customer Problem Urgency</option>
-                  <option value="positioning">Positioning</option>
+                  <option value="differentiation">Differentiation / Positioning</option>
                 </select>
               </label>
             </div>

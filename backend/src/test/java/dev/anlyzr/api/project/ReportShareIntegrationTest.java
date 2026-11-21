@@ -139,7 +139,7 @@ class ReportShareIntegrationTest {
                 "decision", "recommendedDecision", "userDecision", "updatedAt", "decisionProvenance", "validationRoute",
                 "evidence", "landingPages", "replyInsights", "autonomousRuns", "experiments");
         assertThat(keys(snapshot)).contains("id", "name", "evidence", "landingPages", "replyInsights", "autonomousRuns", "experiments");
-        assertThat(keys(snapshot.path("evidence").get(0))).containsExactlyInAnyOrder("id", "summary", "status", "dimension", "capturedAt");
+        assertThat(keys(snapshot.path("evidence").get(0))).containsExactlyInAnyOrder("id", "summary", "status", "dimension", "capturedAt", "kind", "provenance");
         assertThat(keys(snapshot.path("landingPages").get(0))).containsExactlyInAnyOrder("id", "headline", "visitorCount", "signupCount");
         assertThat(keys(snapshot.path("decisionProvenance"))).isSubsetOf("verdictReason");
         assertThat(body).doesNotContain("PRIVATE_", "private.example", page.getSlug(), owner.getId(), owner.getEmail(), "sourceUrl", "workspaceOwnerId");

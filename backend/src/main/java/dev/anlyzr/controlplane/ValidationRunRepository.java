@@ -1,6 +1,7 @@
 package dev.anlyzr.controlplane;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.List;
 
@@ -11,6 +12,7 @@ public interface ValidationRunRepository extends JpaRepository<ValidationRun, St
     Optional<ValidationRun> findFirstByProjectIdAndPipelineVersionOrderByCreatedAtDesc(String projectId, String pipelineVersion);
     List<ValidationRun> findByProjectIdAndUserIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(String projectId, String userId);
     List<ValidationRun> findByProjectIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(String projectId);
+    List<ValidationRun> findByProjectIdInAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(Collection<String> projectIds);
     long countByUserId(String userId);
     long countByStatusIn(List<String> statuses);
 }

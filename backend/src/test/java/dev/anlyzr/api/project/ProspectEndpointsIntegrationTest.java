@@ -6,6 +6,8 @@ import dev.anlyzr.domain.project.Project;
 import dev.anlyzr.domain.project.ProjectRepository;
 import dev.anlyzr.domain.prospect.Prospect;
 import dev.anlyzr.domain.prospect.ProspectRepository;
+import dev.anlyzr.domain.subscription.Subscription;
+import dev.anlyzr.domain.subscription.SubscriptionRepository;
 import dev.anlyzr.domain.user.User;
 import dev.anlyzr.domain.user.UserRepository;
 import dev.anlyzr.research.TavilyProperties;
@@ -21,6 +23,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -28,15 +31,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "anlyzr.board.worker.enabled=false",
+        "anlyzr.research.rate-limit.max-requests=1000",
+        "ANLYZR_RESEARCH_RATE_LIMIT_PER_WORKSPACE=1000",
         "spring.datasource.url=${SPRING_DATASOURCE_URL:jdbc:h2:mem:prospect-endpoints;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL}"
 })
 @AutoConfigureMockMvc
@@ -54,6 +61,7 @@ class ProspectEndpointsIntegrationTest {
 
     static class StubTavilySearchClient extends TavilySearchClient {
         final AtomicBoolean configured = new AtomicBoolean(false);
+        final AtomicInteger searchCalls = new AtomicInteger(0);
         final AtomicReference<Optional<TavilySearchDto.SearchResponse>> nextResponse =
                 new AtomicReference<>(Optional.empty());
 
@@ -68,6 +76,7 @@ class ProspectEndpointsIntegrationTest {
 
         @Override
         public Optional<TavilySearchDto.SearchResponse> search(String query, String depth, String overrideApiKey) {
+            searchCalls.incrementAndGet();
             return nextResponse.get();
         }
     }
@@ -77,6 +86,9 @@ class ProspectEndpointsIntegrationTest {
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
     @Autowired ProspectRepository prospects;
+    @Autowired SubscriptionRepository subscriptions;
+    @Autowired ProjectService projectService;
+    @Autowired ProjectOutreachService projectOutreachService;
     @Autowired StubTavilySearchClient tavilySearchClient;
 
     private final ObjectMapper json = new ObjectMapper();
@@ -273,6 +285,69 @@ class ProspectEndpointsIntegrationTest {
                 .doesNotContainIgnoringCase("Target audience");
         assertThat(body).contains("10-minute");
         assertThat(body.trim().split("\\s+").length).isLessThanOrEqualTo(120);
+    }
+
+    @Test
+    void discoverProspectsAndDraftMessage_enforceCreditsAndWorkspaceRateLimits() throws Exception {
+        Fixture zeroCredit = fixture();
+        Subscription sub = new Subscription();
+        sub.setUserId(zeroCredit.user().getId());
+        sub.setTier("free");
+        sub.setCreditsRemaining(0);
+        sub.setCreditsTotal(25);
+        subscriptions.saveAndFlush(sub);
+
+        Prospect p = new Prospect();
+        p.setProjectId(zeroCredit.project().getId());
+        p.setCompany("ZeroCredit Co");
+        p.setSuggestedBuyer("CTO");
+        p.setVerificationState("needs_review");
+        p = prospects.saveAndFlush(p);
+
+        tavilySearchClient.configured.set(true);
+        int callsBefore = tavilySearchClient.searchCalls.get();
+
+        mvc.perform(post("/api/projects/" + zeroCredit.project().getId() + "/prospects/discover")
+                        .header("Authorization", bearer(zeroCredit)))
+                .andExpect(status().isPaymentRequired());
+
+        assertThat(tavilySearchClient.searchCalls.get()).isEqualTo(callsBefore);
+
+        mvc.perform(post("/api/projects/" + zeroCredit.project().getId() + "/prospects/" + p.getId() + "/draft-message")
+                        .header("Authorization", bearer(zeroCredit))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isPaymentRequired());
+
+        Fixture throttled = fixture();
+        Prospect p2 = new Prospect();
+        p2.setProjectId(throttled.project().getId());
+        p2.setCompany("RateLimited Co");
+        p2.setSuggestedBuyer("VP Engineering");
+        p2.setVerificationState("needs_review");
+        p2 = prospects.saveAndFlush(p2);
+
+        tavilySearchClient.nextResponse.set(Optional.of(
+                new TavilySearchDto.SearchResponse("Summary", "query", 0.4,
+                        List.of(new TavilySearchDto.SearchResultItem("AlphaOps", "https://alphaops.example.com", "Desc", 0.9, null)))));
+
+        ReflectionTestUtils.setField(projectService, "maxResearchPerWorkspace", 1);
+        ReflectionTestUtils.setField(projectOutreachService, "maxResearchPerWorkspace", 1);
+        try {
+            mvc.perform(post("/api/projects/" + throttled.project().getId() + "/prospects/discover")
+                            .header("Authorization", bearer(throttled)))
+                    .andExpect(status().isOk());
+
+            mvc.perform(post("/api/projects/" + throttled.project().getId() + "/prospects/" + p2.getId() + "/draft-message")
+                            .header("Authorization", bearer(throttled))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().exists("Retry-After"));
+        } finally {
+            ReflectionTestUtils.setField(projectService, "maxResearchPerWorkspace", 1000);
+            ReflectionTestUtils.setField(projectOutreachService, "maxResearchPerWorkspace", 1000);
+        }
     }
 
     private Fixture fixture() {

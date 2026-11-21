@@ -35,13 +35,13 @@ public class ReplySynthesisService {
     @Value("${anlyzr.outreach.enabled:true}")
     private boolean outreachEnabled = true;
 
-    @Value("${anlyzr.reply-ai.key:}")
+    @Value("${ANLYZR_REPLY_AI_API_KEY:${anlyzr.reply-ai.key:${ANLYZR_BOARD_OPENAI_API_KEY:}}}")
     private String replyAiKey;
 
-    @Value("${anlyzr.reply-ai.model:gpt-4o-mini}")
+    @Value("${anlyzr.reply.ai.model:${anlyzr.reply-ai.model:${ANLYZR_REPLY_AI_MODEL:gpt-4o-mini}}}")
     private String replyAiModel = "gpt-4o-mini";
 
-    @Value("${anlyzr.reply-ai.url:https://api.openai.com/v1/chat/completions}")
+    @Value("${ANLYZR_REPLY_AI_URL:${anlyzr.reply-ai.url:https://api.openai.com/v1/chat/completions}}")
     private String replyAiUrl = "https://api.openai.com/v1/chat/completions";
 
     private final ProjectRepository projectRepository;

@@ -7,6 +7,7 @@ import dev.anlyzr.domain.campaign.CampaignRepository;
 import dev.anlyzr.domain.outreach.DeliveryLog;
 import dev.anlyzr.domain.outreach.DeliveryLog.Status;
 import dev.anlyzr.domain.outreach.DeliveryLogRepository;
+import dev.anlyzr.domain.outreach.EmailSuppressionRepository;
 import dev.anlyzr.domain.outreach.OutreachMessage;
 import dev.anlyzr.domain.outreach.OutreachMessageRepository;
 import dev.anlyzr.domain.prospect.Prospect;
@@ -42,6 +43,7 @@ class CampaignDispatcherServiceTest {
     @Mock private ProspectRepository prospectRepository;
     @Mock private ApplicationEventPublisher events;
     @Mock private OutreachDeliveryAttemptService attempts;
+    @Mock private EmailSuppressionRepository emailSuppressionRepository;
 
     private CampaignDispatcherService dispatcher;
 
@@ -57,6 +59,7 @@ class CampaignDispatcherServiceTest {
                 events,
                 attempts
         );
+        dispatcher.setEmailSuppressionRepository(emailSuppressionRepository);
     }
 
     @Test
@@ -305,5 +308,108 @@ class CampaignDispatcherServiceTest {
 
         assertThat(campaign.getStatus()).isEqualTo(expected);
         verifyNoInteractions(emailService, attempts, events);
+    }
+
+    @Test
+    @DisplayName("dispatch skips suppressed or not_interested/bounced prospects without queueing delivery")
+    void dispatchSkipsSuppressedOrOptedOutProspects() {
+        Campaign campaign = new Campaign();
+        campaign.setId("camp-1");
+        campaign.setProjectId("proj-1");
+        campaign.setStatus("approved");
+
+        OutreachMessage msgSuppressed = new OutreachMessage();
+        msgSuppressed.setId("msg-1");
+        msgSuppressed.setProjectId("proj-1");
+        msgSuppressed.setCampaignId("camp-1");
+        msgSuppressed.setProspectId("pros-1");
+        msgSuppressed.setSubject("Question");
+        msgSuppressed.setBody("Hello");
+        msgSuppressed.setReviewState("approved");
+
+        OutreachMessage msgOptedOut = new OutreachMessage();
+        msgOptedOut.setId("msg-2");
+        msgOptedOut.setProjectId("proj-1");
+        msgOptedOut.setCampaignId("camp-1");
+        msgOptedOut.setProspectId("pros-2");
+        msgOptedOut.setSubject("Question");
+        msgOptedOut.setBody("Hello");
+        msgOptedOut.setReviewState("approved");
+
+        Prospect suppressedProspect = new Prospect();
+        suppressedProspect.setId("pros-1");
+        suppressedProspect.setProjectId("proj-1");
+        suppressedProspect.setRecipientEmail("bounced@acme.com");
+        suppressedProspect.setVerificationState("verified");
+        suppressedProspect.setState("contacted");
+
+        Prospect optedOutProspect = new Prospect();
+        optedOutProspect.setId("pros-2");
+        optedOutProspect.setProjectId("proj-1");
+        optedOutProspect.setRecipientEmail("optedout@acme.com");
+        optedOutProspect.setVerificationState("verified");
+        optedOutProspect.setState("not_interested");
+
+        when(campaignRepository.findById("camp-1")).thenReturn(Optional.of(campaign));
+        when(campaignRepository.findByIdForUpdate("camp-1")).thenReturn(Optional.of(campaign));
+        when(outreachMessageRepository.findByProjectIdAndCampaignId("proj-1", "camp-1"))
+                .thenReturn(List.of(msgSuppressed, msgOptedOut));
+        when(deliveryLogRepository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());
+        when(prospectRepository.findById("pros-1")).thenReturn(Optional.of(suppressedProspect));
+        when(prospectRepository.findById("pros-2")).thenReturn(Optional.of(optedOutProspect));
+        when(emailSuppressionRepository.existsByEmail("bounced@acme.com")).thenReturn(true);
+
+        CampaignDispatcherService.DispatchStartedDto result = dispatcher.dispatch("proj-1", "camp-1");
+
+        assertThat(result.queuedCount()).isZero();
+        verify(deliveryLogRepository, never()).save(any());
+        verifyNoInteractions(events, emailService);
+    }
+
+    @Test
+    @DisplayName("retryFailed paginates past 500 rows with retryCursor and wraps around to null on final page")
+    void retryFailedPaginatesBeyond500RowsWithRetryCursorAndWrapsAround() {
+        when(deliveryLogRepository.findStaleSendingIds(any(), any())).thenReturn(List.of());
+        when(emailProperties.getOutreachMaxRetries()).thenReturn(3);
+
+        List<DeliveryLog> firstPage = java.util.stream.IntStream.rangeClosed(1, 500)
+                .mapToObj(i -> {
+                    DeliveryLog dl = new DeliveryLog();
+                    dl.setId(String.format("dl-%04d", i));
+                    dl.setProjectId("proj-1");
+                    dl.setCampaignId("camp-page-1");
+                    dl.setToEmail("p" + i + "@acme.com");
+                    dl.setStatus(Status.queued);
+                    return dl;
+                })
+                .toList();
+
+        DeliveryLog tailRow = new DeliveryLog();
+        tailRow.setId("dl-0501");
+        tailRow.setProjectId("proj-2");
+        tailRow.setCampaignId("camp-page-2");
+        tailRow.setToEmail("p501@acme.com");
+        tailRow.setStatus(Status.queued);
+
+        when(deliveryLogRepository.findQueuedForRetry(eq(3), isNull(), any(Pageable.class)))
+                .thenReturn(firstPage);
+        when(deliveryLogRepository.findQueuedForRetry(eq(3), eq("dl-0500"), any(Pageable.class)))
+                .thenReturn(List.of(tailRow));
+
+        // Tick 1: processes full 500-row page and advances retryCursor to "dl-0500"
+        dispatcher.retryFailed();
+        verify(deliveryLogRepository).findQueuedForRetry(eq(3), isNull(), any(Pageable.class));
+        verify(events).publishEvent(new CampaignDispatcherService.DispatchRequested("proj-1", "camp-page-1"));
+
+        // Tick 2: queries after "dl-0500", processes remaining row (< 500), and resets retryCursor to null
+        dispatcher.retryFailed();
+        verify(deliveryLogRepository).findQueuedForRetry(eq(3), eq("dl-0500"), any(Pageable.class));
+        verify(events).publishEvent(new CampaignDispatcherService.DispatchRequested("proj-2", "camp-page-2"));
+
+        // Tick 3: confirms retryCursor wrapped back to null
+        when(deliveryLogRepository.findQueuedForRetry(eq(3), isNull(), any(Pageable.class)))
+                .thenReturn(List.of());
+        dispatcher.retryFailed();
+        verify(deliveryLogRepository, times(2)).findQueuedForRetry(eq(3), isNull(), any(Pageable.class));
     }
 }

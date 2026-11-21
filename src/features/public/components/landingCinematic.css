@@ -216,10 +216,6 @@
   display: none;
 }
 
-.proof-film-stream-canvas {
-  display: none;
-}
-
 .proof-film-chrome {
   position: relative;
   z-index: 2;
