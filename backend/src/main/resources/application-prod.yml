@@ -31,10 +31,21 @@ anlyzr:
       poll-ms: ${ANLYZR_BOARD_WORKER_POLL_MS:5000}
 
 logging:
+  structured:
+    format:
+      console: ecs
   level:
     root: WARN
     dev.anlyzr: INFO
     org.springframework.security: WARN
+
+management:
+  cloudwatch:
+    metrics:
+      export:
+        enabled: ${ANLYZR_CLOUDWATCH_METRICS_ENABLED:false}
+        namespace: Anlyzr/Operations
+        step: 60s
 
 server:
   error:

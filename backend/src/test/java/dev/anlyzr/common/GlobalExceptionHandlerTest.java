@@ -131,4 +131,23 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo(429);
     }
+
+    @Test
+    @DisplayName("5xx responses increment Http5xx metric while 4xx responses do not")
+    void incrementsHttp5xxMetricOnlyOnServerErrors() {
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry registry =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        dev.anlyzr.observability.OperationalMetricsService metrics =
+                new dev.anlyzr.observability.OperationalMetricsService(registry);
+        GlobalExceptionHandler meteredHandler = new GlobalExceptionHandler(metrics);
+
+        meteredHandler.handleResponseStatus(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bad input"));
+        assertThat(registry.get("Http5xx").counter().count()).isEqualTo(0.0);
+
+        meteredHandler.handleResponseStatus(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Down"));
+        assertThat(registry.get("Http5xx").counter().count()).isEqualTo(1.0);
+
+        meteredHandler.handleUnexpected(new RuntimeException("Boom"));
+        assertThat(registry.get("Http5xx").counter().count()).isEqualTo(2.0);
+    }
 }

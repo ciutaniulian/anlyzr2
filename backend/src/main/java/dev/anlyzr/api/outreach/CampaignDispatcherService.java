@@ -71,6 +71,8 @@ public class CampaignDispatcherService {
     private EmailSuppressionRepository emailSuppressionRepository;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private TransactionTemplate transactions;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
     @org.springframework.beans.factory.annotation.Value("${anlyzr.outreach.enabled:${OUTREACH_ENABLED:true}}")
     private boolean outreachEnabled = true;
 
@@ -203,6 +205,7 @@ public class CampaignDispatcherService {
 
         if (audit != null) audit.record(actorId, projectId, "CAMPAIGN_DISPATCH_QUEUED",
                 "CAMPAIGN", campaignId, "SUCCEEDED");
+        if (queued > 0 && metrics != null) metrics.recordCampaignDispatched();
 
         // The listener starts delivery only after this transaction commits.
         if (queued > 0) events.publishEvent(new DispatchRequested(projectId, campaignId));
@@ -283,6 +286,7 @@ public class CampaignDispatcherService {
                 log.info("[Dispatcher:Async] Sent to {} (campaign {})", dl.getToEmail(), campaignId);
             } catch (Exception e) {
                 log.error("[Dispatcher:Async] Failed delivery to {}: {}", dl.getToEmail(), e.getMessage());
+                if (metrics != null) metrics.recordOutreachDeliveryFailure();
                 // A timeout, SMTP error, or failed acknowledgement may follow provider
                 // acceptance. Never resend automatically without a reliable receipt.
                 attempts.uncertain(deliveryId, attemptCount, truncate(e.getMessage(), 1000));

@@ -58,6 +58,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${anlyzr.auth.rate-limit.max-requests:${ANLYZR_AUTH_RATE_LIMIT_PER_MINUTE:10}}")
     private int maxAuthRequests = 10;
 
+    @Value("${anlyzr.client-errors.rate-limit.max-requests:10}")
+    private int maxClientErrorRequests = 10;
+
     private volatile List<ProxyRange> trustedProxies = List.of();
 
     @Value("${anlyzr.public.rate-limit.trusted-proxies:${ANLYZR_TRUSTED_PROXY_IPS:}}")
@@ -83,7 +86,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         return !path.startsWith("/api/public/") && !path.startsWith("/api/auth/")
                 && !path.startsWith("/api/mcp/") && !isTeamInvitationRequest(request)
-                && !isResearchRequest(request) && !isBoardStartRequest(request);
+                && !isResearchRequest(request) && !isBoardStartRequest(request)
+                && !isClientErrorRequest(request);
     }
 
     @Override
@@ -146,6 +150,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (isClientErrorRequest(request)) {
+            SharedRateLimiter.Decision clientError = sharedLimiter.consume("client-error:" + ip, maxClientErrorRequests);
+            if (!clientError.allowed()) {
+                reject(response, clientError.retryAfterSeconds());
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         SharedRateLimiter.Decision general = sharedLimiter.consume("general:" + ip, maxRequests);
         if (!general.allowed()) {
             reject(response, general.retryAfterSeconds());
@@ -196,6 +210,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (!"POST".equalsIgnoreCase(request.getMethod())) return false;
         String path = request.getRequestURI();
         return path.matches("^/api/projects/[^/]+/(validation-board-runs|autonomous/start)$");
+    }
+
+    private boolean isClientErrorRequest(HttpServletRequest request) {
+        return "POST".equalsIgnoreCase(request.getMethod())
+                && "/api/client-errors".equals(request.getRequestURI());
     }
 
     private void reject(HttpServletResponse response, long retryAfterSeconds) throws IOException {

@@ -74,6 +74,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/api/webhooks/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/public/**").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/client-errors").permitAll()
                     .requestMatchers("/actuator/health").permitAll();
                 if (environment.matchesProfiles("dev")) {
                     auth.requestMatchers("/h2-console/**").permitAll();

@@ -51,6 +51,8 @@ public class AuthController {
     private final McpApiTokenService mcpApiTokens;
     private final OperationalAuditService audit;
     private final SharedRateLimiter rateLimiter;
+    @Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
 
     public AuthController(UserRepository userRepository, SubscriptionRepository subscriptionRepository,
                           PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
@@ -168,6 +170,7 @@ public class AuthController {
         sub.setCreditsTotal(25);
         subscriptionRepository.save(sub);
         audit.record(user.getId(), null, "AUTH_REGISTERED", "USER", user.getId(), "SUCCEEDED");
+        if (metrics != null) metrics.recordUserRegistered();
 
         return ResponseEntity.status(HttpStatus.CREATED).body(buildAuthResponse(user));
     }

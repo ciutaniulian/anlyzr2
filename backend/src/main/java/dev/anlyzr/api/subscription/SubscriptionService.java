@@ -48,6 +48,8 @@ public class SubscriptionService {
     private final OperationalAuditService audit;
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate requiresNewTransaction;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
 
     @org.springframework.beans.factory.annotation.Autowired
     public SubscriptionService(
@@ -203,6 +205,7 @@ public class SubscriptionService {
         requireBillingEnabled();
         if (!stripeClient.verifyWebhookSignature(rawPayload, signatureHeader)) {
             log.warn("Rejected webhook with invalid or missing Stripe signature");
+            if (metrics != null) metrics.recordStripeWebhookFailure();
             throw new IllegalArgumentException("Invalid webhook signature");
         }
 
@@ -217,6 +220,7 @@ public class SubscriptionService {
             dataObject = root.path("data").path("object");
         } catch (Exception e) {
             log.error("Failed to parse Stripe webhook JSON: {}", e.getMessage());
+            if (metrics != null) metrics.recordStripeWebhookFailure();
             throw new IllegalArgumentException("Invalid JSON payload", e);
         }
 
@@ -325,6 +329,7 @@ public class SubscriptionService {
     }
 
     private void persistWebhookFailure(String eventId, String eventType, String errorMessage) {
+        if (metrics != null) metrics.recordStripeWebhookFailure();
         if (eventId == null || eventId.isBlank()) return;
         String finalError = (errorMessage != null && !errorMessage.isBlank())
                 ? errorMessage
@@ -738,6 +743,7 @@ public class SubscriptionService {
         }
         subscriptionRepository.save(sub);
         if (audit != null) audit.record(userId, null, "BILLING_WEBHOOK_TIER_UPDATED", "SUBSCRIPTION", userId, "SUCCEEDED");
+        if (isHigherTier && metrics != null) metrics.recordSubscriptionUpgraded();
 
         log.info("Updated subscription for user {}: tier={}, interval={}, credits={}/{}, customer={}, sub={}, status={}",
                 userId, normalizedTier, normalizedInterval, sub.getCreditsRemaining(), credits, customerId, subscriptionId, stripeStatus);

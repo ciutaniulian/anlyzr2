@@ -23,6 +23,9 @@ public class ValidationBoardWorker {
     @Qualifier("boardWorkerExecutor")
     private Executor boardWorkerExecutor;
 
+    @Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
+
     @org.springframework.beans.factory.annotation.Value("${anlyzr.board.worker.concurrency:${ANLYZR_AI_MAX_CONCURRENT_CALLS:2}}")
     private int maxConcurrency = 2;
 
@@ -194,6 +197,7 @@ public class ValidationBoardWorker {
                     }
                 }
             } else if (outcome.error() instanceof BoardProviderException bpe) {
+                if (metrics != null) metrics.recordAiProviderFailure();
                 if (persistFailure(outcome.item(), bpe.code(), bpe.getMessage())) {
                     completedCount++;
                 } else {
@@ -218,6 +222,7 @@ public class ValidationBoardWorker {
             completion.complete(item, output.result(), output.usage());
             return true;
         } catch (BoardProviderException e) {
+            if (metrics != null) metrics.recordAiProviderFailure();
             return persistFailure(item, e.code(), e.getMessage());
         } catch (Exception e) {
             return persistFailure(item, "worker_error", e.getMessage() == null ? "Unexpected worker error" : e.getMessage());

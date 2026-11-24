@@ -126,6 +126,8 @@ public class ProjectService {
     @Autowired(required = false)
     private BedrockRuntimeClient bedrockClient;
     private boolean ownsBedrockClient = false;
+    @Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
 
     public void setAiCallBudgetService(dev.anlyzr.controlplane.AiCallBudgetService aiCallBudgetService) {
         this.aiCallBudgetService = aiCallBudgetService;
@@ -366,6 +368,7 @@ public class ProjectService {
 
             BusinessProjectDto result = toDto(projectRepository.save(project));
             recordAudit(userId, project.getId(), "PROJECT_CREATED");
+            if (metrics != null) metrics.recordProjectCreated();
             return result;
         });
     }
@@ -598,6 +601,7 @@ public class ProjectService {
             evaluateAndApplyVerdict(project);
             BusinessProjectDto response = toDto(projectRepository.save(project));
             recordAudit(userId, projectId, result.isSynthetic() ? "RESEARCH_SYNTHETIC_COMPLETED" : "RESEARCH_LIVE_COMPLETED");
+            if (metrics != null) metrics.recordResearchCompleted();
             return response;
         };
 
@@ -1566,6 +1570,7 @@ public class ProjectService {
             return new ProjectController.DraftOutreachMessageRes(subject, body);
         } catch (Exception ex) {
             log.warn("Bedrock outreach draft unavailable or failed, falling back to deterministic draft: {}", ex.getMessage());
+            if (metrics != null) metrics.recordAiProviderFailure();
             return null;
         } finally {
             if (!accounted && aiCallBudgetService != null && attemptId != null) {
@@ -2341,6 +2346,7 @@ public class ProjectService {
             );
         } catch (Exception ex) {
             log.warn("Bedrock ICP extraction unavailable or failed, falling back to deterministic extraction: {}", ex.getMessage());
+            if (metrics != null) metrics.recordAiProviderFailure();
             return null;
         } finally {
             if (!accounted && aiCallBudgetService != null && attemptId != null) {

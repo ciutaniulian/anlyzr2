@@ -24,6 +24,14 @@ logging:
     org.springframework.security: DEBUG
     org.springframework.web: INFO
 
+management:
+  cloudwatch:
+    metrics:
+      export:
+        enabled: ${ANLYZR_CLOUDWATCH_METRICS_ENABLED:false}
+        namespace: Anlyzr/Operations
+        step: 60s
+
 anlyzr:
   mcp:
     audit:

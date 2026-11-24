@@ -30,6 +30,9 @@ public class MarketResearchEngine {
     private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private dev.anlyzr.observability.OperationalMetricsService metrics;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setTransactionTemplate(org.springframework.transaction.support.TransactionTemplate transactionTemplate) {
         this.transactionTemplate = transactionTemplate;
     }
@@ -113,6 +116,7 @@ public class MarketResearchEngine {
                 }
             } catch (RuntimeException e) {
                 log.warn("Bedrock market research failed. Trying configured Tavily search.");
+                if (metrics != null) metrics.recordAiProviderFailure();
             }
             if (response.isPresent() && response.get().results() != null
                     && response.get().results().stream().anyMatch(item -> item != null && isUsableSourceUrl(item.url()))) {
@@ -130,6 +134,7 @@ public class MarketResearchEngine {
             responseOpt = tavilySearchClient.search(query, depth, null);
         } catch (Exception e) {
             log.warn("Live Tavily search failed for query '{}': {}", query, e.getMessage());
+            if (metrics != null) metrics.recordAiProviderFailure();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Live market research is unavailable; no evidence was added");
         }
         if (responseOpt.isEmpty() || responseOpt.get().results() == null ||

@@ -507,8 +507,8 @@ Resources:
               echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
             fi
             dnf update -y
-            dnf install -y docker git python3-pip iptables-services
-            systemctl enable --now docker
+            dnf install -y docker git python3-pip iptables-services cronie
+            systemctl enable --now docker crond
             mkdir -p /usr/local/lib/docker/cli-plugins /opt/anlyzr
             curl -fSL https://github.com/docker/compose/releases/download/v2.29.2/docker-compose-linux-aarch64 -o /usr/local/lib/docker/cli-plugins/docker-compose
             curl -fSL https://github.com/docker/compose/releases/download/v2.29.2/docker-compose-linux-aarch64.sha256 -o /tmp/compose.sha256
@@ -532,6 +532,25 @@ Resources:
             ANLYZR_AI_MAX_CONCURRENT_CALLS=2
             ENV
             chmod 0600 /opt/anlyzr/deployment.env
+            cat > /usr/local/bin/publish-disk-metric.sh <<'SCRIPT'
+            #!/bin/bash
+            set -euo pipefail
+            TOKEN=$(curl -sS -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+            INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/instance-id")
+            DISK_USED=$(df -P / | awk 'NR==2 {gsub(/%/, "", $5); print $5}')
+            aws cloudwatch put-metric-data \
+              --region "${AWS::Region}" \
+              --namespace "Anlyzr/Operations" \
+              --metric-name "DiskUsedPercent" \
+              --dimensions "InstanceId=$INSTANCE_ID" \
+              --unit Percent \
+              --value "$DISK_USED"
+            SCRIPT
+            chmod 0755 /usr/local/bin/publish-disk-metric.sh
+            cat > /etc/cron.d/anlyzr-disk-metric <<'CRON'
+            */5 * * * * root /usr/local/bin/publish-disk-metric.sh >/dev/null 2>&1
+            CRON
+            chmod 0644 /etc/cron.d/anlyzr-disk-metric
             echo "Bootstrap complete; application artifacts and host services must be installed before startup."
           - NovaLiteProfile: !FindInMap [RegionMap, !Ref "AWS::Region", NovaLiteProfile]
             NovaMicroProfile: !FindInMap [RegionMap, !Ref "AWS::Region", NovaMicroProfile]
@@ -562,6 +581,283 @@ Resources:
           Value: !Ref OwnerTag
         - Key: CostCenter
           Value: !Ref CostCenterTag
+  HighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-high-cpu"
+      AlarmDescription: "Alert when EC2 CPUUtilization >= 85% for 2 consecutive 5-minute periods"
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref AppInstance
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  DiskUsageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-disk-usage"
+      AlarmDescription: "Alert when root volume DiskUsedPercent >= 80% for 2 consecutive 5-minute periods"
+      Namespace: Anlyzr/Operations
+      MetricName: DiskUsedPercent
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref AppInstance
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  Http5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-http-5xx"
+      AlarmDescription: "Alert when backend Http5xx sum >= 5 over 5 minutes"
+      Namespace: Anlyzr/Operations
+      MetricName: Http5xx
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  StripeWebhookFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-stripe-webhook-failure"
+      AlarmDescription: "Alert when StripeWebhookFailure sum >= 1 over 5 minutes"
+      Namespace: Anlyzr/Operations
+      MetricName: StripeWebhookFailure
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  FrontendErrorSpikeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-frontend-error-spike"
+      AlarmDescription: "Alert when FrontendError sum >= 10 over 5 minutes"
+      Namespace: Anlyzr/Operations
+      MetricName: FrontendError
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  OutreachDeliveryFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${EnvironmentName}-outreach-delivery-failure"
+      AlarmDescription: "Alert when OutreachDeliveryFailure sum >= 5 over 15 minutes"
+      Namespace: Anlyzr/Operations
+      MetricName: OutreachDeliveryFailure
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - Key: Application
+          Value: anlyzr
+        - Key: Environment
+          Value: !Ref EnvironmentName
+        - Key: Owner
+          Value: !Ref OwnerTag
+        - Key: CostCenter
+          Value: !Ref CostCenterTag
+  OperationsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${EnvironmentName}-operations"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "API Health & 5xx Errors",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 300,
+                "metrics": [
+                  [ "Anlyzr/Operations", "Http5xx", { "label": "Http5xx (Sum)" } ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "EC2 Status & Network",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "period": 300,
+                "metrics": [
+                  [ "AWS/EC2", "StatusCheckFailed", "InstanceId", "${AppInstance}", { "stat": "Maximum" } ],
+                  [ "AWS/EC2", "NetworkIn", "InstanceId", "${AppInstance}", { "stat": "Sum", "yAxis": "right" } ],
+                  [ "AWS/EC2", "NetworkOut", "InstanceId", "${AppInstance}", { "stat": "Sum", "yAxis": "right" } ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 6,
+              "width": 24,
+              "height": 6,
+              "properties": {
+                "title": "Frontend, Stripe, Outreach & AI Errors",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 300,
+                "metrics": [
+                  [ "Anlyzr/Operations", "FrontendError" ],
+                  [ "Anlyzr/Operations", "StripeWebhookFailure" ],
+                  [ "Anlyzr/Operations", "OutreachDeliveryFailure" ],
+                  [ "Anlyzr/Operations", "AiProviderFailure" ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 12,
+              "width": 24,
+              "height": 6,
+              "properties": {
+                "title": "Business Funnel",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 300,
+                "metrics": [
+                  [ "Anlyzr/Operations", "UserRegistered" ],
+                  [ "Anlyzr/Operations", "ProjectCreated" ],
+                  [ "Anlyzr/Operations", "ResearchCompleted" ],
+                  [ "Anlyzr/Operations", "CampaignDispatched" ],
+                  [ "Anlyzr/Operations", "SubscriptionUpgraded" ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 18,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "EC2 CPU Utilization (%)",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 300,
+                "yAxis": { "left": { "min": 0, "max": 100 } },
+                "metrics": [
+                  [ "AWS/EC2", "CPUUtilization", "InstanceId", "${AppInstance}" ]
+                ]
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 18,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "EC2 Root Disk Used (%)",
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "stat": "Maximum",
+                "period": 300,
+                "yAxis": { "left": { "min": 0, "max": 100 } },
+                "metrics": [
+                  [ "Anlyzr/Operations", "DiskUsedPercent", "InstanceId", "${AppInstance}" ]
+                ]
+              }
+            }
+          ]
+        }
   MonthlyCostBudget:
     Type: AWS::Budgets::Budget
     DependsOn: AlertTopicPolicy
