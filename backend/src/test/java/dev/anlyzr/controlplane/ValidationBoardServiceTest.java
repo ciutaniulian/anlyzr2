@@ -89,6 +89,70 @@ class ValidationBoardServiceTest {
         assertThat(run.getPipelineVersion()).isEqualTo("validation-board-v1"); verify(tasks,times(10)).save(any()); verify(dependencies,atLeast(9)).save(any());
     }
 
+    @Test void quickTriadCreatesThreeTasksAndProsecutorPersistsExperimentsUponStageTwoCompletion() {
+        ProjectRepository projects = mock(ProjectRepository.class);
+        ValidationRunRepository runs = mock(ValidationRunRepository.class);
+        AgentTaskRepository tasks = mock(AgentTaskRepository.class);
+        TaskDependencyRepository dependencies = mock(TaskDependencyRepository.class);
+        RunArtifactRepository artifacts = mock(RunArtifactRepository.class);
+        ExperimentRepository experiments = mock(ExperimentRepository.class);
+        when(projects.existsByIdAndUserId("project", "user")).thenReturn(true);
+        when(runs.findByUserIdAndIdempotencyKey("user", "triad-key")).thenReturn(Optional.empty());
+        when(runs.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+        List<AgentTask> savedTasks = new java.util.ArrayList<>();
+        when(tasks.save(any())).thenAnswer(i -> {
+            AgentTask t = i.getArgument(0);
+            set(t, "id", "task-" + t.getRole());
+            savedTasks.add(t);
+            return t;
+        });
+
+        ValidationBoardService service = new ValidationBoardService(projects, runs, tasks, dependencies, artifacts,
+                mock(ValidationBoardArgumentRepository.class), mock(RunEventRepository.class),
+                mock(ClaimRepository.class), mock(EvidenceRepository.class), mock(SourceRepository.class),
+                mock(HypothesisRepository.class), experiments, new ObjectMapper());
+
+        ValidationRun run = service.start("user", "project", "triad-key", "local", null, "quick_triad");
+        set(run, "id", "run-triad");
+        assertThat(run.getPipelineVersion()).isEqualTo("validation-board-triad-v1");
+        assertThat(savedTasks).extracting(AgentTask::getRole)
+                .containsExactly("problem_investigator", "distribution_investigator", "prosecutor");
+        verify(dependencies, times(2)).save(any());
+
+        when(runs.findByIdAndUserIdAndProjectId("run-triad", "user", "project")).thenReturn(Optional.of(run));
+        when(runs.findById("run-triad")).thenReturn(Optional.of(run));
+        when(tasks.findByRunIdOrderById("run-triad")).thenReturn(savedTasks);
+        for (AgentTask t : savedTasks) {
+            t.setRunId("run-triad");
+            t.setStatus("running");
+            when(tasks.findByIdForUpdate(t.getId())).thenReturn(Optional.of(t));
+        }
+
+        service.complete("user", "project", "run-triad", "task-problem_investigator",
+                new ValidationBoardService.Result("Problem summary", List.of(), List.of(), List.of(), List.of(), List.of()),
+                new ValidationBoardService.Usage(10, 10, 10));
+        assertThat(run.getStatus()).isNotEqualTo("completed");
+
+        service.complete("user", "project", "run-triad", "task-distribution_investigator",
+                new ValidationBoardService.Result("Distribution summary", List.of(), List.of(), List.of(), List.of(), List.of()),
+                new ValidationBoardService.Usage(10, 10, 10));
+        assertThat(run.getStatus()).isNotEqualTo("completed");
+
+        service.complete("user", "project", "run-triad", "task-prosecutor",
+                new ValidationBoardService.Result(
+                        "Prosecutor synthesis",
+                        List.of(),
+                        List.of(),
+                        List.of(new ValidationBoardService.ArgumentInput("attack", "Fatal CAC risk", "open", List.of())),
+                        List.of("Buyers will switch without integration friction"),
+                        List.of(new ValidationBoardService.ExperimentInput("smoke_test", "10% conversion", "Landing page smoke test", "CTOs", "conversion", ">= 10%"))
+                ),
+                new ValidationBoardService.Usage(20, 30, 15));
+
+        assertThat(run.getStatus()).isEqualTo("completed");
+        verify(experiments, times(1)).save(any(Experiment.class));
+    }
+
     @Test void claimLeasesOnlyEligibleTaskAndCompletionPersistsStructuredArtifact() {
         ProjectRepository projects=mock(ProjectRepository.class); ValidationRunRepository runs=mock(ValidationRunRepository.class); AgentTaskRepository tasks=mock(AgentTaskRepository.class); TaskDependencyRepository dependencies=mock(TaskDependencyRepository.class); RunArtifactRepository artifacts=mock(RunArtifactRepository.class);
         ValidationRun run=run("run","project","user"); AgentTask task=task("task","run","problem_investigator");

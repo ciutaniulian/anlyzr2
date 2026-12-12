@@ -25,9 +25,15 @@ import java.util.stream.Collectors;
 /** Durable, dependency-aware board. Providers submit structured conclusions; this service never fabricates research. */
 @Service
 public class ValidationBoardService {
+    public static final String PIPELINE_FULL_V1 = "validation-board-v1";
+    public static final String PIPELINE_TRIAD_V1 = "validation-board-triad-v1";
     private static final List<Spec> SPECS = List.of(
         new Spec("problem_investigator", "investigation", List.of()), new Spec("icp_investigator", "investigation", List.of()), new Spec("market_investigator", "investigation", List.of()), new Spec("competitive_investigator", "investigation", List.of()), new Spec("distribution_investigator", "investigation", List.of()), new Spec("economics_investigator", "investigation", List.of()),
         new Spec("prosecutor", "adversarial", List.of("problem_investigator", "icp_investigator", "market_investigator", "competitive_investigator", "distribution_investigator", "economics_investigator")), new Spec("defender", "adversarial", List.of("prosecutor")), new Spec("judge", "adjudication", List.of("defender")), new Spec("experiment_designer", "experimentation", List.of("judge")));
+    private static final List<Spec> TRIAD_SPECS = List.of(
+        new Spec("problem_investigator", "investigation", List.of()),
+        new Spec("distribution_investigator", "investigation", List.of()),
+        new Spec("prosecutor", "adversarial", List.of("problem_investigator", "distribution_investigator")));
     private final ProjectRepository projects; private final ValidationRunRepository runs; private final AgentTaskRepository tasks; private final TaskDependencyRepository dependencies; private final RunArtifactRepository artifacts; private final ValidationBoardArgumentRepository arguments; private final RunEventRepository events; private final ClaimRepository claims; private final EvidenceRepository evidence; private final SourceRepository sources; private final HypothesisRepository hypotheses; private final ExperimentRepository experiments; private final ObjectMapper json; private final TeamAccessService teamAccess; private final BoardRunAvailability availability; private final SharedRateLimiter startLimiter;
     @Value("${anlyzr.board.rate-limit.max-starts-per-workspace:${ANLYZR_BOARD_RATE_LIMIT_PER_WORKSPACE:3}}") private int maxStartsPerWorkspace = 3;
     @Value("${anlyzr.board.limits.max-concurrent-runs:0}") private int maxConcurrentRuns;
@@ -43,10 +49,25 @@ public class ValidationBoardService {
     public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json, TeamAccessService teamAccess, BoardRunAvailability availability, SharedRateLimiter startLimiter) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,teamAccess,availability,startLimiter,null); }
     public ValidationBoardService(ProjectRepository projects, ValidationRunRepository runs, AgentTaskRepository tasks, TaskDependencyRepository dependencies, RunArtifactRepository artifacts, ValidationBoardArgumentRepository arguments, RunEventRepository events, ClaimRepository claims, EvidenceRepository evidence, SourceRepository sources, HypothesisRepository hypotheses, ExperimentRepository experiments, ObjectMapper json) { this(projects,runs,tasks,dependencies,artifacts,arguments,events,claims,evidence,sources,hypotheses,experiments,json,null,null,null,null); }
     public void requireStartAvailable() { if (availability != null) availability.requireReady(); }
+    public static String resolvePipelineVersion(String mode) {
+        if (mode == null || mode.isBlank() || "full_board".equalsIgnoreCase(mode.trim()) || PIPELINE_FULL_V1.equalsIgnoreCase(mode.trim())) {
+            return PIPELINE_FULL_V1;
+        }
+        if ("quick_triad".equalsIgnoreCase(mode.trim()) || PIPELINE_TRIAD_V1.equalsIgnoreCase(mode.trim())) {
+            return PIPELINE_TRIAD_V1;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported validation board mode: " + mode);
+    }
     @Transactional public ValidationRun start(String userId, String projectId, String key, String provider, String model) {
-        return startQueued(userId, projectId, key, provider, model, "VALIDATION_BOARD_STARTED");
+        return startQueued(userId, projectId, key, provider, model, "VALIDATION_BOARD_STARTED", PIPELINE_FULL_V1);
+    }
+    @Transactional public ValidationRun start(String userId, String projectId, String key, String provider, String model, String mode) {
+        return startQueued(userId, projectId, key, provider, model, "VALIDATION_BOARD_STARTED", resolvePipelineVersion(mode));
     }
     private ValidationRun startQueued(String userId, String projectId, String key, String provider, String model, String auditAction) {
+        return startQueued(userId, projectId, key, provider, model, auditAction, PIPELINE_FULL_V1);
+    }
+    private ValidationRun startQueued(String userId, String projectId, String key, String provider, String model, String auditAction, String pipelineVersion) {
         if(key==null||key.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Idempotency-Key is required");
         Project authorizedProject = teamAccess!=null ? teamAccess.requireProject(userId,projectId,TeamPermission.BOARD_RUN) : null;
         requireStartAvailable();
@@ -54,7 +75,7 @@ public class ValidationBoardService {
         if (entityManager != null && (maxGlobalRuns > 0 || maxRunsPerUser > 0 || maxConcurrentRuns > 0)) {
             entityManager.createNativeQuery("SELECT id FROM ai_call_budget WHERE id = 1 FOR UPDATE").getSingleResult();
         }
-        var replay=runs.findByUserIdAndIdempotencyKey(userId,key); if(replay.isPresent()) { if(!replay.get().getProjectId().equals(projectId)||!"validation-board-v1".equals(replay.get().getPipelineVersion())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Idempotency key was already used with different input"); return replay.get(); }
+        var replay=runs.findByUserIdAndIdempotencyKey(userId,key); if(replay.isPresent()) { if(!replay.get().getProjectId().equals(projectId)||!pipelineVersion.equals(replay.get().getPipelineVersion())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Idempotency key was already used with different input"); return replay.get(); }
         if(teamAccess==null&&!projects.existsByIdAndUserId(projectId,userId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Project not found");
         if (maxGlobalRuns > 0 && runs.count() >= maxGlobalRuns) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
@@ -83,11 +104,12 @@ public class ValidationBoardService {
             if(!decision.allowed()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Validation board limit reached. Retry in "+decision.retryAfterSeconds()+" seconds.");
         }
-        ValidationRun run=new ValidationRun();run.setProjectId(projectId);run.setUserId(userId);run.setStatus("queued");run.setPipelineVersion("validation-board-v1");run.setProvider(provider);run.setModel(model);run.setIdempotencyKey(key);
+        ValidationRun run=new ValidationRun();run.setProjectId(projectId);run.setUserId(userId);run.setStatus("queued");run.setPipelineVersion(pipelineVersion);run.setProvider(provider);run.setModel(model);run.setIdempotencyKey(key);
         if (targetProject != null) { run.setInputIdea(targetProject.getOriginalIdea()); run.setInputTargetCustomer(targetProject.getTargetCustomer()); }
         runs.saveAndFlush(run);
         enqueueIteration(run, 1);
-        event(run,"board.queued","user",userId,"{\"taskCount\":10}");
+        int taskCount = specsFor(run).size();
+        event(run,"board.queued","user",userId,"{\"taskCount\":"+taskCount+"}");
         if (audit != null) audit.record(userId, projectId, auditAction, "VALIDATION_RUN", run.getId(), "SUCCEEDED");
         return run;
     }
@@ -215,16 +237,21 @@ public class ValidationBoardService {
         }
     }
 
+    private List<Spec> specsFor(ValidationRun run) {
+        return run != null && PIPELINE_TRIAD_V1.equals(run.getPipelineVersion()) ? TRIAD_SPECS : SPECS;
+    }
+
     private void enqueueIteration(ValidationRun run, int iteration) {
+        List<Spec> activeSpecs = specsFor(run);
         Map<String, AgentTask> created = new HashMap<>();
-        for (Spec spec : SPECS) {
+        for (Spec spec : activeSpecs) {
             AgentTask task = new AgentTask();
             task.setRunId(run.getId()); task.setRole(spec.role()); task.setPhase(spec.phase());
             task.setIteration(iteration); task.setStatus("queued");
             task.setProvider(run.getProvider()); task.setModel(run.getModel());
             tasks.save(task); created.put(spec.role(), task);
         }
-        for (Spec spec : SPECS) for (String parent : spec.parents())
+        for (Spec spec : activeSpecs) for (String parent : spec.parents())
             dependencies.save(new TaskDependency(created.get(spec.role()).getId(), created.get(parent).getId()));
     }
 
@@ -239,7 +266,8 @@ public class ValidationBoardService {
             AgentTask task = runTasks.get(artifact.getTaskId());
             if (task == null || !"completed".equals(task.getStatus())) continue;
             boolean previousDecision = task.getIteration() == item.task().getIteration() - 1
-                    && Set.of("judge", "experiment_designer").contains(task.getRole());
+                    && (Set.of("judge", "experiment_designer").contains(task.getRole())
+                        || (PIPELINE_TRIAD_V1.equals(item.run().getPipelineVersion()) && "prosecutor".equals(task.getRole())));
             if (!ancestors.contains(task.getId()) && !previousDecision) continue;
             try {
                 Result result = json.readValue(artifact.getContentJson(), Result.class);
@@ -306,14 +334,21 @@ public class ValidationBoardService {
     }
     @Transactional public void failWorkerTask(WorkerTask item,String code,String message) { ValidationRun run=runs.findById(item.run().getId()).orElseThrow();lockRun(run);if(!active(run))return;AgentTask task=tasks.findByIdForUpdate(item.task().getId()).orElseThrow();if(!currentAttempt(task,item))return;task.setLeaseUntil(null);task.setErrorCode(code);task.setErrorMessage(message);if(task.getAttemptCount()<task.getMaxAttempts()){task.setStatus("queued");event(run,"task.retry_scheduled","worker",null,"{\"role\":\""+task.getRole()+"\",\"error\":\""+code+"\"}");}else{task.setStatus("failed");run.setStatus("failed");run.setCompletedAt(Instant.now());event(run,"task.failed","worker",null,"{\"role\":\""+task.getRole()+"\",\"error\":\""+code+"\"}");}}
     @Transactional(readOnly=true) public Snapshot snapshot(String userId,String projectId,String runId){owned(userId,projectId,runId);return snapshotFor(runId);}
+    @Transactional(readOnly=true) public RunSnapshot runSnapshot(String userId,String projectId,String runId){ValidationRun run=owned(userId,projectId,runId);return new RunSnapshot(run,snapshotFor(runId));}
     @Transactional(readOnly=true) public Optional<RunSnapshot> latest(String userId,String projectId){
         if(teamAccess!=null) {
             teamAccess.requireProject(userId,projectId);
-            return runs.findFirstByProjectIdAndPipelineVersionOrderByCreatedAtDesc(projectId,"validation-board-v1")
-                    .map(run -> new RunSnapshot(run,snapshotFor(run.getId())));
+            Optional<ValidationRun> found = runs.findFirstByProjectIdOrderByCreatedAtDesc(projectId);
+            if (found.isEmpty()) {
+                found = runs.findFirstByProjectIdAndPipelineVersionOrderByCreatedAtDesc(projectId,PIPELINE_FULL_V1);
+            }
+            return found.map(run -> new RunSnapshot(run,snapshotFor(run.getId())));
         }
-        return runs.findFirstByProjectIdAndUserIdAndPipelineVersionOrderByCreatedAtDesc(projectId,userId,"validation-board-v1")
-                .map(run -> new RunSnapshot(run,snapshotFor(run.getId())));
+        Optional<ValidationRun> found = runs.findFirstByProjectIdAndUserIdOrderByCreatedAtDesc(projectId,userId);
+        if (found.isEmpty()) {
+            found = runs.findFirstByProjectIdAndUserIdAndPipelineVersionOrderByCreatedAtDesc(projectId,userId,PIPELINE_FULL_V1);
+        }
+        return found.map(run -> new RunSnapshot(run,snapshotFor(run.getId())));
     }
     private Snapshot snapshotFor(String runId){return new Snapshot(tasks.findByRunIdOrderById(runId),artifacts.findByRunIdOrderByCreatedAtAsc(runId),arguments.findByRunIdOrderByCreatedAtAsc(runId));}
     @Transactional public ValidationRun cancel(String userId, String projectId, String runId) {
@@ -505,7 +540,9 @@ public class ValidationBoardService {
         }
 
         List<ExperimentInput> experimentInputs = list(result.experiments());
-        if ("experiment_designer".equals(task.getRole()) && !experimentInputs.isEmpty()) {
+        boolean shouldPersistExperiments = "experiment_designer".equals(task.getRole())
+                || (PIPELINE_TRIAD_V1.equals(run.getPipelineVersion()) && "prosecutor".equals(task.getRole()));
+        if (shouldPersistExperiments && !experimentInputs.isEmpty()) {
             Set<String> seenExperiments = new HashSet<>();
             List<Object[]> existingMethodHypRows = experiments.findMethodAndHypothesisByProjectId(run.getProjectId());
             if (existingMethodHypRows != null && !existingMethodHypRows.isEmpty()) {

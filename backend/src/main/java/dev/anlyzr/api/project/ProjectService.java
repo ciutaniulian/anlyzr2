@@ -1789,6 +1789,181 @@ public class ProjectService {
         return result;
     }
 
+    public record SmokeTestLaunchResult(
+            BusinessProjectDto project,
+            String experimentId,
+            String hypothesisId,
+            String landingPageId,
+            String slug,
+            String publicUrl,
+            int minimumSampleSize,
+            String successThreshold,
+            BigDecimal successThresholdPercent
+    ) {}
+
+    @Transactional
+    public SmokeTestLaunchResult launchSmokeTest(
+            String userId,
+            String projectId,
+            String hypothesisId,
+            String headline,
+            String subheadline,
+            List<String> bullets,
+            String ctaLabel,
+            int minimumSampleSize,
+            String successThresholdLabel,
+            BigDecimal numericSuccessThreshold,
+            String requestedSlug
+    ) {
+        Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
+        int minSample = Math.max(5, minimumSampleSize);
+        BigDecimal successVal = (numericSuccessThreshold != null && numericSuccessThreshold.compareTo(BigDecimal.ZERO) > 0)
+                ? numericSuccessThreshold
+                : BigDecimal.TEN;
+        BigDecimal failureVal = successVal.divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
+        if (failureVal.compareTo(successVal) >= 0) {
+            failureVal = BigDecimal.ZERO;
+        }
+        String resolvedThresholdLabel = (successThresholdLabel != null && !successThresholdLabel.isBlank())
+                ? successThresholdLabel.trim()
+                : successVal.stripTrailingZeros().toPlainString() + "% CTA conversion";
+
+        List<Hypothesis> allHypotheses = safeList(hypothesisRepository.findByProjectIdOrderByCreatedAtAsc(projectId));
+        Hypothesis targetHyp;
+        if (hypothesisId != null && !hypothesisId.isBlank()) {
+            targetHyp = hypothesisRepository.findByIdAndProjectId(hypothesisId.trim(), projectId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hypothesis not found in project"));
+        } else {
+            targetHyp = allHypotheses.stream()
+                    .filter(h -> h.isRiskiest() && "untested".equalsIgnoreCase(h.getStatus()))
+                    .findFirst()
+                    .or(() -> allHypotheses.stream().filter(h -> "untested".equalsIgnoreCase(h.getStatus())).findFirst())
+                    .or(() -> allHypotheses.stream().filter(Hypothesis::isRiskiest).findFirst())
+                    .or(() -> allHypotheses.stream().filter(Hypothesis::isCurrent).findFirst())
+                    .orElse(allHypotheses.isEmpty() ? null : allHypotheses.get(0));
+            if (targetHyp == null) {
+                targetHyp = new Hypothesis();
+                targetHyp.setProjectId(projectId);
+                targetHyp.setCategory("demand");
+                targetHyp.setStatement(initialHypothesis(project));
+                targetHyp.setTargetCustomer(resolveAudience(project));
+                targetHyp.setUnresolvedQuestion(initialQuestion(project));
+                targetHyp.setStatus("untested");
+                targetHyp.setCurrent(true);
+                targetHyp.setRiskiest(true);
+                targetHyp = hypothesisRepository.save(targetHyp);
+            }
+        }
+
+        String audience = resolveAudience(project);
+        final String targetHypId = targetHyp.getId();
+        List<Experiment> existingExperiments = safeList(experimentRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        Experiment exp = existingExperiments.stream()
+                .filter(e -> !"complete".equalsIgnoreCase(e.getStatus())
+                        && targetHypId.equals(e.getHypothesisId())
+                        && ("landing_page".equalsIgnoreCase(e.getType()) || "smoke_test".equalsIgnoreCase(e.getType())))
+                .findFirst()
+                .or(() -> existingExperiments.stream()
+                        .filter(e -> Set.of("recommended", "draft").contains(e.getStatus())
+                                && targetHypId.equals(e.getHypothesisId()))
+                        .findFirst())
+                .orElseGet(Experiment::new);
+
+        boolean isNewExp = exp.getId() == null;
+        if (isNewExp) {
+            exp.setId(IdGenerator.newId());
+        }
+        exp.setProjectId(projectId);
+        exp.setHypothesisId(targetHypId);
+        exp.setType("landing_page");
+        exp.setStatus("running");
+        if (exp.getStartDate() == null) {
+            exp.setStartDate(Instant.now());
+        }
+        exp.setHypothesis(targetHyp.getStatement());
+        exp.setAudience(audience);
+        exp.setMethod("Smoke-test landing page: \"" + headline.trim() + "\" (" + ctaLabel.trim() + ")");
+        exp.setExpectedOutcome(resolvedThresholdLabel + " across at least " + minSample + " visitors");
+        exp.setTargetMetricLabel("CTA Conversion Rate");
+        exp.setTargetMetricValue(resolvedThresholdLabel);
+        setDecisionRule(exp, successVal, failureVal, minSample, "percent");
+        exp = experimentRepository.save(exp);
+
+        List<LandingPage> existingPages = safeList(landingPageRepository.findByProjectIdOrderByCreatedAtDesc(projectId));
+        LandingPage page = existingPages.stream()
+                .filter(p -> targetHypId.equals(p.getHypothesisId()))
+                .findFirst()
+                .orElse(existingPages.isEmpty() ? null : existingPages.get(0));
+        if (page == null) {
+            page = new LandingPage();
+            page.setId(IdGenerator.newId());
+            page.setProjectId(projectId);
+        }
+
+        if (requestedSlug != null && !requestedSlug.isBlank()) {
+            String normalizedSlug = requestedSlug.trim().toLowerCase(Locale.ROOT)
+                    .replaceAll("[^a-z0-9-]+", "-")
+                    .replaceAll("-{2,}", "-")
+                    .replaceAll("^-|-$", "");
+            if (normalizedSlug.isBlank() || normalizedSlug.length() > 120) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid landing page slug");
+            }
+            final String currentPageId = page.getId();
+            landingPageRepository.findBySlug(normalizedSlug).ifPresent(other -> {
+                if (!other.getId().equals(currentPageId)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Landing page slug is already in use: " + normalizedSlug);
+                }
+            });
+            page.setSlug(normalizedSlug);
+        } else if (page.getSlug() == null || page.getSlug().isBlank()) {
+            page.setSlug(IdGenerator.newId("v"));
+        }
+
+        page.setHypothesisId(targetHypId);
+        page.setHypothesis(targetHyp.getStatement());
+        page.setAudience(audience);
+        page.setHeadline(headline.trim());
+        page.setSubheadline(subheadline.trim());
+        page.setValueProposition(firstNonBlank(subheadline.trim(), project.getOriginalIdea()));
+        if (bullets != null) {
+            page.setValuePropBullets(new ArrayList<>(bullets.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isBlank())
+                    .toList()));
+        }
+        page.setCta(ctaLabel.trim());
+        page.setSuccessCriteria(resolvedThresholdLabel + " (min sample: " + minSample + ")");
+        page.setState("published");
+        page.setPublishedAt(Instant.now());
+        page = landingPageRepository.save(page);
+        syncLandingPageOutcomeToExperiments(page);
+
+        addTimelineEvent(projectId, "Validation landing page published",
+                "Published smoke-test landing page at /v/" + page.getSlug() + " linked to experiment " + exp.getId(),
+                "experiment");
+        evaluateAndApplyVerdict(project);
+        BusinessProjectDto updatedProject = toDto(projectRepository.save(project));
+
+        if (audit != null) {
+            audit.record(userId, projectId, isNewExp ? "EXPERIMENT_CREATED" : "EXPERIMENT_UPDATED", "EXPERIMENT", exp.getId(), "SUCCEEDED");
+            audit.record(userId, projectId, "LANDING_PAGE_PUBLISHED", "LANDING_PAGE", page.getId(), "SUCCEEDED");
+            audit.record(userId, projectId, "SMOKE_TEST_LAUNCHED", "PROJECT", projectId, "SUCCEEDED");
+        }
+
+        return new SmokeTestLaunchResult(
+                updatedProject,
+                exp.getId(),
+                targetHypId,
+                page.getId(),
+                page.getSlug(),
+                "/v/" + page.getSlug(),
+                minSample,
+                resolvedThresholdLabel,
+                successVal
+        );
+    }
+
     public BusinessProjectDto unpublishLandingPage(String userId, String projectId, String pageId) {
         Project project = getProjectForPermission(userId, projectId, TeamPermission.PROJECT_WRITE);
         LandingPage page = landingPageRepository.findByIdAndProjectId(pageId, projectId)

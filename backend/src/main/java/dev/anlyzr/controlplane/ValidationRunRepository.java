@@ -10,6 +10,8 @@ public interface ValidationRunRepository extends JpaRepository<ValidationRun, St
     Optional<ValidationRun> findByUserIdAndIdempotencyKey(String userId, String idempotencyKey);
     Optional<ValidationRun> findFirstByProjectIdAndUserIdAndPipelineVersionOrderByCreatedAtDesc(String projectId, String userId, String pipelineVersion);
     Optional<ValidationRun> findFirstByProjectIdAndPipelineVersionOrderByCreatedAtDesc(String projectId, String pipelineVersion);
+    Optional<ValidationRun> findFirstByProjectIdAndUserIdOrderByCreatedAtDesc(String projectId, String userId);
+    Optional<ValidationRun> findFirstByProjectIdOrderByCreatedAtDesc(String projectId);
     List<ValidationRun> findByProjectIdAndUserIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(String projectId, String userId);
     List<ValidationRun> findByProjectIdAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(String projectId);
     List<ValidationRun> findByProjectIdInAndAutonomousGoalIsNotNullOrderByCreatedAtDesc(Collection<String> projectIds);

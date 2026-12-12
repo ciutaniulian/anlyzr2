@@ -454,8 +454,8 @@ public class McpRelayTest {
         assertThat(inspectText).contains("CloudAudit");
         assertThat(inspectText).contains("certaintyScore");
 
-        // 7. Validation queues a durable board run; it does not claim a completed verdict.
-        String validateCall = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"anlyzr_validate_hypothesis\",\"arguments\":{\"projectId\":\"" + createdProjectId + "\"}}}";
+        // 7. Validation with waitSeconds=0 queues a durable board run immediately; default waitSeconds completes quick_triad.
+        String validateCall = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"anlyzr_validate_hypothesis\",\"arguments\":{\"projectId\":\"" + createdProjectId + "\",\"waitSeconds\":0}}}";
         HttpResponse<String> validatePost = postMessage(sessionId, validateCall);
         assertThat(validatePost.statusCode()).isEqualTo(202);
 

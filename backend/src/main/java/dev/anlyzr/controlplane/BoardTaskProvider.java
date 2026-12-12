@@ -46,7 +46,7 @@ public interface BoardTaskProvider {
             case "competitive_investigator" -> "Focus strictly on direct competitors, incumbent bundling, status-quo workarounds, and switching friction.";
             case "distribution_investigator" -> "Focus strictly on customer acquisition channels, outreach fatigue, repeatability, and time-to-first-cohort.";
             case "economics_investigator" -> "Focus strictly on unit economics, willingness-to-pay, gross margin risks, onboarding cost, and payback period.";
-            case "prosecutor" -> "Act as a ruthless adversarial prosecutor. Synthesize the investigators' findings to expose fatal mortality risks, unverified assumptions, and reasons this business will fail.";
+            case "prosecutor" -> "Act as a ruthless adversarial prosecutor. Synthesize the investigators' findings to expose fatal mortality risks, blind spots, unverified assumptions, and reasons this business will fail, and propose concrete falsifiable validation experiment designs with measurable pass/fail thresholds.";
             case "defender" -> "Act as the adversarial defense counsel. Rebut the prosecutor's specific attacks using defensible wedge mechanics, vertical specialization, and plausible risk mitigations.";
             case "judge" -> "Act as an impartial adjudicator. Weigh the prosecutor's attacks against the defender's rebuttals, rule on which critical assumptions remain unproven, and issue a gated go/no-go verdict.";
             case "experiment_designer" -> "Translate the judge's ruling and unresolved critical assumptions into concrete, falsifiable real-world validation experiments with measurable pass/fail thresholds.";
