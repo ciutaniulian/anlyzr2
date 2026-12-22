@@ -10,6 +10,7 @@ paths = [
   '''^src/.*\.test\.tsx?$''',
   '''^backend/src/test/''',
   '''^scripts/tests/''',
+  '''^scripts/.*\.test\.ts$''',
   '''^(backend/)?graphify-out/''',
   '''^backend/target/''',
   '''^\.impeccable/''',
@@ -18,5 +19,6 @@ regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
   '''anlyzr_live_secret_key_12345''',
   '''anlyzr_live_new_api_key_67890''',
+  '''anlyzr_live_YOUR_(API_KEY|TOKEN)_HERE''',
   '''sk_test_fixture''',
 ]
