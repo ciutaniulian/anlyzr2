@@ -102,30 +102,16 @@ export class ErrorBoundary extends Component<Props, State> {
               type="button"
               className="primary-action"
               onClick={this.handleReset}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 16px",
-                fontSize: "13px",
-              }}
             >
               <RefreshCw size={14} />
               Retry view
             </button>
             <button
               type="button"
-              className="ghost-action"
+              className="btn-secondary"
               onClick={() => {
                 this.setState({ hasError: false, error: null });
                 window.location.href = "/projects";
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "8px 16px",
-                fontSize: "13px",
               }}
             >
               <ArrowLeft size={14} />

@@ -895,7 +895,6 @@ export function ValidationView({
                     type="button"
                     variant="secondary"
                     icon={<Edit3 size={12} />}
-                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => setIsEditIcpOpen(true)}
                   >
                     Edit ICP
@@ -1162,7 +1161,6 @@ export function ValidationView({
                     type="button"
                     variant="secondary"
                     icon={<Mail size={12} />}
-                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => setShowBulkEmailPaste((prev) => !prev)}
                   >
                     Bulk paste emails
@@ -1202,7 +1200,6 @@ export function ValidationView({
                       type="button"
                       variant="primary"
                       disabled={!canEdit || isWorking || !bulkEmailInput.trim()}
-                      style={{ fontSize: "12px", padding: "5px 12px" }}
                       onClick={async () => {
                         const emails = bulkEmailInput
                           .split(/[\s,;]+/)
@@ -1281,7 +1278,6 @@ export function ValidationView({
                       icon={<Send size={13} />}
                       onClick={() => setIsPitchReviewOpen(true)}
                       disabled={!canEdit || isWorking}
-                      style={{ fontSize: "12px", padding: "5px 12px" }}
                     >
                       Review Outbound Pitch ({selectedProspectIds.length} Selected)
                     </Button>
@@ -1292,7 +1288,6 @@ export function ValidationView({
                           variant="secondary"
                           onClick={() => void handleBulkAction("approve")}
                           disabled={!canEdit || isWorking}
-                          style={{ fontSize: "12px", padding: "4px 10px" }}
                         >
                           Approve Selected
                         </Button>
@@ -1301,7 +1296,6 @@ export function ValidationView({
                           variant="danger"
                           onClick={() => void handleBulkAction("reject")}
                           disabled={!canEdit || isWorking}
-                          style={{ fontSize: "12px", padding: "4px 10px" }}
                         >
                           Reject Selected
                         </Button>
@@ -1310,7 +1304,6 @@ export function ValidationView({
                           variant="secondary"
                           onClick={() => void handleBulkAction("needs_review")}
                           disabled={!canEdit || isWorking}
-                          style={{ fontSize: "12px", padding: "4px 10px" }}
                         >
                           Mark Needs Review
                         </Button>
@@ -1320,7 +1313,6 @@ export function ValidationView({
                             variant="secondary"
                             onClick={() => void handleBulkAction("add_to_campaign")}
                             disabled={!canEdit || isWorking}
-                            style={{ fontSize: "12px", padding: "4px 10px" }}
                           >
                             Add to Batch ({project.campaigns[0].name})
                           </Button>
@@ -1537,7 +1529,6 @@ export function ValidationView({
                           type="button"
                           variant="secondary"
                           icon={<Mail size={12} />}
-                          style={{ padding: "4px 10px", fontSize: "12px" }}
                           onClick={() => setActiveDrawerProspect(prospect)}
                         >
                           {prospectMsg ? "Edit message" : "Draft message"}
@@ -1915,7 +1906,6 @@ export function ValidationView({
                               type="button"
                               variant="secondary"
                               icon={<Edit2 size={11} />}
-                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() => setActiveDrawerProspect(prospect)}
                             >
                               Edit
@@ -1926,7 +1916,6 @@ export function ValidationView({
                             <Button
                               type="button"
                               variant="primary"
-                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "approved").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} approved.`)
@@ -1941,7 +1930,6 @@ export function ValidationView({
                             <Button
                               type="button"
                               variant="secondary"
-                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "needs_review").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} moved to review.`)
@@ -1956,7 +1944,6 @@ export function ValidationView({
                             <Button
                               type="button"
                               variant="danger"
-                              style={{ fontSize: "11.5px", padding: "3px 8px" }}
                               onClick={() =>
                                 void onUpdateOutreachMessageState(project.id, msg.id, "rejected").then(() =>
                                   onNotice(`Message for ${prospect?.company ?? "prospect"} rejected.`)
@@ -1990,7 +1977,6 @@ export function ValidationView({
                 type="button"
                 variant="primary"
                 icon={<Plus size={14} />}
-                style={{ fontSize: "12px", padding: "4px 10px" }}
                 onClick={() => setIngestReplyModal({ campaignId: project.campaigns[0]?.id ?? "" })}
               >
                 Log reply signal
@@ -2102,7 +2088,6 @@ export function ValidationView({
                     type="submit"
                     variant="primary"
                     disabled={!canEdit || isWorking || replySynthesizer.isSynthesizing || !synthesizerInput.trim()}
-                    style={{ fontSize: "12px", padding: "6px 12px" }}
                   >
                     {replySynthesizer.isSynthesizing ? "Synthesizing..." : "Synthesize Reply into Evidence"}
                   </Button>
@@ -2278,7 +2263,6 @@ export function ValidationView({
                       type="button"
                       variant="primary"
                       icon={isFreeTier ? <Lock size={14} /> : <Globe size={14} />}
-                      style={{ fontSize: "12px", padding: "4px 12px" }}
                       onClick={() => {
                         if (isFreeTier) {
                           setGateFeature("landing_pages_publish");
@@ -2302,7 +2286,6 @@ export function ValidationView({
                     <Button
                       type="button"
                       variant="secondary"
-                      style={{ fontSize: "12px", padding: "4px 10px" }}
                       disabled={!canEdit || isWorking}
                       onClick={() =>
                         void onUnpublishLandingPage(project.id, firstPage.id).then(() =>
@@ -2320,7 +2303,6 @@ export function ValidationView({
                       variant="primary"
                       icon={<Sparkles size={12} />}
                       aria-label="Open Validation Studio — Edit Content & Brand Look"
-                      style={{ fontSize: "12px", padding: "6px 14px", fontWeight: 700, borderRadius: "980px" }}
                       onClick={openEditPageModal}
                     >
                       Open Validation Studio
@@ -2331,7 +2313,6 @@ export function ValidationView({
                     <Button
                       type="button"
                       variant="secondary"
-                      style={{ fontSize: "12px", padding: "4px 10px" }}
                       onClick={() => setRecordLpMetricsModal({ pageId: firstPage.id })}
                     >
                       Record results
@@ -2368,7 +2349,6 @@ export function ValidationView({
                     type="button"
                     variant="secondary"
                     icon={copiedSlug ? <Check size={13} color="var(--good)" /> : <Copy size={13} />}
-                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => handleCopyPublicUrl(firstPage.slug || `validation-${project.id}`)}
                   >
                     {copiedSlug ? "Copied!" : "Copy Link"}
@@ -2378,7 +2358,6 @@ export function ValidationView({
                     type="button"
                     variant="secondary"
                     icon={<ExternalLink size={13} />}
-                    style={{ fontSize: "12px", padding: "4px 10px" }}
                     onClick={() => onNavigate?.(`/v/${firstPage.slug || `validation-${project.id}`}`)}
                   >
                     Open Page
@@ -2557,7 +2536,6 @@ export function ValidationView({
                 type="button"
                 variant={shouldPromptLandingPage ? "secondary" : "primary"}
                 icon={<Plus size={14} />}
-                style={{ fontSize: "12px", padding: "4px 12px" }}
                 onClick={() => setIsCreateExpOpen(true)}
               >
                 New experiment
@@ -2674,7 +2652,6 @@ export function ValidationView({
                           type="button"
                           variant="secondary"
                           icon={<Globe size={11} />}
-                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           disabled={!canEdit || isWorking}
                           onClick={async () => {
                             if (isFreeTier && !firstPage) {
@@ -2711,7 +2688,6 @@ export function ValidationView({
                           type="button"
                           variant="secondary"
                           icon={<Mail size={11} />}
-                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           onClick={() => setActiveTab("outreach")}
                         >
                           Open Outreach
@@ -2723,7 +2699,6 @@ export function ValidationView({
                           type="button"
                           variant="secondary"
                           icon={<Edit2 size={11} />}
-                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           onClick={() => setEditingExperiment(exp)}
                         >
                           Edit
@@ -2734,7 +2709,6 @@ export function ValidationView({
                         <Button
                           type="button"
                           variant="secondary"
-                          style={{ fontSize: "11.5px", padding: "3px 8px" }}
                           onClick={() =>
                             void onDuplicateExperiment(project.id, exp.id)
                               .then(() => onNotice("Cloned experiment draft."))
@@ -2751,7 +2725,6 @@ export function ValidationView({
                         <Button
                           type="button"
                           variant="primary"
-                          style={{ fontSize: "11.5px", padding: "3px 10px" }}
                           onClick={() => openRecordExperimentModal(exp)}
                         >
                           Record Outcome

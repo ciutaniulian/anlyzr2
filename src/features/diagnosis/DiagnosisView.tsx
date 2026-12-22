@@ -270,7 +270,6 @@ export function DiagnosisView({
           <Button
             variant="primary"
             icon={<Plus size={14} />}
-            style={{ fontSize: "12px", padding: "6px 12px" }}
             onClick={() => setIsRecordMetricOpen(true)}
             disabled={!canEdit || isWorking}
           >
@@ -369,7 +368,6 @@ export function DiagnosisView({
             variant="primary"
             disabled={isWorking || !canEdit}
             icon={<Plus size={14} />}
-            style={{ fontSize: "12px", padding: "6px 12px" }}
             onClick={() => {
               setPosPrevious((prev) => prev || defaultPreviousMessage);
               setIsPositioningModalOpen(true);

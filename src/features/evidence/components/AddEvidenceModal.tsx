@@ -386,7 +386,6 @@ export function AddEvidenceModal({
               variant="primary"
               disabled={isSubmitting || !summary.trim()}
               onClick={() => void submitRecord()}
-              style={{ borderRadius: "980px", padding: "6px 14px", fontSize: "12px" }}
             >
               {isSubmitting ? "Saving..." : "Save Evidence (Smart Auto-Fill)"}
             </Button>
@@ -394,7 +393,6 @@ export function AddEvidenceModal({
               type="button"
               variant="secondary"
               onClick={() => setActiveStep(2)}
-              style={{ fontSize: "12px", padding: "6px 12px" }}
             >
               Customize source &amp; calibration &rarr;
             </Button>
@@ -742,7 +740,6 @@ export function AddEvidenceModal({
             type="submit"
             variant="primary"
             disabled={isSubmitting}
-            style={{ borderRadius: "980px", padding: "8px 18px" }}
           >
             {isSubmitting ? "Saving..." : "Save Evidence Record"}
           </Button>

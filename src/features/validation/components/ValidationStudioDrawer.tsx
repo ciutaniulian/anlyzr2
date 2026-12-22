@@ -597,7 +597,6 @@ export function ValidationStudioDrawer({
                 variant="primary"
                 icon={<Save size={14} />}
                 disabled={isSavingCopy}
-                style={{ borderRadius: "980px", padding: "8px 20px" }}
               >
                 {isSavingCopy ? "Saving..." : "Save Changes"}
               </Button>
@@ -794,7 +793,6 @@ export function ValidationStudioDrawer({
                 icon={<Sparkles size={14} />}
                 disabled={isApplyingBrand}
                 onClick={() => void handleApplyBrand()}
-                style={{ borderRadius: "980px", padding: "8px 20px" }}
               >
                 {isApplyingBrand ? "Applying..." : "Apply Look to Landing Page"}
               </Button>

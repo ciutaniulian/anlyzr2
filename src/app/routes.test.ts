@@ -98,6 +98,12 @@ describe("routes and parseRoute", () => {
       expect(parseRoute("/login")).toEqual({ name: "login" });
       expect(parseRoute("/register")).toEqual({ name: "register" });
       expect(parseRoute("/forgot-password")).toEqual({ name: "forgot_password" });
+      expect(parseRoute("/mcp-auth")).toEqual({ name: "mcp_auth" });
+      expect(parseRoute("/mcp-auth?code=ABCD-EFGH")).toEqual({ name: "mcp_auth", code: "ABCD-EFGH" });
+      expect(parseRoute("/mcp-auth", "localhost", "?code=WXYZ-1234")).toEqual({
+        name: "mcp_auth",
+        code: "WXYZ-1234",
+      });
     });
 
     it("resolves public validation report", () => {

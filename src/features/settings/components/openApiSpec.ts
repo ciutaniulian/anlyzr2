@@ -196,6 +196,64 @@ paths:
                 items: { $ref: '#/components/schemas/SwotEntry' }
         '409': { description: Saved version changed; reload before deleting }
 
+  /api/auth/mcp-device/start:
+    post:
+      operationId: startMcpDeviceAuth
+      summary: Start an OAuth 2.0 style MCP device authorization challenge
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpDeviceStartReq'
+      responses:
+        '200':
+          description: Device authorization challenge issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpDeviceStartRes'
+
+  /api/auth/mcp-device/approve:
+    post:
+      operationId: approveMcpDeviceAuth
+      summary: Approve or deny a pending MCP device authorization challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpDeviceApproveReq'
+      responses:
+        '200':
+          description: Device authorization decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpDeviceApproveRes'
+
+  /api/auth/mcp-device/token:
+    post:
+      operationId: pollMcpDeviceToken
+      summary: Poll and redeem an approved MCP device authorization challenge for a scoped API token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpDeviceTokenReq'
+      responses:
+        '200':
+          description: Scoped MCP token redeemed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpDeviceTokenRes'
+        '202':
+          description: Authorization still pending user approval in browser
+
 components:
   securitySchemes:
     apiKeyAuth:
@@ -205,6 +263,61 @@ components:
       description: Scoped Anlyzr MCP or User API Key
 
   schemas:
+    McpDeviceStartReq:
+      type: object
+      properties:
+        clientName:
+          type: string
+          example: Anlyzr MCP Bridge
+        scopes:
+          type: array
+          items:
+            type: string
+          example: [mcp:read, mcp:write]
+    McpDeviceStartRes:
+      type: object
+      required: [deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, intervalSeconds]
+      properties:
+        deviceCode: { type: string }
+        userCode: { type: string }
+        verificationUri: { type: string }
+        verificationUriComplete: { type: string }
+        expiresIn: { type: integer }
+        intervalSeconds: { type: integer }
+    McpDeviceApproveReq:
+      type: object
+      required: [userCode]
+      properties:
+        userCode: { type: string }
+        approved: { type: boolean }
+        decision:
+          type: string
+          enum: [approve, deny]
+    McpDeviceApproveRes:
+      type: object
+      required: [status, userCode]
+      properties:
+        status:
+          type: string
+          enum: [approved, denied]
+        userCode: { type: string }
+        message: { type: string }
+    McpDeviceTokenReq:
+      type: object
+      required: [deviceCode]
+      properties:
+        deviceCode: { type: string }
+    McpDeviceTokenRes:
+      type: object
+      required: [status, apiKey]
+      properties:
+        status: { type: string }
+        apiKey: { type: string }
+        token: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+        expiresAt: { type: string }
     SwotDraft:
       type: object
       required: [category, statement]

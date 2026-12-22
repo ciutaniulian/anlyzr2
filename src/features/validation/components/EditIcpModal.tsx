@@ -94,7 +94,7 @@ export function EditIcpModal({
         </label>
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-          <button type="button" onClick={onClose} disabled={isWorking}>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={isWorking}>
             Cancel
           </button>
           <button type="submit" className="primary-action" disabled={isWorking}>

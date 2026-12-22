@@ -34,5 +34,5 @@ wsl -d Ubuntu -- bash -lc 'cd /mnt/d/anlyzr2 && python3 scripts/test-database-re
 
 This checks schema/data round-trip, Unicode, a view, an identity sequence, archive preservation, refusal to overwrite a backup, refusal to restore into an existing database, and refusal of an invalid archive before creating a target. Run as a regular Linux user; `initdb` refuses root. Docker Compose invocations remain unverified on this host while Docker Desktop cannot start.
 
-On 2026-10-02 this command passed against PostgreSQL 16.15 in Ubuntu WSL. A subsequent run also checked owner-only archive permissions; its evidence is retained at `/home/ciuta/anlyzr-recovery-check-wdop1lk_/report.txt`, with `roundtrip.dump` and `server.log` alongside it. The private test cluster was stopped after verification. The earlier round-trip report remains at `/home/ciuta/anlyzr-recovery-check-lq85iy9m/report.txt`.
+On 2026-10-02 this command passed against PostgreSQL 16.15 in Ubuntu WSL. A subsequent run also checked owner-only archive permissions; its evidence is retained at `~/anlyzr-recovery-check-wdop1lk_/report.txt`, with `roundtrip.dump` and `server.log` alongside it. The private test cluster was stopped after verification. The earlier round-trip report remains at `~/anlyzr-recovery-check-lq85iy9m/report.txt`.
 

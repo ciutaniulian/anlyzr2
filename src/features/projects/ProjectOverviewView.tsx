@@ -756,7 +756,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="primary"
                 icon={<FileText size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 20px", fontSize: "13.5px" }}
                 onClick={() => onNavigate?.(`/projects/${project.id}/dossier`)}
               >
                 Review decision dossier <ArrowRight size={14} />
@@ -766,7 +765,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="primary"
                 icon={<GitBranch size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 20px", fontSize: "13.5px" }}
                 disabled={isWorking}
                 onClick={() => {
                   if (onCreatePivotBranch) void onCreatePivotBranch();
@@ -780,7 +778,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="primary"
                 icon={isWorking && cta.isAsync ? <Loader2 className="spin" size={15} /> : <CtaIcon size={15} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 20px", fontSize: "13.5px" }}
                 disabled={isWorking || cta.isAsync && !onRunResearch}
                 onClick={cta.action}
               >
@@ -794,7 +791,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="secondary"
                 icon={<GitBranch size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 18px", fontSize: "13px" }}
                 disabled={isWorking}
                 onClick={() => {
                   if (onCreatePivotBranch) void onCreatePivotBranch();
@@ -808,7 +804,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="secondary"
                 icon={<GitBranch size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 18px", fontSize: "13px" }}
                 onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
               >
                 Review alternative branches
@@ -818,7 +813,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="secondary"
                 icon={<FileText size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 18px", fontSize: "13px" }}
                 onClick={() => onNavigate?.(`/projects/${project.id}/dossier`)}
               >
                 Review decision dossier
@@ -828,7 +822,6 @@ export function ProjectOverviewView({
                 type="button"
                 variant="secondary"
                 icon={<GitBranch size={14} />}
-                style={{ borderRadius: "var(--radius)", padding: "10px 18px", fontSize: "13px" }}
                 onClick={() => onNavigate?.(`/projects/${project.id}/branches`)}
               >
                 Review alternative branches
@@ -841,7 +834,6 @@ export function ProjectOverviewView({
             <Button
               type="button"
               variant="ghost"
-              style={{ fontSize: "12.5px", padding: "8px 14px", borderRadius: "var(--radius)" }}
               onClick={() => setIsDecisionModalOpen(true)}
             >
               Record / confirm decision
@@ -1018,7 +1010,6 @@ export function ProjectOverviewView({
                 type="submit"
                 variant="primary"
                 disabled={!quickSummary.trim() || isQuickLogging || isWorking}
-                style={{ padding: "10px 18px", fontSize: "13px", borderRadius: "10px" }}
               >
                 {isQuickLogging ? "Logging..." : "Quick Log"}
               </Button>
@@ -1205,7 +1196,6 @@ export function ProjectOverviewView({
               type="button"
               variant="primary"
               icon={<Plus size={14} />}
-              style={{ fontSize: "12px", padding: "4px 10px" }}
               onClick={() => {
                 setEditingHypothesis(undefined);
                 setIsHypothesisModalOpen(true);
@@ -1345,7 +1335,6 @@ export function ProjectOverviewView({
             <Button
               type="button"
               variant="secondary"
-              style={{ fontSize: "12px", padding: "6px 12px" }}
               onClick={() => onNavigate?.(`/projects/${project.id}/board`)}
             >
               Open Board &rarr;
@@ -1356,7 +1345,6 @@ export function ProjectOverviewView({
                 variant="secondary"
                 icon={<PlayCircle size={14} />}
                 aria-label="Run autonomous validation — Re-run AI Validation Board"
-                style={{ fontSize: "12px", padding: "6px 12px" }}
                 disabled={isWorking || isAutonomousRunning}
                 onClick={() => void executeAutonomousWorkflow()}
               >

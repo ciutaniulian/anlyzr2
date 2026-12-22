@@ -200,7 +200,7 @@ export function SettingsView({
             <X size={14} />
           </button>
           {checkoutBanner.type === "unconfirmed" && onRefreshSubscription && (
-            <button type="button" onClick={() => void onRefreshSubscription()}>
+            <button type="button" className="btn-secondary" onClick={() => void onRefreshSubscription()}>
               Check plan again
             </button>
           )}
@@ -219,7 +219,6 @@ export function SettingsView({
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ fontSize: "12px", padding: "6px 14px", gap: "6px" }}
                 disabled={isOpeningPortal}
                 onClick={async () => {
                   setIsOpeningPortal(true);
@@ -243,7 +242,6 @@ export function SettingsView({
               type="button"
               className="primary-action"
               disabled={!billingEnabled}
-              style={{ fontSize: "12px", padding: "6px 14px", gap: "6px" }}
               onClick={() => handleOpenUpgrade(tier === "free" ? "builder" : tier === "builder" ? "pro" : "team")}
             >
               <CreditCard size={14} /> {tier === "free" ? "Upgrade Plan" : "Change Plan"}

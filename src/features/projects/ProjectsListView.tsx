@@ -128,7 +128,6 @@ export function ProjectsListView({ projects, onCreate, onOpen, error }: Projects
             variant="primary"
             icon={isFormOpen ? undefined : <Plus size={16} />}
             onClick={() => setIsFormOpen((prev) => !prev)}
-            style={{ padding: "10px 18px", fontSize: "13px" }}
           >
             {isFormOpen ? "Cancel creation" : "New idea scenario"}
           </Button>
@@ -600,7 +599,7 @@ function NewProjectForm({
             </select>
           </label>
         )}
-        {workspaceError && <p role="alert">Could not load Team workspaces. <button type="button" onClick={() => void onRetryWorkspaces()}>Retry</button></p>}
+        {workspaceError && <p role="alert">Could not load Team workspaces. <button type="button" className="btn-secondary" onClick={() => void onRetryWorkspaces()}>Retry</button></p>}
 
         {error && (
           <p className="error-line">

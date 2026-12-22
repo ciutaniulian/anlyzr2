@@ -36,6 +36,7 @@ const ProjectPage = lazy(() => import("../features/projects/ProjectPage").then(m
 const SettingsView = lazy(() => import("../features/settings/SettingsView").then(m => ({ default: m.SettingsView })));
 const TeamInviteView = lazy(() => import("../features/settings/TeamInviteView").then(m => ({ default: m.TeamInviteView })));
 const AuthView = lazy(() => import("../features/auth/AuthView").then(m => ({ default: m.AuthView })));
+const McpDeviceAuthView = lazy(() => import("../features/auth/McpDeviceAuthView").then(m => ({ default: m.McpDeviceAuthView })));
 const ValidationDossierView = lazy(() => import("../features/dossier/ValidationDossierView").then(m => ({ default: m.ValidationDossierView })));
 const SharedReportPage = lazy(() => import("../features/dossier/SharedReportPage").then(m => ({ default: m.SharedReportPage })));
 
@@ -67,10 +68,12 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const requiresAuth = !usesMockServices &&
-    (route.name === "projects" ||
-      route.name === "boards" ||
-      route.name === "project" || route.name === "report" || route.name === "settings" || route.name === "team_invite");
+  const requiresAuth =
+    route.name === "mcp_auth" ||
+    (!usesMockServices &&
+      (route.name === "projects" ||
+        route.name === "boards" ||
+        route.name === "project" || route.name === "report" || route.name === "settings" || route.name === "team_invite"));
 
   useEffect(() => {
     if (!auth.isLoading && !auth.error && !auth.isAuthenticated && requiresAuth) {
@@ -310,10 +313,12 @@ export function App() {
     </main>;
   }
 
-  // Helper to extract returnTo query param
+  // Helper to extract returnTo / redirect query param
   const returnToParam =
     typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("returnTo") || undefined
+      ? new URLSearchParams(window.location.search).get("returnTo") ||
+        new URLSearchParams(window.location.search).get("redirect") ||
+        undefined
       : undefined;
 
   const handlePostAuthRedirect = async (defaultPath: string) => {
@@ -337,7 +342,7 @@ export function App() {
         // ignore
       }
     }
-    if (returnToParam === "/team/invite") {
+    if (returnToParam === "/team/invite" || returnToParam?.startsWith("/mcp-auth")) {
       navigate(returnToParam);
     } else if (draftToUse) {
       await handleCreateProject(draftToUse);
@@ -400,6 +405,20 @@ export function App() {
   // 5. Standalone Validation Dossier / Investor Memo (/report/:id)
   if (requiresAuth && !auth.isAuthenticated) {
     return <LoadingState message="Redirecting to sign in..." />;
+  }
+
+  if (route.name === "mcp_auth") {
+    return (
+      <Suspense fallback={<LoadingState />}>
+        <McpDeviceAuthView
+          initialCode={route.code}
+          userEmail={auth.user?.email}
+          authService={activeAuthService}
+          onNavigate={navigate}
+          onNotice={notify}
+        />
+      </Suspense>
+    );
   }
 
   if (route.name === "team_invite") {

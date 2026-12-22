@@ -436,6 +436,26 @@ export interface IProjectService {
   startAutonomousValidation(projectId: string, payload: StartAutonomousValidationPayload): Promise<BusinessProject>;
 }
 
+export interface McpDeviceChallengeInfo {
+  userCode: string;
+  clientName?: string;
+  requestedScopes: string[];
+  status?: "pending" | "approved" | "denied" | "redeemed" | "expired";
+  expiresAt?: string;
+}
+
+export interface McpDeviceApprovalPayload {
+  userCode: string;
+  approved: boolean;
+  decision?: "approve" | "deny";
+}
+
+export interface McpDeviceApprovalResult {
+  status: "approved" | "denied";
+  userCode?: string;
+  message?: string;
+}
+
 export interface IAuthService {
   login(email: string, password: string): Promise<AuthSession>;
   register(name: string, email: string, password: string): Promise<AuthSession>;
@@ -446,6 +466,8 @@ export interface IAuthService {
   listApiKeys(): Promise<ApiKeyMetadata[]>;
   createApiKey(payload: { name: string; scopes: string[]; expiresAt?: string }): Promise<IssuedApiKey>;
   revokeApiKey(id: string): Promise<void>;
+  getMcpDeviceChallenge?(userCode: string): Promise<McpDeviceChallengeInfo | null>;
+  approveMcpDeviceChallenge?(payload: McpDeviceApprovalPayload): Promise<McpDeviceApprovalResult>;
 }
 
 export interface ApiKeyMetadata {

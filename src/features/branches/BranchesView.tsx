@@ -230,7 +230,6 @@ export function BranchesView({
               variant="secondary"
               disabled={isWorking || !onCreateBranch}
               icon={<Plus size={14} />}
-              style={{ fontSize: "12px" }}
               onClick={() => openCreateModal(true)}
             >
               Create Custom Branch
@@ -297,7 +296,7 @@ export function BranchesView({
                     variant="primary"
                     disabled={isWorking || !onSelectBranch}
                     icon={<CheckCircle2 size={13} />}
-                    style={{ fontSize: "12px", width: "100%" }}
+                    style={{ width: "100%" }}
                     onClick={() => void handleSelectBranch(candidate)}
                   >
                     Select &amp; Activate Direction
@@ -329,7 +328,6 @@ export function BranchesView({
                   }
                   setIsCompareOpen(true);
                 }}
-                style={{ fontSize: "12px", padding: "6px 12px" }}
               >
                 Compare branches
               </Button>
@@ -339,7 +337,6 @@ export function BranchesView({
               variant="secondary"
               disabled={isWorking || !onCreateBranch}
               icon={<Plus size={14} />}
-              style={{ fontSize: "12px" }}
               onClick={() => openCreateModal(true)}
             >
               Create Custom Branch
@@ -349,7 +346,6 @@ export function BranchesView({
               variant="primary"
               disabled={isWorking || !onCreateBranch}
               icon={<GitBranch size={14} />}
-              style={{ fontSize: "12px" }}
               onClick={() => openCreateModal(false)}
             >
               New branch
@@ -501,7 +497,6 @@ export function BranchesView({
                           variant="primary"
                           icon={<CheckCircle2 size={13} />}
                           disabled={isWorking}
-                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                           onClick={() => void handleSelectBranch(branch)}
                         >
                           Select &amp; Activate Direction
@@ -513,7 +508,6 @@ export function BranchesView({
                           type="button"
                           variant="primary"
                           icon={<Sparkles size={13} />}
-                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                           onClick={() => {
                             setPromotingBranch(branch);
                             setPromotionChoiceIndex(0);
@@ -531,7 +525,6 @@ export function BranchesView({
                               type="button"
                               variant="secondary"
                               icon={<Play size={12} />}
-                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() =>
                                 void onUpdateBranchStatus(project.id, branch.id, "testing")
                                   .then(() => onNotice("Branch resumed."))
@@ -547,7 +540,6 @@ export function BranchesView({
                               type="button"
                               variant="secondary"
                               icon={<Pause size={12} />}
-                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() =>
                                 void onUpdateBranchStatus(project.id, branch.id, "paused")
                                   .then(() => onNotice("Branch paused."))
@@ -565,7 +557,6 @@ export function BranchesView({
                               type="button"
                               variant="danger"
                               icon={<XCircle size={12} />}
-                              style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                               onClick={() =>
                                 void onUpdateBranchStatus(project.id, branch.id, "rejected")
                                   .then(() => onNotice("Branch marked rejected (history preserved)."))
@@ -585,7 +576,6 @@ export function BranchesView({
                           type="button"
                           variant="secondary"
                           icon={<Edit2 size={12} />}
-                          style={{ fontSize: "12px", padding: "0 12px", minHeight: "32px" }}
                           onClick={() => openEditModal(branch)}
                         >
                           Edit

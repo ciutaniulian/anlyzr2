@@ -298,7 +298,6 @@ export function ProjectPage({
               type="button"
               variant="secondary"
               onClick={() => setIsDecisionModalOpen(true)}
-                style={{ fontSize: "12.5px", padding: "8px 14px" }}
             >
               Record Decision
             </Button>
@@ -382,7 +381,6 @@ export function ProjectPage({
             <button
               type="button"
               className="primary-action"
-              style={{ padding: "4px 10px", fontSize: "11.5px" }}
               disabled={isWorking || !can("RESEARCH_RUN")}
               onClick={async () => {
                 if (!can("RESEARCH_RUN")) return;

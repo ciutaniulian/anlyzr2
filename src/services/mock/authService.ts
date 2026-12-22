@@ -1,5 +1,12 @@
 import type { AuthSession, AuthUser } from "../../domain/auth";
-import type { ApiKeyMetadata, IAuthService, IssuedApiKey } from "../contracts";
+import type {
+  ApiKeyMetadata,
+  IAuthService,
+  IssuedApiKey,
+  McpDeviceApprovalPayload,
+  McpDeviceApprovalResult,
+  McpDeviceChallengeInfo,
+} from "../contracts";
 import { mockDelay } from "./mockTransport";
 
 const STORAGE_KEY = "anlyzr_auth_session";
@@ -117,6 +124,35 @@ export async function revokeApiKey(id: string): Promise<void> {
   demoApiKeys = demoApiKeys.map((key) => key.id === id ? { ...key, revokedAt: new Date().toISOString() } : key);
 }
 
+export async function getMcpDeviceChallenge(userCode: string): Promise<McpDeviceChallengeInfo | null> {
+  await mockDelay(40);
+  const clean = userCode.trim().toUpperCase();
+  if (!clean) return null;
+  return {
+    userCode: clean,
+    clientName: "Anlyzr MCP CLI / IDE Bridge",
+    requestedScopes: ["mcp:read", "mcp:write"],
+    status: "pending",
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+  };
+}
+
+export async function approveMcpDeviceChallenge(payload: McpDeviceApprovalPayload): Promise<McpDeviceApprovalResult> {
+  await mockDelay(80);
+  const clean = payload.userCode.trim().toUpperCase();
+  if (!clean) {
+    throw new Error("Verification code is required.");
+  }
+  const approved = payload.decision ? payload.decision === "approve" : payload.approved;
+  return {
+    status: approved ? "approved" : "denied",
+    userCode: clean,
+    message: approved
+      ? "Approved — you can return to your IDE / terminal"
+      : "Denied — device authorization challenge was rejected",
+  };
+}
+
 export const mockAuthService: IAuthService = {
   login,
   register,
@@ -127,4 +163,6 @@ export const mockAuthService: IAuthService = {
   listApiKeys,
   createApiKey,
   revokeApiKey,
+  getMcpDeviceChallenge,
+  approveMcpDeviceChallenge,
 };

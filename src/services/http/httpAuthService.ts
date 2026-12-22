@@ -1,5 +1,12 @@
 import type { AuthSession } from "../../domain/auth";
-import type { ApiKeyMetadata, IAuthService, IssuedApiKey } from "../contracts";
+import type {
+  ApiKeyMetadata,
+  IAuthService,
+  IssuedApiKey,
+  McpDeviceApprovalPayload,
+  McpDeviceApprovalResult,
+  McpDeviceChallengeInfo,
+} from "../contracts";
 import { HttpError, httpFetch, setStoredSession, getSessionRevision } from "./httpClient";
 
 export interface MessageResponse {
@@ -75,6 +82,61 @@ export class HttpAuthService implements IAuthService {
 
   async revokeApiKey(id: string): Promise<void> {
     await httpFetch<void>(`/api/auth/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async getMcpDeviceChallenge(userCode: string): Promise<McpDeviceChallengeInfo | null> {
+    const clean = userCode.trim();
+    if (!clean) return null;
+    try {
+      const raw = await httpFetch<{
+        userCode?: string;
+        clientName?: string;
+        requestedScopes?: string[] | string;
+        scopes?: string[] | string;
+        status?: McpDeviceChallengeInfo["status"];
+        expiresAt?: string;
+      }>(`/api/auth/mcp-device/verify?code=${encodeURIComponent(clean)}`);
+      const rawScopes = raw.requestedScopes ?? raw.scopes;
+      const requestedScopes = Array.isArray(rawScopes)
+        ? rawScopes
+        : typeof rawScopes === "string"
+          ? rawScopes.split(",").map((s) => s.trim()).filter(Boolean)
+          : ["mcp:read", "mcp:write"];
+      return {
+        userCode: raw.userCode || clean,
+        clientName: raw.clientName || "Anlyzr MCP Bridge",
+        requestedScopes: requestedScopes.length > 0 ? requestedScopes : ["mcp:read", "mcp:write"],
+        status: raw.status,
+        expiresAt: raw.expiresAt,
+      };
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async approveMcpDeviceChallenge(payload: McpDeviceApprovalPayload): Promise<McpDeviceApprovalResult> {
+    const decision = payload.decision ?? (payload.approved ? "approve" : "deny");
+    const response = await httpFetch<{
+      status?: string;
+      userCode?: string;
+      message?: string;
+    }>("/api/auth/mcp-device/approve", {
+      method: "POST",
+      body: JSON.stringify({
+        userCode: payload.userCode.trim(),
+        approved: payload.approved,
+        decision,
+      }),
+    });
+    const status = response?.status === "denied" || !payload.approved ? "denied" : "approved";
+    return {
+      status,
+      userCode: response?.userCode ?? payload.userCode.trim(),
+      message: response?.message,
+    };
   }
 }
 

@@ -426,7 +426,6 @@ export function EvidenceLedgerView({
               type="submit"
               variant="primary"
               disabled={!quickSummary.trim() || isQuickLogging}
-              style={{ padding: "10px 18px", fontSize: "13px", borderRadius: "10px" }}
             >
               {isQuickLogging ? "Logging..." : "Quick Log"}
             </Button>
@@ -450,7 +449,6 @@ export function EvidenceLedgerView({
                 type="button"
                 variant="primary"
                 icon={<Plus size={14} />}
-                style={{ fontSize: "12px", padding: "6px 12px" }}
                 onClick={() => setIsAddModalOpen(true)}
               >
                 Detailed log
@@ -716,21 +714,9 @@ export function EvidenceLedgerView({
 
                   <button
                     type="button"
+                    className="btn-primary"
                     onClick={handleBatchLinkHypothesis}
                     disabled={isBatchLinking}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      background: "var(--accent, #0071e3)",
-                      color: "#ffffff",
-                      border: "none",
-                      borderRadius: "6px",
-                      padding: "6px 12px",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
                   >
                     <Link2 size={13} /> {isBatchLinking ? "Linking..." : "Link All to Hypothesis"}
                   </button>

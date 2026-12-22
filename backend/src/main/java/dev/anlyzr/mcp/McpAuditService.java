@@ -39,6 +39,21 @@ public class McpAuditService {
     }
 
     @Transactional
+    public void deviceChallengeApproved(String userId, String challengeId) {
+        record(userId, null, null, "DEVICE_AUTH_APPROVED", null);
+    }
+
+    @Transactional
+    public void deviceChallengeDenied(String userId, String challengeId) {
+        record(userId, null, null, "DEVICE_AUTH_DENIED", null);
+    }
+
+    @Transactional
+    public void deviceChallengeRedeemed(String userId, String tokenId) {
+        record(userId, tokenId, null, "DEVICE_AUTH_REDEEMED", null);
+    }
+
+    @Transactional
     public void tokenRevoked(String userId, String tokenId) {
         record(userId, tokenId, null, "TOKEN_REVOKED", null);
     }

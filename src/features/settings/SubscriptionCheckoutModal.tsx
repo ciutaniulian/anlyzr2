@@ -344,7 +344,6 @@ export function SubscriptionCheckoutModal({
               type="submit"
               className="primary-action"
               disabled={isProcessing || isWorking || selectedTier === currentTier}
-              style={{ fontSize: "13px", padding: "8px 20px", gap: "8px" }}
             >
               {isProcessing ? (
                 <>

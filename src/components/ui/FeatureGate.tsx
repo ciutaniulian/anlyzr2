@@ -73,7 +73,7 @@ export function FeatureGateModal({
         </div>}
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-          <button type="button" className="btn-secondary" onClick={onClose} style={{ flex: 1, padding: "10px" }}>
+          <button type="button" className="btn-secondary" onClick={onClose} style={{ flex: 1 }}>
             {unavailable ? "Close" : "Maybe later"}
           </button>
           {!unavailable && <button
@@ -83,7 +83,7 @@ export function FeatureGateModal({
               onClose();
               onOpenUpgrade(entitlement.requiredTier);
             }}
-            style={{ flex: 1.5, justifyContent: "center", padding: "10px", gap: "6px" }}
+            style={{ flex: 1.5 }}
           >
             <Sparkles size={14} /> Upgrade to {requiredTierName}
           </button>}

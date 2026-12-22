@@ -259,11 +259,11 @@ export function CreateExperimentModal({
         </details>
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "12px" }}>
-          <button type="button" onClick={onClose} disabled={isWorking}>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={isWorking}>
             Cancel
           </button>
           <button type="submit" className="primary-action" disabled={isWorking || successThreshold <= failureThreshold || minimumSampleSize < 1}>
-            <Beaker size={14} style={{ marginRight: "4px" }} /> Save test
+            <Beaker size={14} /> Save test
           </button>
         </div>
       </form>

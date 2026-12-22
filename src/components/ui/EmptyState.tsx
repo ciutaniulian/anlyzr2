@@ -82,16 +82,8 @@ export function EmptyState({
           {onSecondaryAction && secondaryActionLabel && (
             <button
               type="button"
+              className="btn-secondary"
               onClick={onSecondaryAction}
-              style={{
-                padding: "8px 16px",
-                borderRadius: "980px",
-                border: "1px solid var(--line)",
-                background: "var(--surface)",
-                fontSize: "13px",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
             >
               {secondaryActionLabel}
             </button>
@@ -102,11 +94,6 @@ export function EmptyState({
               type="button"
               className="primary-action"
               onClick={onAction}
-              style={{
-                padding: "8px 20px",
-                fontSize: "13px",
-                gap: "6px",
-              }}
             >
               <Sparkles size={14} /> {actionLabel}
             </button>

@@ -40,4 +40,58 @@ describe("HttpAuthService session recovery", () => {
     await expect(new HttpAuthService().getSession()).resolves.toBeNull();
     expect(getStoredToken()).toBeNull();
   });
+
+  it("verifies and approves MCP device authorization challenges via /api/auth/mcp-device/*", async () => {
+    setStoredToken("jwt-founder-token");
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/auth/mcp-device/verify?code=ABCD-EFGH")) {
+        return new Response(
+          JSON.stringify({
+            userCode: "ABCD-EFGH",
+            clientName: "Anlyzr MCP Bridge",
+            requestedScopes: ["mcp:read", "mcp:write"],
+            status: "pending",
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/auth/mcp-device/approve")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        return new Response(
+          JSON.stringify({
+            userCode: body.userCode,
+            status: body.approved ? "approved" : "denied",
+            message: body.approved ? "Device authorization approved." : "Device authorization denied.",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const svc = new HttpAuthService();
+    const challenge = await svc.getMcpDeviceChallenge("ABCD-EFGH");
+    expect(challenge).toEqual({
+      userCode: "ABCD-EFGH",
+      clientName: "Anlyzr MCP Bridge",
+      requestedScopes: ["mcp:read", "mcp:write"],
+      status: "pending",
+      expiresAt: undefined,
+    });
+
+    const approved = await svc.approveMcpDeviceChallenge({
+      userCode: "ABCD-EFGH",
+      approved: true,
+      decision: "approve",
+    });
+    expect(approved.status).toBe("approved");
+
+    const denied = await svc.approveMcpDeviceChallenge({
+      userCode: "ABCD-EFGH",
+      approved: false,
+      decision: "deny",
+    });
+    expect(denied.status).toBe("denied");
+  });
 });

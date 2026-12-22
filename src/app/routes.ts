@@ -12,6 +12,7 @@ export type Route =
   | { name: "login" }
   | { name: "register" }
   | { name: "forgot_password" }
+  | { name: "mcp_auth"; code?: string }
   | { name: "public_validation"; slug: string }
   | { name: "public_custom_domain"; domain: string };
 
@@ -118,7 +119,8 @@ export function isCustomDomainHost(hostname: string): boolean {
 
 export function parseRoute(pathname: string, hostname?: string, search?: string, isAuthenticated?: boolean): Route {
   const currentHost = hostname ?? (typeof window !== "undefined" ? window.location.hostname : "");
-  const currentSearch = search ?? (typeof window !== "undefined" ? window.location.search : "");
+  const inlineQuery = pathname.includes("?") ? pathname.slice(pathname.indexOf("?")) : "";
+  const currentSearch = search ?? (inlineQuery || (typeof window !== "undefined" ? window.location.search : ""));
   const searchParams = new URLSearchParams(currentSearch);
   const hostParam = searchParams.get("host") || searchParams.get("domain");
 
@@ -148,6 +150,11 @@ export function parseRoute(pathname: string, hostname?: string, search?: string,
   if (segments[0] === "login") return { name: "login" };
   if (segments[0] === "register") return { name: "register" };
   if (segments[0] === "forgot-password") return { name: "forgot_password" };
+  if (segments[0] === "mcp-auth") {
+    const rawCode = searchParams.get("code") || searchParams.get("user_code") || searchParams.get("userCode");
+    const code = rawCode?.trim() || undefined;
+    return code ? { name: "mcp_auth", code } : { name: "mcp_auth" };
+  }
   if (segments[0] === "team" && segments[1] === "invite") return { name: "team_invite" };
   if (segments[0] === "pricing") return { name: "pricing" };
   if (segments[0] === "landing") return { name: "landing" };

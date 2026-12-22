@@ -250,7 +250,7 @@ export function EvidenceSourceDrawer({
             <button
               type="button"
               className="primary-action"
-              style={{ width: "100%", justifyContent: "center", fontSize: "13px" }}
+              style={{ width: "100%" }}
               onClick={() => {
                 onClose();
                 onLinkHypothesis(evidence);

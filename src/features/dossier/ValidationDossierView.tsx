@@ -178,7 +178,6 @@ export function ValidationDossierView({
             <button
               type="button"
               className="btn-secondary"
-              style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
               onClick={() => onNavigate(`/projects/${project.id}`)}
             >
               Open in Workspace <ArrowRight size={13} />
@@ -190,7 +189,6 @@ export function ValidationDossierView({
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
                 onClick={() => void handleCopyShareLink()}
                 disabled={shareBusy}
                 aria-label="Quick Copy Share Link"
@@ -202,7 +200,6 @@ export function ValidationDossierView({
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ fontSize: "12.5px", padding: "5px 12px", gap: "6px" }}
                 onClick={() => { setShareOpen(true); setCopiedLink(false); setShareMessage(""); }}
                 aria-label="Share Report"
               >
@@ -215,7 +212,6 @@ export function ValidationDossierView({
           <button
             type="button"
             className="btn-primary"
-            style={{ fontSize: "12.5px", padding: "5px 14px", gap: "6px" }}
             onClick={handlePrint}
             aria-label="Export PDF"
           >

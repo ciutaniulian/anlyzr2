@@ -254,16 +254,8 @@ export function AiProgressDialog({
               {onClose && (
                 <button
                   type="button"
+                  className="btn-secondary"
                   onClick={onClose}
-                  style={{
-                    padding: "8px 16px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--line)",
-                    background: "var(--surface)",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
                 >
                   Dismiss
                 </button>
@@ -273,7 +265,6 @@ export function AiProgressDialog({
                   type="button"
                   className="primary-action"
                   onClick={onCompleteAction}
-                  style={{ padding: "8px 18px", fontSize: "13px" }}
                 >
                   {completeActionLabel}
                 </button>

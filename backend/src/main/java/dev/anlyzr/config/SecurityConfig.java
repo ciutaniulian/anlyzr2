@@ -70,6 +70,7 @@ public class SecurityConfig {
                         "/api/auth/forgot-password",
                         "/api/auth/reset-password"
                     ).permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/auth/mcp-device/start", "/api/auth/mcp-device/token").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/subscription/webhook").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/webhooks/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()

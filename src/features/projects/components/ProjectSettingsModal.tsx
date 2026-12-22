@@ -145,9 +145,9 @@ export function ProjectSettingsModal({
           </div>
           <button
             type="button"
+            className="btn-secondary"
             onClick={() => void handleArchiveToggle()}
             disabled={isWorking}
-            style={{ fontSize: "12.5px", padding: "6px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}
           >
             {project.isArchived ? <RefreshCw size={14} /> : <Archive size={14} />}
             {project.isArchived ? "Restore" : "Archive"}
@@ -166,23 +166,14 @@ export function ProjectSettingsModal({
                 This will permanently delete "{project.name}", including all hypotheses, evidence, experiments, and branch history.
               </p>
               <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-                <button type="button" onClick={() => setShowDeleteConfirm(false)} style={{ fontSize: "12px" }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowDeleteConfirm(false)}>
                   Cancel
                 </button>
                 <button
                   type="button"
+                  className="btn-danger"
                   onClick={() => void handleDeleteConfirm()}
                   disabled={isWorking}
-                  style={{
-                    background: "var(--bad)",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "6px",
-                    padding: "6px 14px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
                 >
                   Confirm Delete
                 </button>
@@ -198,20 +189,8 @@ export function ProjectSettingsModal({
               </div>
               <button
                 type="button"
+                className="btn-subtle-danger"
                 onClick={() => setShowDeleteConfirm(true)}
-                style={{
-                  background: "transparent",
-                  color: "var(--bad)",
-                  border: "1px solid var(--bad)",
-                  padding: "6px 12px",
-                  borderRadius: "6px",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
               >
                 <Trash2 size={13} /> Delete
               </button>

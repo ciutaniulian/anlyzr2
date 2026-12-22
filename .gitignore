@@ -42,3 +42,12 @@ backend/*.log
 *.log
 *.pid
 .agents/tunnel_info.json
+
+# Local IDE, marketing drafts, and internal session logs (kept locally, excluded from public repo)
+.idea/
+tiktok-ads/
+ORIGINAL_REQUEST.md
+.agents/ORIGINAL_REQUEST.md
+AUTOPILOT.md
+AUTOPILOT_STATE.md
+TASKS.md

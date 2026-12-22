@@ -161,9 +161,9 @@ export function OutreachMessageDrawer({
             </label>
             <button
               type="button"
+              className="btn-secondary"
               onClick={() => void handleGenerateWithAi()}
               disabled={!canEdit || isWorking || isDraftingAi}
-              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
               {isDraftingAi ? (
                 <>
@@ -269,7 +269,7 @@ export function OutreachMessageDrawer({
             Saving automatically marks draft messages as approved for batch dispatch.
           </span>
           <div style={{ display: "flex", gap: "10px" }}>
-            <button type="button" onClick={onClose} disabled={isWorking}>
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={isWorking}>
               Cancel
             </button>
             <button type="submit" className="primary-action" disabled={isWorking || !canEdit}>

@@ -7,7 +7,7 @@ description: "Use for any question about a codebase, its architecture, file rela
 
 Turn any folder of files into a navigable knowledge graph with community detection, an honest audit trail, and three outputs: interactive HTML, GraphRAG-ready JSON, and a plain-language GRAPH_REPORT.md.
 
-Windows command fallback: when `graphify` is not on PATH, run `C:\Users\ciuta\.local\bin\graphify.exe` with the same arguments.
+Windows command fallback: when `graphify` is not on PATH, run `%USERPROFILE%\.local\bin\graphify.exe` with the same arguments.
 
 ## Usage
 

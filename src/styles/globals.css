@@ -271,30 +271,30 @@ select option {
 
 
 .primary-action,
-.landing-preview button,
-.empty-state button {
+.landing-preview button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid transparent;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--accent-edge);
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--ink-inverted);
   font-size: var(--type-metadata);
   font-weight: 600;
+  line-height: 1.2;
   letter-spacing: var(--tracking-metadata);
-  box-shadow: var(--shadow-sm);
-  transition: background-color 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+  box-shadow: var(--key-primary-shadow);
+  white-space: nowrap;
+  transition: background-color 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease), transform var(--dur-micro) var(--ease);
 }
 
-.primary-action:hover,
-.landing-preview button:hover,
-.empty-state button:hover {
+.primary-action:not(:disabled):hover,
+.landing-preview button:not(:disabled):hover {
   background: var(--accent-hover);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--key-primary-shadow);
 }
 
 .nav-list,
@@ -1811,85 +1811,157 @@ input {
 
 /* Design System Button Primitives */
 .button,
+.primary-action,
 .btn-secondary,
 .btn-primary,
 .btn-danger,
 .btn-subtle,
-.btn-subtle-danger {
+.btn-subtle-danger,
+.btn-ghost,
+.ghost-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 0 12px;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
   border-radius: var(--radius);
+  font-family: var(--font-sans);
   font-size: var(--type-metadata);
   font-weight: 600;
+  line-height: 1.2;
   letter-spacing: var(--tracking-metadata);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 160ms var(--ease),
+  text-decoration: none;
+  transition: background-color 160ms var(--ease),
               border-color 160ms var(--ease),
               color 160ms var(--ease),
-              transform 120ms var(--ease);
+              box-shadow 160ms var(--ease),
+              transform var(--dur-micro) var(--ease);
 }
 
-.btn-primary {
+.button > span,
+.primary-action > span,
+.btn-primary > span,
+.btn-secondary > span,
+.btn-danger > span,
+.btn-subtle-danger > span,
+.btn-subtle > span,
+.btn-ghost > span,
+.ghost-action > span,
+button.button span,
+button.primary-action span,
+button.btn-primary span,
+button.btn-secondary span,
+button.btn-danger span,
+button.btn-subtle-danger span,
+button.btn-subtle span,
+button.btn-ghost span,
+button.ghost-action span,
+.top-actions button span {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.button svg,
+.primary-action svg,
+.btn-primary svg,
+.btn-secondary svg,
+.btn-danger svg,
+.btn-subtle-danger svg,
+.btn-subtle svg,
+.btn-ghost svg,
+.ghost-action svg,
+.top-actions button svg {
+  flex-shrink: 0;
+}
+
+.primary-action,
+.btn-primary,
+.button-primary {
   background: var(--accent);
   color: var(--ink-inverted);
-  border: 1px solid transparent;
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--accent-edge);
+  box-shadow: var(--key-primary-shadow);
 }
 
-.btn-primary:hover {
+.primary-action:not(:disabled):hover,
+.btn-primary:not(:disabled):hover,
+.button-primary:not(:disabled):hover {
   background: var(--accent-hover);
-  box-shadow: var(--shadow-sm);
+  color: var(--ink-inverted);
+  border-color: var(--accent-edge);
+  box-shadow: var(--key-primary-shadow);
 }
 
-.btn-secondary {
+.btn-secondary,
+.button-secondary {
   background: var(--surface-solid);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   color: var(--ink);
   caret-color: var(--accent);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--key-shadow);
 }
 
-.btn-secondary:hover {
-  background: var(--surface-solid);
+.btn-secondary:not(:disabled):hover,
+.button-secondary:not(:disabled):hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
   border-color: var(--line-strong);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--key-shadow);
 }
 
-.btn-danger {
+.btn-danger,
+.button-danger {
   background: var(--bad);
   color: var(--ink-inverted);
-  border: 0;
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--bad-hover);
+  box-shadow: 0 2px 0 var(--bad-hover);
 }
 
-.btn-danger:hover {
+.btn-danger:not(:disabled):hover,
+.button-danger:not(:disabled):hover {
   background: var(--bad-hover);
+  color: var(--ink-inverted);
 }
 
 .btn-subtle-danger {
   background: var(--bad-soft);
-  border: 1px solid var(--bad-soft);
+  border: 1px solid color-mix(in oklab, var(--bad) 28%, var(--line));
+  color: var(--bad);
+  box-shadow: none;
+}
+
+.btn-subtle-danger:not(:disabled):hover {
+  background: color-mix(in oklab, var(--bad-soft) 75%, var(--bad) 15%);
+  border-color: var(--bad);
   color: var(--bad);
 }
 
-.btn-subtle-danger:hover {
-  background: var(--bad-soft);
-  border-color: var(--bad-soft);
-}
-
-.btn-ghost {
+.btn-ghost,
+.button-ghost,
+.btn-subtle,
+.ghost-action {
   background: transparent;
-  border: 0;
-  color: var(--muted);
+  border: 1px solid transparent;
+  color: var(--ink-secondary);
+  box-shadow: none;
 }
 
-.btn-ghost:hover {
+.btn-ghost:not(:disabled):hover,
+.button-ghost:not(:disabled):hover,
+.btn-subtle:not(:disabled):hover,
+.ghost-action:not(:disabled):hover {
   background: var(--surface-subtle);
+  border-color: var(--line);
   color: var(--ink);
   caret-color: var(--accent);
 }
@@ -2334,23 +2406,22 @@ select option {
 /* Cobalt workspace surfaces and key controls */
 .primary-action,
 .btn-primary,
-.empty-state button,
 .landing-preview button {
   border-color: var(--accent-edge);
   box-shadow: var(--key-primary-shadow);
-  transition: transform var(--dur-micro) var(--ease);
 }
 
 .btn-secondary,
 .top-actions button {
   border-color: var(--line-strong);
   box-shadow: var(--key-shadow);
-  transition: transform var(--dur-micro) var(--ease);
 }
 
 .primary-action:not(:disabled):hover,
 .btn-primary:not(:disabled):hover,
 .btn-secondary:not(:disabled):hover,
+.btn-danger:not(:disabled):hover,
+.btn-subtle-danger:not(:disabled):hover,
 .top-actions button:not(:disabled):hover {
   transform: translateY(-1px);
 }
@@ -2358,6 +2429,11 @@ select option {
 .primary-action:not(:disabled):active,
 .btn-primary:not(:disabled):active,
 .btn-secondary:not(:disabled):active,
+.btn-danger:not(:disabled):active,
+.btn-subtle-danger:not(:disabled):active,
+.btn-ghost:not(:disabled):active,
+.btn-subtle:not(:disabled):active,
+.ghost-action:not(:disabled):active,
 .top-actions button:not(:disabled):active {
   transform: translateY(2px);
   box-shadow: none;
